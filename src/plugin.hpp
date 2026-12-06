@@ -188,8 +188,10 @@ struct LightSwap : widget::Widget {   // no size, draws nothing: watches its mod
     }
 };
 inline std::shared_ptr<window::Svg> loadSvgIf(const std::string& rel) {
+    // (Dec 6 2026) files only: on Linux a folder path passed exists() and nanosvg crashed reading it (fuzz, 11 modules)
+    if (rel.empty()) return std::shared_ptr<window::Svg>();
     std::string p = asset::plugin(pluginInstance, rel);
-    return system::exists(p) ? APP->window->loadSvg(p) : std::shared_ptr<window::Svg>();
+    return system::isFile(p) ? APP->window->loadSvg(p) : std::shared_ptr<window::Svg>();
 }
 inline void addLightSwap(app::ModuleWidget* mw, const std::string& darkRes) {
     LightSwap* s = new LightSwap;
