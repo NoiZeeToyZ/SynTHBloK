@@ -956,6 +956,7 @@ struct SynTHBloKStereoWidget : ModuleWidget {
         // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
+        addLightSwap(this, "res/SynTHBloKStereo.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
         addOutPlate(this, 36.4f, 108.9f, 57.6f, 122.3f);   // audio outs L / R (polish Nov 29 2026)
 
 addParam(createParamCentered<Trimpot>(mm2px(Vec(47.f, 99.0f)), module, SynTHBloKStereo::MIX_PARAM));
@@ -1005,7 +1006,8 @@ addChild(analyzer);
 }
 
     }
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
 };
 
 Model* modelSynTHBloKStereo =
-    createModel<SynTHBloKStereo, SynTHBloKStereoWidget>("Stereo");
+    createModel<WithLight<SynTHBloKStereo>, SynTHBloKStereoWidget>("Stereo");

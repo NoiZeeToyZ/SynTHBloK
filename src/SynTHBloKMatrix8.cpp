@@ -42,7 +42,12 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
                     F2_CUTOFF_PARAM, F2_RES_PARAM, F2_ENV_PARAM, F2_MODE_PARAM,
                     ENV_A_PARAM, ENV_D_PARAM, ENV_S_PARAM, ENV_R_PARAM,
                     // (Nov 16 2026, the free single's upgrades: appended, so older patches line up)
-                    RAND_PARAM, KEY_PARAM, SCALE_PARAM, BPM_PARAM, NUM_PARAMS };
+                    RAND_PARAM, KEY_PARAM, SCALE_PARAM, BPM_PARAM,
+                    // (Dec 3 2026, MIDI-MAP: the panel's own buttons as params, appended so older patches line up)
+                    PATSEL_PARAM, BANKSEL_PARAM = PATSEL_PARAM + 8, STRIP_PARAM = BANKSEL_PARAM + 8, PAD_PARAM = STRIP_PARAM + 8,
+                    MM_LEN_PARAM = PAD_PARAM + 64,   // (Dec 3 2026: the LOOP arrows)
+                    MM_RUN_PARAM = MM_LEN_PARAM + 2,   // (Dec 3 2026: RUN as a press)
+                    NUM_PARAMS = MM_RUN_PARAM + 1 };
     enum InputIds { CLOCK_INPUT, RESET_INPUT, RUN_INPUT, NUM_INPUTS };
     enum OutputIds { TRIG_OUTPUT, STRIP_OUTPUT = TRIG_OUTPUT + 8, KNOB_OUTPUT = STRIP_OUTPUT + 8,
                      AUDIO_L_OUTPUT, AUDIO_R_OUTPUT, NUM_OUTPUTS };
@@ -62,6 +67,8 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
     float rollHold = 0.125f;
     bool pendingReset = false;
     dsp::SchmittTrigger clkTrig, rstTrig, rstBtnTrig, runTrig, clrTrig, randTrig;
+    dsp::BooleanTrigger patSelTrig[8], bankSelTrig[8], padTrig[64], mmLenTrig[2], mmRunTrig;   // MIDI-MAP presses of the panel buttons (Dec 3 2026)
+    float lastStrip[8] = {-1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f};   // -1: the strip params take the saved values first
     m8seq::IntClock intClock;     // (unused since the TEMPO LINK, Nov 16 2026)
     tempolink::Link tlink;        // the shared internal clock while CLOCK is unpatched
     dsp::PulseGenerator pulse[8];
@@ -99,6 +106,7 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
 
     SynTHBloKMatrix8() {
         config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
+        configButton(MM_RUN_PARAM, "Run: press to start / stop"); paramQuantities[MM_RUN_PARAM]->randomizeEnabled = false; paramQuantities[MM_RUN_PARAM]->resetEnabled = false;   // (Dec 3 2026)
         songlink::join(this, this, "MTX-8", 8, false);
         songFollowSetup(CLOCK_INPUT, RUN_PARAM, BPM_PARAM);   // SONG CLOCK: a COMPOSER steps / runs it while CLOCK is unpatched
         cwRolls = true;
@@ -134,6 +142,15 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
         configSwitch(SCALE_PARAM, 0.f, (float) m8seq::kChromatic, 0.f, "Scale (strip A snaps to it)", {"Minor", "Major", "Dorian", "Phrygian", "Mixolydian",
             "Harmonic minor", "Minor pentatonic", "Major pentatonic", "Phrygian dominant (Hijaz)", "Hirajoshi", "Pelog", "Bhairav", "Chromatic (off)"});
         configParam(BPM_PARAM, 40.f, 240.f, 120.f, "Internal tempo (when CLOCK is unpatched)", " BPM");
+        // (Dec 3 2026) MIDI-MAP / MIDI-CAT can learn the pattern + bank buttons, the pads and the touch strips
+        for (int i = 0; i < 8; i++) {
+            configButton(PATSEL_PARAM + i, string::f("Pattern %d", i + 1));
+            configButton(BANKSEL_PARAM + i, string::f("Strip bank %c", 'A' + i));
+            configParam(STRIP_PARAM + i, 0.f, 1.f, 0.f, string::f("Touch strip %d (selected bank)", i + 1), "%", 0.f, 100.f);
+        }
+        for (int k = 0; k < 64; k++) configButton(PAD_PARAM + k, string::f("Pad: track %d, step %d", k / 8 + 1, k % 8 + 1));
+        configButton(MM_LEN_PARAM + 0, "LOOP longer"); configButton(MM_LEN_PARAM + 1, "LOOP shorter");   // (Dec 3 2026)
+        for (int i = PATSEL_PARAM; i < NUM_PARAMS; i++) paramQuantities[i]->randomizeEnabled = false;
         for (int i = 0; i < CLEAR_PARAM; i++) paramQuantities[i]->snapEnabled = true;
         paramQuantities[BANK_PARAM]->snapEnabled = true;
         paramQuantities[BONC_PARAM]->snapEnabled = true;
@@ -196,7 +213,7 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
     int padNote(int r, int c) { return std::min(127, 12 * (curPage() - 1) + 56 + c - 8 * r); }
     void togglePad(int r, int c) { bool& b = pat[curPat()][r][c]; b = !b; }
 
-    void onReset() override { step = -1; }
+    void onReset() override { step = -1; for (float& v : lastStrip) v = -1.f; }
     int key() { return clamp((int)params[KEY_PARAM].getValue(), 0, 11); }
     int scale() { return clamp((int)params[SCALE_PARAM].getValue(), 0, m8seq::kChromatic); }
     // RAND (MATRIX FORGE's, Matrix8_seq.hpp): on CHROMATIC it picks MINOR or MAJOR and sets SCALE to it, so the strips
@@ -354,6 +371,26 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
         resetFlash = std::max(0.f, resetFlash - args.sampleTime);
         if (clrTrig.process(params[CLEAR_PARAM].getValue())) clearPattern(curPat());
         if (randTrig.process(params[RAND_PARAM].getValue())) randomizeAll();
+        // (Dec 3 2026) MIDI-MAP: a press on a mapped button does what a click does (a click acts directly, never via the param)
+        for (int i = 0; i < 8; i++) {
+            if (patSelTrig[i].process(params[PATSEL_PARAM + i].getValue() > 0.5f)) params[PAT_PARAM].setValue((float)(i + 1));
+            if (bankSelTrig[i].process(params[BANKSEL_PARAM + i].getValue() > 0.5f)) params[BANK_PARAM].setValue((float)(i + 1));
+        }
+        for (int k = 0; k < 64; k++) if (padTrig[k].process(params[PAD_PARAM + k].getValue() > 0.5f)) togglePad(k / 8, k % 8);
+        if (mmRunTrig.process(params[MM_RUN_PARAM].getValue() > 0.5f)) params[RUN_PARAM].setValue(params[RUN_PARAM].getValue() > 0.5f ? 0.f : 1.f);   // RUN: a press starts / stops (Dec 3 2026)
+        for (int i = 0; i < 2; i++) if (mmLenTrig[i].process(params[MM_LEN_PARAM + i].getValue() > 0.5f)) {   // the LOOP arrows (Dec 3 2026)
+            ParamQuantity* pq = paramQuantities[LEN_PARAM];
+            pq->setValue((float)clamp((int)std::round(pq->getValue()) + (i == 0 ? 1 : -1), 1, (int)pq->getMaxValue()));
+        }
+        {   // touch strips: a moved param (MIDI-MAP, host) writes the selected bank; otherwise it follows the panel / JAM / bank
+            const int b = bank();
+            for (int i = 0; i < 8; i++) {
+                Param& sp = params[STRIP_PARAM + i];
+                if (lastStrip[i] >= 0.f && sp.getValue() != lastStrip[i]) val[b][i] = clamp(sp.getValue(), 0.f, 1.f);
+                else if (sp.getValue() != val[b][i]) sp.setValue(val[b][i]);
+                lastStrip[i] = sp.getValue();
+            }
+        }
         int rollN = 1;
         // the CLOCK jack, or the BPM knob when it is unpatched (as DUO / DRUM)
         bool edge = ext ? clkTrig.process(inputs[CLOCK_INPUT].getVoltage()) : lo.clock;   // the jack, or the linked clock
@@ -476,6 +513,7 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
         return r;
     }
     void dataFromJson(json_t* r) override {
+        for (float& v : lastStrip) v = -1.f;   // the saved strip values win over the params (Dec 3 2026)
         if (json_t* arr = json_object_get(r, "patterns"))
             for (int p = 0; p < 8; p++)
                 if (json_t* j = json_array_get(arr, p)) {
@@ -502,18 +540,18 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
 };
 
 
-struct JSPad : OpaqueWidget {
-    SynTHBloKMatrix8* module = NULL;
+struct JSPad : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+    SynTHBloKMatrix8* mod = NULL;
     int r = 0, c = 0;
     JSPad() { box.size = mm2px(Vec(6.6f, 6.6f)); }
     void draw(const DrawArgs& args) override {
-        bool on = module ? module->pat[module->curPat()][r][c] : ((r == 0 && (c % 4) == 0) || (r == 1 && c == 4) || (r == 3 && (c % 2) == 1));
-        bool playing = module && module->step >= 0 && module->step == c;
+        bool on = mod ? mod->pat[mod->curPat()][r][c] : ((r == 0 && (c % 4) == 0) || (r == 1 && c == 4) || (r == 3 && (c % 2) == 1));
+        bool playing = mod && mod->step >= 0 && mod->step == c;
         // All pads take the loaded page's colour; empty pads look like that page button's
         // off state (dark fill, coloured outline), hits are filled.
-        int p = module ? module->curPat() : 0;
+        int p = mod ? mod->curPat() : 0;
         NVGcolor col = kPatColor[p], onCol = kPatOnColor[p];
-        if (module && !module->trackOn(r)) {   // muted track: faded
+        if (mod && !mod->trackOn(r)) {   // muted track: faded
             col = nvgLerpRGBA(kIdle, col, 0.35f);
             onCol = nvgLerpRGBA(kIdle, onCol, 0.35f);
         }
@@ -526,13 +564,16 @@ struct JSPad : OpaqueWidget {
         nvgStrokeColor(args.vg, col);
         nvgStrokeWidth(args.vg, 0.8f);
         nvgStroke(args.vg);
+        ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module) module->togglePad(r, c);
+            if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); }   // process() toggles
             e.consume(this);
         }
     }
+    void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
+    void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
 struct JSTinyBtn : app::ParamWidget {
@@ -572,34 +613,37 @@ struct JSTinyBtn : app::ParamWidget {
 };
 
 
-struct JPatBtn : OpaqueWidget {
-    SynTHBloKMatrix8* module = NULL;
+struct JPatBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+    SynTHBloKMatrix8* mod = NULL;
     int p = 0;
     JPatBtn() { box.size = mm2px(Vec(6.6f, 6.6f)); }
     void draw(const DrawArgs& args) override {
-        bool sel = module ? module->curPat() == p : p == 0;
+        bool sel = mod ? mod->curPat() == p : p == 0;
         drawColorButton(args, box.size, p, sel, (char)('1' + p), 11.f);
+        ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module) module->params[SynTHBloKMatrix8::PAT_PARAM].setValue((float)(p + 1));
+            if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); }   // process() selects
             e.consume(this);
         }
     }
+    void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
+    void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-struct JStrip : OpaqueWidget {
-    SynTHBloKMatrix8* module = NULL;
+struct JStrip : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+    SynTHBloKMatrix8* mod = NULL;
     int idx = 0;
     JStrip() { box.size = mm2px(Vec(4.8f, 48.f)); }
-    float get() { return module ? module->val[module->bank()][idx] : 0.25f + 0.08f * idx; }
-    void set(float v) { if (module) module->val[module->bank()][idx] = clamp(v, 0.f, 1.f); }
+    float get() { return mod && getParamQuantity() ? getParamQuantity()->getValue() : 0.25f + 0.08f * idx; }   // the param follows the bank
+    void set(float v) { if (mod && getParamQuantity()) getParamQuantity()->setValue(clamp(v, 0.f, 1.f)); }   // process() writes the bank (one writer)
     void draw(const DrawArgs& args) override {
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
-        nvgFillColor(args.vg, oled::tRGB(0x14, 0x14, 0x14));
+        nvgFillColorRaw(args.vg, oled::tRGB(0x14, 0x14, 0x14));   // LIGHT PANEL: strips stay dark
         nvgFill(args.vg);
-        NVGcolor col = kPatOnColor[module ? module->bank() : 0];   // strips take the selected bank's colour
+        NVGcolor col = kPatOnColor[mod ? mod->bank() : 0];   // strips take the selected bank's colour
         float v = get(), h = (box.size.y - 3.f) * v;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 1.5f, box.size.y - 1.5f - h, box.size.x - 3.f, h, 1.f);
@@ -610,9 +654,11 @@ struct JStrip : OpaqueWidget {
         nvgStrokeColor(args.vg, nvgLerpRGBA(kIdle, col, 0.45f));
         nvgStrokeWidth(args.vg, 0.8f);
         nvgStroke(args.vg);
+        ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
+            if (mod && getParamQuantity()) APP->scene->rack->setTouchedParam(this);
             set(1.f - clamp((e.pos.y - 1.5f) / (box.size.y - 3.f), 0.f, 1.f));
             e.consume(this);
         }
@@ -621,22 +667,26 @@ struct JStrip : OpaqueWidget {
         float z = APP->scene->rackScroll->getZoom();
         set(get() - e.mouseDelta.y / z / (box.size.y - 3.f));
     }
+    void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-struct JBankSq : OpaqueWidget {
-    SynTHBloKMatrix8* module = NULL;
+struct JBankSq : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+    SynTHBloKMatrix8* mod = NULL;
     int b = 0;
     JBankSq() { box.size = mm2px(Vec(4.8f, 6.6f)); }
     void draw(const DrawArgs& args) override {
-        bool sel = module ? module->bank() == b : b == 0;
+        bool sel = mod ? mod->bank() == b : b == 0;
         drawColorButton(args, box.size, b, sel, (char)('A' + b), 9.f);
+        ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module) module->params[SynTHBloKMatrix8::BANK_PARAM].setValue((float)(b + 1));
+            if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); }   // process() selects
             e.consume(this);
         }
     }
+    void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
+    void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
 // Module name in the header bar: "SynTHBloK" in white over "MTX-8" in orange.
@@ -647,11 +697,11 @@ struct JTitle : TransparentWidget {
         nvgFontFaceId(args.vg, font->handle);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
         nvgFontSize(args.vg, 11.f);
-        nvgFillColor(args.vg, oled::tRGB(0xff, 0xff, 0xff));
+        nvgFillColorRaw(args.vg, nztHdrTitle(oled::tRGB(0xff, 0xff, 0xff)));   // LIGHT PANEL: the first mock-up's light header, title near-black
         nvgText(args.vg, 0.f, mm2px(3.5f), "SynTHBloK", NULL);
         nvgFontSize(args.vg, 10.f);
         nvgTextLetterSpacing(args.vg, 0.8f);
-        nvgFillColor(args.vg, oled::tRGB(0xff, 0x7a, 0x00));
+        nvgFillColor(args.vg, nztHdrOrange(oled::tRGB(0xff, 0x7a, 0x00)));
         nvgText(args.vg, 0.f, mm2px(6.4f), "MTX-8", NULL);
     }
 };
@@ -777,6 +827,7 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
         (void)PW;
         addStdScrews(this);   // polish Nov 29 2026: VCV's screw spots (were 3.5 mm in from each corner)
         addNztFooter(this);
+        addLightSwap(this, "res/SynTHBloKMatrix8.svg");   // LIGHT PANEL (Dec 5 2026)
         JTitle* title = createWidget<JTitle>(mm2px(Vec(11.5f, 0.f)));   // polish: clear of the top-left screw
         title->box.size = mm2px(Vec(60.f, 7.f));
         addChild(title);
@@ -793,14 +844,16 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
         auto colX = [](int c) { return 4.9f + 7.4f * c; };
         for (int p = 0; p < 8; p++) {
             JPatBtn* pb = createWidget<JPatBtn>(mm2px(Vec(colX(p), 10.5f)));
-            pb->module = module; pb->p = p;
-            addChild(pb);
+            pb->mod = module; pb->p = p;
+            pb->module = module; pb->paramId = SynTHBloKMatrix8::PATSEL_PARAM + p; pb->initParamQuantity();
+            addParam(pb);
         }
         for (int r = 0; r < 8; r++)
             for (int c = 0; c < 8; c++) {
                 JSPad* p = createWidget<JSPad>(mm2px(Vec(colX(c), 19.5f + 7.4f * r)));
-                p->module = module; p->r = r; p->c = c;
-                addChild(p);
+                p->mod = module; p->r = r; p->c = c;
+                p->module = module; p->paramId = SynTHBloKMatrix8::PAD_PARAM + r * 8 + c; p->initParamQuantity();
+                addParam(p);
             }
         addParam(JRandBtn::create(69.6f, 10.5f, module, SynTHBloKMatrix8::RAND_PARAM));   // after pattern 8, over the OUT jacks (as FORGE / DUO)
         for (int r = 0; r < 8; r++)
@@ -809,25 +862,29 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
             addOutput(createOutputCentered<SmallJack>(mm2px(Vec(colX(i) + 3.3f, 81.6f)), module, SynTHBloKMatrix8::STRIP_OUTPUT + i));
             JBankSq* q = createWidget<JBankSq>(mm2px(Vec(colX(i), 85.5f)));
             q->box.size = mm2px(Vec(6.6f, 6.6f));
-            q->module = module; q->b = i;
-            addChild(q);
+            q->mod = module; q->b = i;
+            q->module = module; q->paramId = SynTHBloKMatrix8::BANKSEL_PARAM + i; q->initParamQuantity();
+            addParam(q);
             JStrip* s = createWidget<JStrip>(mm2px(Vec(colX(i) + 0.9f, 93.5f)));
             s->box.size = mm2px(Vec(4.8f, 27.6f));   // polish: ends 121.1 (VCV screws below)
-            s->module = module; s->idx = i;
-            addChild(s);
+            s->mod = module; s->idx = i;
+            s->module = module; s->paramId = SynTHBloKMatrix8::STRIP_PARAM + i; s->initParamQuantity();
+            addParam(s);
         }
 
         // LOOP column beside the strips, under the OUT jacks (JAM cross pad UP / DOWN = length)
         label(69.6f, 81.6f, "LOOP");
         JLoopArrow<SynTHBloKMatrix8>* up = createWidget<JLoopArrow<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 85.5f)));      // level with the bank buttons
-        up->box.size = mm2px(Vec(7.f, 6.6f)); up->module = module; up->dir = 1;
-        addChild(up);
+        up->box.size = mm2px(Vec(7.f, 6.6f)); up->mod = module;
+            up->module = module; up->paramId = SynTHBloKMatrix8::MM_LEN_PARAM + 0; up->initParamQuantity(); up->dir = 1;
+        addParam(up);
         JLoopDisplay<SynTHBloKMatrix8>* ld = createWidget<JLoopDisplay<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 93.5f)));  // level with the strips
         ld->box.size = mm2px(Vec(7.f, 20.8f)); ld->module = module;
         addChild(ld);
         JLoopArrow<SynTHBloKMatrix8>* dn = createWidget<JLoopArrow<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 115.1f)));     // level with the bottom buttons
-        dn->box.size = mm2px(Vec(7.f, 6.f)); dn->module = module; dn->dir = -1;
-        addChild(dn);
+        dn->box.size = mm2px(Vec(7.f, 6.f)); dn->mod = module;
+            dn->module = module; dn->paramId = SynTHBloKMatrix8::MM_LEN_PARAM + 1; dn->initParamQuantity(); dn->dir = -1;
+        addParam(dn);
 
         // ---------------- right: everything else ----------------
         const float RX = 78.f, RW = 45.6f, RC = RX + RW * 0.5f;
@@ -904,10 +961,12 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
             if (i < 3) addInput(createInputCentered<SmallJack>(mm2px(Vec(x, 107.f)), module, JIN[i]));
             else addOutput(createOutputCentered<SmallJack>(mm2px(Vec(x, 107.f)), module, JOUT[i - 3]));
         }
+        oled::redirectRun(this, SynTHBloKMatrix8::RUN_PARAM, SynTHBloKMatrix8::MM_RUN_PARAM);   // RUN: a press starts / stops (MIDI-MAP too) (Dec 3 2026)
     }
 
     // Settings that used to be panel knobs live in the right-click menu.
     void appendContextMenu(Menu* menu) override {
+        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
         SynTHBloKMatrix8* m = getModule<SynTHBloKMatrix8>();
         if (!m) return;
         menu->addChild(new MenuSeparator);
@@ -949,4 +1008,4 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
 
 } // namespace
 
-Model* modelSynTHBloKMatrix8 = createModel<SynTHBloKMatrix8, SynTHBloKMatrix8Widget>("Matrix8");
+Model* modelSynTHBloKMatrix8 = createModel<WithLight<SynTHBloKMatrix8>, SynTHBloKMatrix8Widget>("Matrix8");

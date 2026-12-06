@@ -129,6 +129,7 @@ struct JRandBtn : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
             if (module) { if (undoOld) json_decref(undoOld); undoOld = module->toJson(); undoWait = -1; }
             if (ParamQuantity* pq = getParamQuantity()) pq->setValue(1.f);
             e.consume(this);
@@ -234,7 +235,7 @@ struct JLabel : TransparentWidget {
 // A trigger at `jack` presses the button (RUN toggles, RESET fires); a dot in the corner
 // shows the jack is patched. M = the module (needs RESET_INPUT and resetFlash).
 template <class M>
-struct JAmberBtn : app::ParamWidget {
+struct JAmberBtn : app::ParamWidget, oled::StateRedirect {
     M* jam = NULL;
     const char* label = "";
     bool latch = false, green = false;
@@ -245,6 +246,7 @@ struct JAmberBtn : app::ParamWidget {
     bool lit() {
         if (!jam) return green;
         if (jack == M::RESET_INPUT && jam->resetFlash > 0.f) return true;
+        if (stateId >= 0) return jam->params[stateId].getValue() > 0.5f;   // (Dec 3 2026: RUN shows its state)
         ParamQuantity* pq = getParamQuantity();
         return pq && pq->getValue() > 0.5f;
     }
@@ -274,7 +276,8 @@ struct JAmberBtn : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (ParamQuantity* pq = getParamQuantity()) pq->setValue(latch ? (pq->getValue() > 0.5f ? 0.f : 1.f) : 1.f);
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
+            if (ParamQuantity* pq = getParamQuantity()) pq->setValue(latch && stateId < 0 ? (pq->getValue() > 0.5f ? 0.f : 1.f) : 1.f);
             e.consume(this);
             return;
         }
@@ -282,7 +285,7 @@ struct JAmberBtn : app::ParamWidget {
     }
     void onDragStart(const DragStartEvent& e) override {}
     void onDragEnd(const DragEndEvent& e) override {
-        if (!latch && e.button == GLFW_MOUSE_BUTTON_LEFT)
+        if ((!latch || stateId >= 0) && e.button == GLFW_MOUSE_BUTTON_LEFT)
             if (ParamQuantity* pq = getParamQuantity()) pq->setValue(0.f);
     }
 };
@@ -317,8 +320,8 @@ struct JKnobRing : TransparentWidget {
 // M = the module (needs LEN_PARAM, step and running).
 // Arrow buttons step the length; the display shows the looped steps and the playhead.
 template <class M>
-struct JLoopArrow : OpaqueWidget {
-    M* module = NULL;
+struct JLoopArrow : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+    M* mod = NULL;
     int dir = 1;                  // +1 = UP (longer), -1 = DOWN (shorter)
     int maxLen = 8;               // MTX QUAD: 16
     float flash = 0.f;
@@ -341,17 +344,18 @@ struct JLoopArrow : OpaqueWidget {
         nvgFillColor(args.vg, on ? oled::tRGBA(20, 10, 2, 255) : oled::tRGBA(255, 190, 90, 255));
         nvgFill(args.vg);
         flash = std::max(0.f, flash - 0.1f);
+        ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module) {
-                ParamQuantity* pq = module->paramQuantities[M::LEN_PARAM];
-                pq->setValue((float)clamp((int)pq->getValue() + dir, 1, maxLen));
-            }
+            mmPress();   // process() steps the length (MIDI-MAP can learn it)
             flash = 1.f;
             e.consume(this);
         }
     }
+    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }
+    void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
+    void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
 template <class M>

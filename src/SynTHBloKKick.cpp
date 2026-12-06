@@ -22,6 +22,9 @@ struct SynTHBloKKick : Module {
 
     dsp::SchmittTrigger trig;
     std::atomic<bool> manual{false};
+    bool lightPanel = false;   // LIGHT PANEL (Dec 5 2026, Nick): the menu's light face; dark stays the default
+    json_t* dataToJson() override { json_t* r = json_object(); json_object_set_new(r, "lightPanel", json_boolean(lightPanel)); return r; }
+    void dataFromJson(json_t* r) override { if (json_t* v = json_object_get(r, "lightPanel")) lightPanel = json_boolean_value(v); }
 
     float phase = 0.25f, rPhase = 0.25f;
     float pEnv = 0.f, ampE = 0.f, atk = 1.f, clickE = 0.f, clickLp = 0.f;
@@ -187,15 +190,24 @@ struct MicroLight : TinyLight<TBase> {
 };
 
 struct SynTHBloKKickWidget : ModuleWidget {
+    // LIGHT PANEL (Dec 5 2026): both faces and both letterings loaded once; step() swaps them when the menu changes
+    std::shared_ptr<window::Svg> darkSvg, lightSvg, darkFoot, lightFoot;
+    widget::SvgWidget* foot = NULL;
+    NztOutPlate* plate = NULL;
+    bool shownLight = false;
     SynTHBloKKickWidget(SynTHBloKKick* module) {
         setModule(module);
-        setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKKick.svg")));
+        darkSvg = APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKKick.svg"));
+        lightSvg = APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKKick-light.svg"));
+        darkFoot = APP->window->loadSvg(asset::plugin(pluginInstance, "res/NztLettering.svg"));
+        lightFoot = APP->window->loadSvg(asset::plugin(pluginInstance, "res/NztLettering-light.svg"));
+        setPanel(darkSvg);
         using namespace rack::componentlibrary;
 
         // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
-        addNztFooter(this);
-        addOutPlate(this, 3.0f, 109.0f, 42.7f, 122.4f);   // output plate: everything under OUTPUTS (KICK / RUMBLE / ENV), like SNARE / HAT (Nov 28 2026)
+        foot = addNztFooter(this);
+        plate = addOutPlate(this, 3.0f, 109.0f, 42.7f, 122.4f);   // output plate: everything under OUTPUTS (KICK / RUMBLE / ENV), like SNARE / HAT (Nov 28 2026)
         addChild(createLightCentered<MicroLight<RedLight>>(mm2px(Vec(KKL::PANEL_W - 13.2f, 4.6f))   /* polish Nov 29 2026: clear of the VCV top-right screw */, module, SynTHBloKKick::TRIG_LIGHT));
 
         for (int r = 0; r < 4; r++)
@@ -220,6 +232,20 @@ struct SynTHBloKKickWidget : ModuleWidget {
         if (!m) return;
         menu->addChild(new MenuSeparator);
         menu->addChild(createMenuItem("Trigger kick (audition)", "", [=]() { m->manual = true; }));
+        menu->addChild(createBoolPtrMenuItem("Light panel", "", &m->lightPanel));
+    }
+    void step() override {
+        ModuleWidget::step();
+        auto* m = dynamic_cast<SynTHBloKKick*>(module);
+        bool want = m && m->lightPanel && lightSvg;
+        if (want == shownLight) return;
+        shownLight = want;
+        if (app::SvgPanel* sp = dynamic_cast<app::SvgPanel*>(getPanel())) {
+            sp->setBackground(want ? lightSvg : darkSvg);
+            if (sp->panelBorder) sp->panelBorder->hide();
+        }
+        if (foot) foot->setSvg(want && lightFoot ? lightFoot : darkFoot);
+        if (plate) plate->light = want;
     }
 };
 

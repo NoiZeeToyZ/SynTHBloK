@@ -468,6 +468,7 @@ struct SynTHBloKDualFilterWidget : ModuleWidget {
         // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
+        addLightSwap(this, "res/SynTHBloKDualFilter.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
 
         // the two filter sections (mm, from the panel layout)
         for (int f = 0; f < 2; f++) {
@@ -534,6 +535,7 @@ struct SynTHBloKDualFilterWidget : ModuleWidget {
         const float OX[4] = {177.7f, 187.7f, 197.7f, 207.7f};
         for (int i = 0; i < 4; i++) addOutput(createOutputCentered<BlackJack>(mm2px(Vec(OX[i], 113.f)), module, outs[i]));
     }
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
 };
 
-Model* modelSynTHBloKDualFilter = createModel<SynTHBloKDualFilter, SynTHBloKDualFilterWidget>("DualFilter");
+Model* modelSynTHBloKDualFilter = createModel<WithLight<SynTHBloKDualFilter>, SynTHBloKDualFilterWidget>("DualFilter");

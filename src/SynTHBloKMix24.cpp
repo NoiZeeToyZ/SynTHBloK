@@ -889,6 +889,7 @@ struct MixSwitch : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT && (e.mods & RACK_MOD_MASK) == 0) {
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
             if (auto* pq = getParamQuantity()) {
                 bool turnOn = pq->getValue() <= 0.5f;
                 pq->setValue(turnOn ? 1.f : 0.f);
@@ -1281,6 +1282,7 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
     // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
     addStdScrews(this);
     addNztFooter(this);
+    addLightSwap(this, "res/SynTHBloKMix24.svg");   // LIGHT PANEL (Dec 5 2026)
 
     MixPanelText* t = createWidget<MixPanelText>(Vec(0.f, 0.f));
     t->box.size = mm(MXL::PANEL_W, 128.5f);
@@ -1365,6 +1367,7 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
 }
 
 void SynTHBloKMix24Widget::appendContextMenu(Menu* menu) {
+    addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
     SynTHBloKMix24* m = getModule<SynTHBloKMix24>();
     if (!m) return;
     menu->addChild(new MenuSeparator);
@@ -1381,4 +1384,4 @@ void SynTHBloKMix24Widget::appendContextMenu(Menu* menu) {
 // -------------------------------------------------------------
 // MODEL
 // -------------------------------------------------------------
-Model* modelSynTHBloKMix24 = createModel<SynTHBloKMix24, SynTHBloKMix24Widget>("Mix24");
+Model* modelSynTHBloKMix24 = createModel<WithLight<SynTHBloKMix24>, SynTHBloKMix24Widget>("Mix24");

@@ -132,6 +132,7 @@ struct SynTHBloKEuclidWidget : ModuleWidget {
         // Panel polish (Nov 29 2026): VCV's standard screw spots + the NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
+        addLightSwap(this, "res/SynTHBloKEuclid.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
 
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 3; c++) {
@@ -147,6 +148,7 @@ struct SynTHBloKEuclidWidget : ModuleWidget {
             addOutput(createOutputCentered<BlackJack>(mm2px(Vec(EUL::OX[j], EUL::OUT_Y)), module, SynTHBloKEuclid::CH1_OUTPUT + j));
         }
     }
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
 };
 
-Model* modelSynTHBloKEuclid = createModel<SynTHBloKEuclid, SynTHBloKEuclidWidget>("Euclid");
+Model* modelSynTHBloKEuclid = createModel<WithLight<SynTHBloKEuclid>, SynTHBloKEuclidWidget>("Euclid");

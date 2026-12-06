@@ -33,6 +33,12 @@ inline bool hold(int64_t id) {
     for (int i = 0; i < kMax; i++) if (t.ids[i].load() < 0) { t.ids[i].store(id); t.gen.fetch_add(1, std::memory_order_release); return true; }
     return false;   // full: 128 modules held already
 }
+inline int count() {   // (Dec 6 2026) how many modules are held (RANDROYD's "Hand back to COMPOSER")
+    Table& t = get();
+    int n = 0;
+    for (int i = 0; i < kMax; i++) n += t.ids[i].load(std::memory_order_relaxed) >= 0 ? 1 : 0;
+    return n;
+}
 inline void clear() {
     Table& t = get();
     for (int i = 0; i < kMax; i++) t.ids[i].store(-1);

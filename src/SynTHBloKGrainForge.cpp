@@ -18,14 +18,16 @@ struct SynTHBloKGrainForgeWidget : ModuleWidget {
         (void)PW;
         addStdScrews(this);   // polish Nov 29 2026: VCV's screw spots (were 3.5 mm in from each corner)
         addNztFooter(this);
+        addLightSwap(this, "res/SynTHBloKGrainForge.svg");   // LIGHT PANEL (Dec 5 2026)
         GFTitle* title = createWidget<GFTitle>(mm2px(Vec(11.5f, 0.f)));   // polish: clear of the top-left screw
         title->box.size = mm2px(Vec(60.f, 7.f));
         addChild(title);
 
         gfAddPanel(this, module, 0.f, true);
     }
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
 };
 
 } // namespace
 
-Model* modelSynTHBloKGrainForge = createModel<SynTHBloKGrainForge, SynTHBloKGrainForgeWidget>("GrainForge");
+Model* modelSynTHBloKGrainForge = createModel<WithLight<SynTHBloKGrainForge>, SynTHBloKGrainForgeWidget>("GrainForge");

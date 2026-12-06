@@ -699,15 +699,15 @@ struct GFRing : TransparentWidget {
 };
 
 // Stage header (MIDI + style): stage name and live status; click toggles the stage on/off.
-struct GFStageDisplay : TransparentWidget {
-    SynTHBloKGrainForge* module = NULL;
+struct GFStageDisplay : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+    SynTHBloKGrainForge* mod = NULL;
     int onParam = 0;
     const char* title = "";
     std::function<std::string()> status;
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
-        bool lit = !module || module->on(onParam);
+        bool lit = !mod || mod->on(onParam);
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.f);
         nvgFillColor(args.vg, oled::tRGBA(14, 9, 3, 255));
@@ -732,10 +732,12 @@ struct GFStageDisplay : TransparentWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module) module->params[onParam].setValue(module->on(onParam) ? 0.f : 1.f);
+            if (mod && getParamQuantity()) APP->scene->rack->setTouchedParam(this);
+            if (mod) mod->params[onParam].setValue(mod->on(onParam) ? 0.f : 1.f);
             e.consume(this);
         }
     }
+    void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
 // Amber throw-step buttons.
@@ -763,6 +765,7 @@ struct GFButton : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
             if (ParamQuantity* pq = getParamQuantity()) pq->setValue(pq->getValue() > 0.5f ? 0.f : 1.f);
             e.consume(this);
             return;
@@ -844,6 +847,7 @@ struct GFModeButton : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
             if (ParamQuantity* pq = getParamQuantity()) {
                 int sel = clamp((int)(vertical ? e.pos.y / (box.size.y / 3.f) : e.pos.x / (box.size.x / 3.f)), 0, 2);
                 pq->setValue((float)sel);
@@ -1227,8 +1231,9 @@ static void gfAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module, float dx, 
     auto stage = [&](int i, int onParam, const char* name, std::function<std::string()> status) {
         float x0 = 2.f + i * 39.75f;
         GFStageDisplay* d = createWidget<GFStageDisplay>(at(x0 + 1.5f, 10.5f));
-        d->box.size = mm2px(Vec(29.3f, 10.f)); d->module = module; d->onParam = onParam; d->title = name; d->status = status;
-        mw->addChild(d);
+        d->box.size = mm2px(Vec(29.3f, 10.f)); d->mod = module; d->onParam = onParam; d->title = name; d->status = status;
+        d->module = module; d->paramId = onParam; d->initParamQuantity();   // MIDI-MAP can learn the stage switch (Dec 3 2026)
+        mw->addParam(d);
         GFButton* r = createParam<GFButton>(at(x0 + 31.4f, 10.5f), module, G::RND_PARAM + i);
         r->box.size = mm2px(Vec(5.9f, 10.f)); r->label = "RND";
         mw->addParam(r);

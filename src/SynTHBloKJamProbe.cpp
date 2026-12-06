@@ -5,14 +5,35 @@
 //  statistics, can send test notes/CCs back (to find which values light which
 //  pads) and can sweep through all 128 numbers automatically.
 //  Right-click: copy map summary to clipboard / save it to a text file.
+//  Right-click LEARN: builds a controller profile for any 8x8 grid (GridLearn.hpp, docs/CONTROLLER_PROFILES.md);
+//  the JAM modules then list it in their Controller menu.
 // ============================================================================
 #include "plugin.hpp"
-#include "GridController.hpp"
+#include "GridPort.hpp"
+#include "GridLearn.hpp"
 #include <deque>
 #include <map>
 #include <mutex>
 #include <cstdio>
 #include <algorithm>
+
+// LEARN prompts are longer than the log is wide: wrap them (continuation lines start with two spaces)
+static void pushWrapped(std::deque<std::string>& log, const std::string& text, size_t width = 26) {
+    std::string line, word;
+    bool first = true;
+    auto flush = [&]() { if (!line.empty()) { log.push_back(first ? line : "  " + line); first = false; line.clear(); } };
+    for (size_t i = 0; i <= text.size(); i++) {
+        char c = i < text.size() ? text[i] : ' ';
+        if (c != ' ') { word += c; continue; }
+        if (word.empty()) continue;
+        size_t limit = first ? width : width - 2;
+        if (!line.empty() && line.size() + 1 + word.size() > limit) flush();
+        while (word.size() > (first ? width : width - 2)) { size_t cut = first ? width : width - 2; line = word.substr(0, cut); word = word.substr(cut); flush(); }
+        line += (line.empty() ? "" : " ") + word;
+        word.clear();
+    }
+    flush();
+}
 
 struct ProbeStat { int count = 0; int last = 0; int mn = 127; int mx = 0; int ch = 0; };
 
@@ -23,6 +44,7 @@ struct ProbeInput : midi::Input {
     int* total = NULL;
     std::string* last = NULL;
     const int* decode = NULL;   // decode as a grid controller profile (GridController.hpp), -1 = off
+    gridctl::Learner* learn = NULL;   // LEARN: builds a controller profile from what comes in
 
     void onMessage(const midi::Message& m) override {
         if (!mtx || m.bytes.empty()) return;
@@ -55,6 +77,11 @@ struct ProbeInput : midi::Input {
         (*total)++;
         if (last) *last = std::string(buf + 3);
         log->push_back(line);
+        if (learn && learn->active()) {
+            learn->feed(m.bytes.data(), (int)m.bytes.size());
+            for (const std::string& l : learn->out) pushWrapped(*log, l);
+            learn->out.clear();
+        }
         while (log->size() > 64) log->pop_front();
     }
 };
@@ -73,6 +100,7 @@ struct SynTHBloKJamProbe : Module {
     int total = 0;
     std::string lastMsg;
     int decodeKind = -1;   // "Decode as controller" (menu)
+    gridctl::Learner learner;   // LEARN (menu); guarded by mtx
 
     dsp::SchmittTrigger sendTrig, offTrig, clearTrig, saveTrig, copyTrig, litTrig;
     struct LitInfo { int ch = 1, val = 0; };
@@ -108,11 +136,47 @@ struct SynTHBloKJamProbe : Module {
         paramQuantities[NUM_PARAM]->snapEnabled = true;
         paramQuantities[VAL_PARAM]->snapEnabled = true;
         midiIn.mtx = &mtx; midiIn.log = &log; midiIn.stats = &stats; midiIn.total = &total; midiIn.last = &lastMsg; midiIn.decode = &decodeKind;
+        midiIn.learn = &learner;
+        gridctl::ensureUserProfilesLoaded();
+    }
+
+    // LEARN (UI thread): menu actions; the prompts go to the log
+    void learnDo(int what) {   // 0 start, 1 skip, 2 cancel
+        std::lock_guard<std::mutex> lk(mtx);
+        if (what == 0) learner.start(); else if (what == 1) learner.skip(); else learner.cancel();
+        for (const std::string& l : learner.out) pushWrapped(log, l);
+        learner.out.clear();
+        while (log.size() > 64) log.pop_front();
+    }
+    // FINISH: write <Rack user folder>/NoiZeeToyZ/controllers/<device>.json and load it, so every JAM module can pick it
+    void learnFinish() {
+        std::string dev;
+        if (midiIn.getDeviceId() >= 0) dev = midiIn.getDeviceName(midiIn.getDeviceId());
+        std::string text, id, label;
+        bool ok;
+        {
+            std::lock_guard<std::mutex> lk(mtx);
+            ok = learner.finish(dev, &text, &id, &label);
+            for (const std::string& l : learner.out) pushWrapped(log, l);
+            learner.out.clear();
+        }
+        if (!ok) return;
+        std::string dir = gridctl::userFolder();
+        system::createDirectories(dir);
+        std::string path = system::join(dir, id + ".json");
+        for (int n = 2; system::exists(path) && n < 100; n++) path = system::join(dir, id + "-" + std::to_string(n) + ".json");
+        bool wrote = false;
+        if (FILE* f = fopen(path.c_str(), "wb")) { wrote = fwrite(text.data(), 1, text.size(), f) == text.size(); fclose(f); }
+        if (!wrote) { addLog("LEARN: could not write " + path); return; }
+        gridctl::loadUserProfiles();
+        addLog("LEARN: saved " + system::getFilename(path));
+        addLog("LEARN: pick \"" + label + " (your file)\" in a JAM module's Controller menu");
+        for (const std::string& r : gridctl::loadReport()) addLog("LEARN: " + r);
     }
 
     void addLog(const std::string& s) {
         std::lock_guard<std::mutex> lk(mtx);
-        log.push_back(s);
+        if (s.compare(0, 5, "LEARN") == 0) pushWrapped(log, s); else log.push_back(s);
         while (log.size() > 64) log.pop_front();
     }
 
@@ -269,13 +333,18 @@ struct SynTHBloKJamProbe : Module {
         json_t* r = json_object();
         json_object_set_new(r, "in", midiIn.toJson());
         json_object_set_new(r, "out", midiOut.toJson());
-        json_object_set_new(r, "decode", json_integer(decodeKind));
+        json_object_set_new(r, "decode", json_integer(decodeKind < gridctl::NUM_BUILTIN ? decodeKind : -1));
+        if (gridctl::validKind(decodeKind)) json_object_set_new(r, "decodeId", json_string(gridctl::kindId(decodeKind)));
         return r;
     }
     void dataFromJson(json_t* r) override {
         if (json_t* j = json_object_get(r, "in")) midiIn.fromJson(j);
         if (json_t* j = json_object_get(r, "out")) midiOut.fromJson(j);
-        if (json_t* j = json_object_get(r, "decode")) decodeKind = clamp((int)json_integer_value(j), -1, gridctl::NUM_KINDS - 1);
+        if (json_t* j = json_object_get(r, "decode")) decodeKind = clamp((int)json_integer_value(j), -1, gridctl::NUM_BUILTIN - 1);
+        if (json_t* j = json_object_get(r, "decodeId")) {   // a user profile is saved by id (its slot number can change)
+            int k = gridctl::kindFromId(json_string_value(j));
+            if (k >= 0) decodeKind = k;
+        }
     }
 };
 
@@ -311,7 +380,8 @@ struct ProbeLogDisplay : TransparentWidget {
         float y = 15.f;
         for (auto& s : lines) {
             bool isTx = s.compare(0, 2, "TX") == 0;
-            nvgFillColor(args.vg, isTx ? nvgRGB(0xff, 0x3a, 0x00) : nvgRGB(0xe8, 0xc0, 0x40));
+            bool isLearn = s.compare(0, 5, "LEARN") == 0 || s.compare(0, 2, "  ") == 0;   // LEARN prompts (wrapped)
+            nvgFillColor(args.vg, isLearn ? nvgRGB(0xf0, 0xf0, 0xf0) : isTx ? nvgRGB(0xff, 0x3a, 0x00) : nvgRGB(0xe8, 0xc0, 0x40));
             nvgText(args.vg, 4.f, y, s.c_str(), NULL);
             y += 10.5f;
         }
@@ -341,6 +411,7 @@ struct TinyBtn : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
             if (ParamQuantity* pq = getParamQuantity()) {
                 if (LATCH) pq->setValue(pq->getValue() > 0.5f ? 0.f : 1.f);
                 else pq->setValue(1.f);
@@ -442,6 +513,7 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
         // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
+        addLightSwap(this, "res/SynTHBloKJamProbe.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
 
         ProbePortDisplay* di = createWidget<ProbePortDisplay>(mm2px(Vec(4.f, 14.f)));
         di->box.size = mm2px(Vec(43.52f, 8.f)); di->port = module ? &module->midiIn : NULL;
@@ -489,6 +561,7 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
     }
 
     void appendContextMenu(Menu* menu) override {
+        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
         SynTHBloKJamProbe* m = dynamic_cast<SynTHBloKJamProbe*>(module);
         if (!m) return;
         menu->addChild(new MenuSeparator);
@@ -498,12 +571,38 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
         menu->addChild(createMenuItem("Save map summary to Rack user folder", "", [=]() { m->doSave = true; }));
         // Testing a controller profile without the controller: point a module's MIDI IN / OUT at Rack's loopback,
         // send the device's numbers from here (TX) and read the module's lights decoded in the log
-        menu->addChild(createSubmenuItem("Decode as controller", m->decodeKind < 0 ? "Off" : gridctl::kProfiles[m->decodeKind].label, [=](Menu* sub) {
+        menu->addChild(createSubmenuItem("Decode as controller", m->decodeKind < 0 ? "Off" : gridctl::kindLabel(m->decodeKind), [=](Menu* sub) {
             sub->addChild(createCheckMenuItem("Off", "", [=]() { return m->decodeKind < 0; }, [=]() { m->decodeKind = -1; }));
-            for (int k = 0; k < gridctl::NUM_KINDS; k++)
-                sub->addChild(createCheckMenuItem(gridctl::kProfiles[k].label, "", [=]() { return m->decodeKind == k; }, [=]() { m->decodeKind = k; }));
+            for (int k = 0; k < gridctl::NUM_BUILTIN; k++)
+                sub->addChild(createCheckMenuItem(gridctl::kindLabel(k), "", [=]() { return m->decodeKind == k; }, [=]() { m->decodeKind = k; }));
+            for (int k : gridctl::userKindsForMenu())
+                sub->addChild(createCheckMenuItem(gridctl::kindLabel(k), "", [=]() { return m->decodeKind == k; }, [=]() { m->decodeKind = k; }));
+        }));
+        // LEARN: make a controller profile for any 8x8 grid (docs/CONTROLLER_PROFILES.md)
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createMenuLabel("LEARN a controller (set MIDI IN to it first)"));
+        bool on;
+        {
+            std::lock_guard<std::mutex> lk(m->mtx);
+            on = m->learner.active();
+        }
+        if (!on) menu->addChild(createMenuItem("LEARN: start", "", [=]() { m->learnDo(0); }));
+        else {
+            menu->addChild(createMenuItem("LEARN: skip this button", "", [=]() { m->learnDo(1); }));
+            menu->addChild(createMenuItem("LEARN: finish and save", "", [=]() { m->learnFinish(); }));
+            menu->addChild(createMenuItem("LEARN: cancel", "", [=]() { m->learnDo(2); }));
+        }
+        menu->addChild(createSubmenuItem("LEARN: lights", "", [=](Menu* sub) {
+            static const char* names[3] = {"Colour palette (most RGB grids: APC mk2, Launchpads)", "Red / green (old Launchpads and clones)", "One colour, on / off"};
+            for (int i = 0; i < 3; i++)
+                sub->addChild(createCheckMenuItem(names[i], "", [=]() { return m->learner.lights == i; }, [=]() { m->learner.lights = i; }));
+        }));
+        menu->addChild(createMenuItem("Open controller files folder", "", []() {
+            std::string dir = gridctl::userFolder();
+            system::createDirectories(dir);
+            system::openDirectory(dir);
         }));
     }
 };
 
-Model* modelSynTHBloKJamProbe = createModel<SynTHBloKJamProbe, SynTHBloKJamProbeWidget>("JamProbe");
+Model* modelSynTHBloKJamProbe = createModel<WithLight<SynTHBloKJamProbe>, SynTHBloKJamProbeWidget>("JamProbe");

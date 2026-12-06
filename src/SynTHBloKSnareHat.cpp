@@ -194,6 +194,7 @@ struct SynTHBloKSnareHatWidget : ModuleWidget {
         // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
+        addLightSwap(this, "res/SynTHBloKSnareHat.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
         addOutPlate(this, 3.0f, 109.0f, 42.7f, 122.4f);   // output plate: audio outs SNARE / HAT / MIX (Nov 29 2026)
         addChild(createLightCentered<MicroLightSH<RedLight>>(mm2px(Vec(SHL::PANEL_W - 13.2f, 4.6f))   /* polish Nov 29 2026: clear of the VCV top-right screw */, module, SynTHBloKSnareHat::TRIG_LIGHT));
 
@@ -213,6 +214,7 @@ struct SynTHBloKSnareHatWidget : ModuleWidget {
     }
 
     void appendContextMenu(Menu* menu) override {
+        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
         auto* m = dynamic_cast<SynTHBloKSnareHat*>(module);
         if (!m) return;
         menu->addChild(new MenuSeparator);
@@ -222,4 +224,4 @@ struct SynTHBloKSnareHatWidget : ModuleWidget {
     }
 };
 
-Model* modelSynTHBloKSnareHat = createModel<SynTHBloKSnareHat, SynTHBloKSnareHatWidget>("SnareHat");
+Model* modelSynTHBloKSnareHat = createModel<WithLight<SynTHBloKSnareHat>, SynTHBloKSnareHatWidget>("SnareHat");

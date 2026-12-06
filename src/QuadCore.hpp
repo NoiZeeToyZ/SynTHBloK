@@ -233,6 +233,7 @@ VOICE_BUTTON_LIGHT,
     float ladderInR = 0.f;
     float sideLP = 0.f;   // the stereo side is kept above ~150 Hz: the bass stays mono and solid
     float cutLfo = 0.f;              // the LFO for the cutoff (wobble), de-clicked
+    float growlTrim = 1.f;   // (Dec 3 2026) GROWL level drop, as on the QUAD VST; stays 1 while GROWL is 0
     GrowlFx growl; float growlAmt = 0.f;   // (GROWL ON MTX QUAD) MTX QUAD sets growlAmt from its GROWL param; 0 = untouched
 
     float accentSmooth = 0.f;
@@ -1024,6 +1025,14 @@ else {
 
         float vcaOutL = warmth(fltOut * vcaEnv * vcaGain);
         float vcaOutR = warmth(fltOutR * vcaEnv * vcaGain);
+        // (Dec 3 2026, Nick: same as the QUAD VST 0.0.3) GROWL level drop: 1 / (1 + 1.8 g), glided ~10 ms.
+        // GROWL 0 (and the free QUAD, which never sets growlAmt): growlTrim stays exactly 1 = untouched.
+        {
+            const float gTarget = 1.f / (1.f + 1.8f * growlAmt);
+            growlTrim += (gTarget - growlTrim) * std::min(1.f, dt * 100.f);
+            if (gTarget == 1.f && fabsf(growlTrim - 1.f) < 1e-4f) growlTrim = 1.f;
+            if (growlTrim != 1.f) { vcaOutL *= growlTrim; vcaOutR *= growlTrim; }
+        }
         float vcaOut = 0.5f * (vcaOutL + vcaOutR);   // the mono VCA OUT
         float fltMono = 0.5f * (fltOut + fltOutR);
 
@@ -1327,7 +1336,8 @@ w->addChild(vdisp);
         w->addInput(createInputCentered<BlackJack>(mm(46.f, 117.f), module, SynTHBloK::MOD_CV_INPUT));
         w->addInput(createInputCentered<BlackJack>(mm(15.f, 105.f), module, SynTHBloK::BLADE_IN_INPUT));
         }
-        w->addParam(createParamCentered<RoundSmallBlackKnob>(mm(66.f, 117.f), module, SynTHBloK::MIX_OUT_LEVEL_PARAM));
+        // (Dec 3 2026, Nick) MTX QUAD (essential) has no MIX OUT jack, so its knob did nothing: MTX QUAD puts GROWL here instead
+        if (!essential) w->addParam(createParamCentered<RoundSmallBlackKnob>(mm(66.f, 117.f), module, SynTHBloK::MIX_OUT_LEVEL_PARAM));
         if (!essential) {
         w->addOutput(createOutputCentered<BlackJack>(mm(118.f, 112.f), module, SynTHBloK::LFO_TRI_OUTPUT));
         w->addOutput(createOutputCentered<BlackJack>(mm(132.f, 112.f), module, SynTHBloK::LFO_SQR_OUTPUT));

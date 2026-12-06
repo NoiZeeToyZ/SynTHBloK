@@ -363,6 +363,7 @@ struct PulseWidget : ModuleWidget {
         // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
+        addLightSwap(this, "");   // LIGHT PANEL (Dec 5 2026)
         PulseDisplay* d = new PulseDisplay;
         d->m = module;
         d->box.pos = mm2px(Vec(5.f, 10.5f));
@@ -405,6 +406,7 @@ struct PulseWidget : ModuleWidget {
         for (int i = 0; i < 4; i++) addOutput(createOutputCentered<SmallJack>(mm2px(Vec(JX[i + 2], JY[1])), module, J2[i]));
     }
     void appendContextMenu(Menu* menu) override {
+        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
         Pulse* m = dynamic_cast<Pulse*>(module);
         if (!m) return;
         menu->addChild(new MenuSeparator);
@@ -419,6 +421,7 @@ struct PulseWidget : ModuleWidget {
     }
     void draw(const DrawArgs& args) override {
         NVGcontext* vg = args.vg;
+        nztLightNow() = nztLightOf(this);   // LIGHT PANEL: the face below maps its colours
         float w = box.size.x, h = box.size.y;
         nvgBeginPath(vg); nvgRect(vg, 0, 0, w, h); nvgFillColor(vg, nvgRGB(0x0e, 0x0e, 0x0e)); nvgFill(vg);   // same face as the SVG panels
         // (Nick, Nov 29 2026) flat face, no gradient
@@ -447,10 +450,11 @@ struct PulseWidget : ModuleWidget {
         gText(vg, mm2px(JX[0]), mm2px(JY[1] - 5.4f), 6.6f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "VCA");
         const char* J2[4] = {"AUDIO", "LFO", "ENV", "EOC"};
         for (int i = 0; i < 4; i++) gText(vg, mm2px(JX[i + 2]), mm2px(JY[1] - 5.4f), 6.6f, nvgRGB(0xff, 0xff, 0xff), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, J2[i]);
+        nztLightNow() = false;
         ModuleWidget::draw(args);
     }
 };
 
 }  // namespace
 
-Model* modelSynTHBloKPulse = createModel<Pulse, PulseWidget>("Pulse");
+Model* modelSynTHBloKPulse = createModel<WithLight<Pulse>, PulseWidget>("Pulse");

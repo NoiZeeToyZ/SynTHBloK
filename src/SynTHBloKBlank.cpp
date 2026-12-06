@@ -76,6 +76,7 @@ struct BlankWidget : ModuleWidget {
     widget::Widget* screws[4] = {};
     BlankWidget(SynTHBloKBlank* module) {
         setModule(module);
+        addLightSwap(this, "");   // LIGHT PANEL (Dec 5 2026)
         box.size = Vec(RACK_GRID_WIDTH * (module ? module->hp : kDefHp), RACK_GRID_HEIGHT);
         handle = new BlankResize;
         handle->module = module;
@@ -113,6 +114,7 @@ struct BlankWidget : ModuleWidget {
 
     // the face (everything but the backlit light)
     void draw(const DrawArgs& args) override {
+        NztLightScope nztScope(this);   // LIGHT PANEL: this face's grey / white parts follow the light face
         NVGcontext* vg = args.vg;
         float w = box.size.x, h = box.size.y, cx = w * 0.5f;
         int st = styleNow();
@@ -196,6 +198,7 @@ struct BlankWidget : ModuleWidget {
         ModuleWidget::drawLayer(args, layer);
     }
     void appendContextMenu(Menu* menu) override {
+        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
         SynTHBloKBlank* m = dynamic_cast<SynTHBloKBlank*>(module);
         if (!m) return;
         menu->addChild(new MenuSeparator);
@@ -222,4 +225,4 @@ struct BlankWidget : ModuleWidget {
 
 }  // namespace
 
-Model* modelSynTHBloKBlank = createModel<SynTHBloKBlank, BlankWidget>("Blank");
+Model* modelSynTHBloKBlank = createModel<WithLight<SynTHBloKBlank>, BlankWidget>("Blank");

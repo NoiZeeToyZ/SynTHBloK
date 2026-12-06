@@ -896,6 +896,7 @@ struct SynTHBloKPolyWidget : ModuleWidget {
         // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
+        addLightSwap(this, "res/SynTHBloKPoly.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
 
         {   // tiny RGB LEDs
             int nn; const SynTHBloKPoly::LedK* kk = SynTHBloKPoly::kLeds(nn);
@@ -959,8 +960,9 @@ struct SynTHBloKPolyWidget : ModuleWidget {
         addOutput(createOutputCentered<BlackJack>(mm(28.f, 115.f), module, SynTHBloKPoly::POLY_AUDIO_L_OUTPUT));
         addOutput(createOutputCentered<BlackJack>(mm(38.f, 115.f), module, SynTHBloKPoly::POLY_AUDIO_R_OUTPUT));
     }
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
 };
 
 
 
-Model* modelSynTHBloKPoly = createModel<SynTHBloKPoly, SynTHBloKPolyWidget>("Poly");
+Model* modelSynTHBloKPoly = createModel<WithLight<SynTHBloKPoly>, SynTHBloKPolyWidget>("Poly");

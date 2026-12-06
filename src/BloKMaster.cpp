@@ -1253,6 +1253,7 @@ struct BlokMasterWidget : ModuleWidget {
         // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
+        addLightSwap(this, "res/BloKMaster.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
 
         auto knob = [&](int col, int row, int id) {
             addParam(createParamCentered<RoundSmallBlackKnob>(mm2px(Vec(BML::KX[col], BML::KY[row])), module, id));
@@ -1356,6 +1357,7 @@ struct BlokMasterWidget : ModuleWidget {
     }
 
     void appendContextMenu(Menu* menu) override {
+        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
         auto* m = dynamic_cast<BlokMaster*>(module);
         if (!m) return;
         menu->addChild(new MenuSeparator);
@@ -1371,4 +1373,4 @@ struct BlokMasterWidget : ModuleWidget {
     }
 };
 
-Model* modelBloKMaster = createModel<BlokMaster, BlokMasterWidget>("BlokMaster");
+Model* modelBloKMaster = createModel<WithLight<BlokMaster>, BlokMasterWidget>("BlokMaster");

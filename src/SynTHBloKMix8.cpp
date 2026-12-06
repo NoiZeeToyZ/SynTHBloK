@@ -473,6 +473,7 @@ struct M8Switch : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT && (e.mods & RACK_MOD_MASK) == 0) {
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
             if (auto* pq = getParamQuantity()) {
                 bool turnOn = pq->getValue() <= 0.5f;
                 pq->setValue(turnOn ? 1.f : 0.f);
@@ -844,6 +845,7 @@ struct SynTHBloKMix8Widget : ModuleWidget {
         // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
+        addLightSwap(this, "res/SynTHBloKMix8.svg");   // LIGHT PANEL (Dec 5 2026)
 
         M8PanelText* t = createWidget<M8PanelText>(Vec(0.f, 0.f));
         t->box.size = mm(M8L::PANEL_W, 128.5f);
@@ -910,6 +912,7 @@ struct SynTHBloKMix8Widget : ModuleWidget {
     }
 
     void appendContextMenu(Menu* menu) override {
+        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
         M8* m = getModule<M8>();
         if (!m) return;
         ModulePictures::appendMenu(menu);
@@ -931,4 +934,4 @@ struct SynTHBloKMix8Widget : ModuleWidget {
     }
 };
 
-Model* modelSynTHBloKMix8 = createModel<SynTHBloKMix8, SynTHBloKMix8Widget>("Mix8");
+Model* modelSynTHBloKMix8 = createModel<WithLight<SynTHBloKMix8>, SynTHBloKMix8Widget>("Mix8");

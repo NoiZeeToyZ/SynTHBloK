@@ -823,6 +823,7 @@ struct SynTHBloKPlayerWidget : ModuleWidget {
         // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
+        addLightSwap(this, "res/SynTHBloKPlayer.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
 
         auto* disp = new PlayerDisplay();
         disp->module = module;
@@ -970,6 +971,7 @@ struct SynTHBloKPlayerWidget : ModuleWidget {
     }
 
     void appendContextMenu(Menu* menu) override {
+        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
         auto* m = dynamic_cast<SynTHBloKPlayer*>(module);
         if (!m) return;
         menu->addChild(new MenuSeparator);
@@ -999,4 +1001,4 @@ struct SynTHBloKPlayerWidget : ModuleWidget {
     }
 };
 
-Model* modelSynTHBloKPlayer = createModel<SynTHBloKPlayer, SynTHBloKPlayerWidget>("Player");
+Model* modelSynTHBloKPlayer = createModel<WithLight<SynTHBloKPlayer>, SynTHBloKPlayerWidget>("Player");

@@ -80,8 +80,51 @@ struct SynTHBloKMix12 : Module {
     float atFast[M12_CH] = {}, atSlow[M12_CH] = {}, atAge[M12_CH] = {};
     static constexpr float kLearnSec = 10.f;
     void relearn() { for (int c = 0; c < M12_CH; c++) { atAge[c] = 0.f; atSlow[c] = 0.f; } }
+    // HEARS LIKE AN EAR (Dec 5 2026, Nick: "make the mixer hear like an ear"): a channel can measure its AUTO TRIM level
+    // through the ITU-R BS.1770 K-weighting curve (a +4 dB shelf above ~1.7 kHz and a high-pass at 38 Hz), the way loudness
+    // meters hear, so a bright sound (QUAD unison saws) is trimmed further down than a dark one at the same voltage. Only
+    // the measurement is filtered, never the audio. Off by default (a plain MIX-12 behaves as before); RANDROYD turns it on
+    // per channel through the patch data ("kWeight") for its synth strips.
+    bool kWeight[M12_CH] = {};
+    struct KBq { float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; };
+    KBq kwShelf, kwHp;
+    float kwDt = -1.f;
+    float kwZ[M12_CH][2][4] = {};   // [ch][L/R][shelf z1 z2, hp z1 z2]
+    void kwCoefs(float dt) {
+        kwDt = dt;
+        float fs = 1.f / std::max(1e-6f, dt);
+        {   // the shelf
+            const double G = 3.999843853973347, Q = 0.7071752369554193, fc = 1681.974450955533;
+            double A = std::pow(10.0, G / 40.0), w0 = 2.0 * M_PI * fc / fs, cw = std::cos(w0), al = std::sin(w0) / (2.0 * Q), sA = std::sqrt(A);
+            double a0 = (A + 1) - (A - 1) * cw + 2 * sA * al;
+            kwShelf.b0 = (float) (A * ((A + 1) + (A - 1) * cw + 2 * sA * al) / a0);
+            kwShelf.b1 = (float) (-2 * A * ((A - 1) + (A + 1) * cw) / a0);
+            kwShelf.b2 = (float) (A * ((A + 1) + (A - 1) * cw - 2 * sA * al) / a0);
+            kwShelf.a1 = (float) (2 * ((A - 1) - (A + 1) * cw) / a0);
+            kwShelf.a2 = (float) (((A + 1) - (A - 1) * cw - 2 * sA * al) / a0);
+        }
+        {   // the high-pass
+            const double Q = 0.5003270373238773, fc = 38.13547087602444;
+            double w0 = 2.0 * M_PI * fc / fs, cw = std::cos(w0), al = std::sin(w0) / (2.0 * Q), a0 = 1 + al;
+            kwHp.b0 = (float) ((1 + cw) / 2 / a0); kwHp.b1 = (float) (-(1 + cw) / a0); kwHp.b2 = (float) ((1 + cw) / 2 / a0);
+            kwHp.a1 = (float) (-2 * cw / a0); kwHp.a2 = (float) ((1 - al) / a0);
+        }
+    }
+    static float kwRun(const KBq& q, float x, float* z) {   // transposed direct form II
+        float y = q.b0 * x + z[0];
+        z[0] = q.b1 * x - q.a1 * y + z[1];
+        z[1] = q.b2 * x - q.a2 * y;
+        return y;
+    }
     void autoTrim(int c, float& L, float& R, float dt) {
         float ms = 0.5f * (L * L + R * R);
+        if (kWeight[c]) {
+            if (dt != kwDt) kwCoefs(dt);
+            float kl = kwRun(kwHp, kwRun(kwShelf, L, kwZ[c][0]), kwZ[c][0] + 2);
+            float kr = kwRun(kwHp, kwRun(kwShelf, R, kwZ[c][1]), kwZ[c][1] + 2);
+            if (!std::isfinite(kl) || !std::isfinite(kr)) { std::memset(kwZ[c], 0, sizeof(kwZ[c])); kl = L; kr = R; }
+            ms = 0.5f * (kl * kl + kr * kr);
+        }
         atFast[c] += (ms - atFast[c]) * std::min(1.f, dt / 0.05f);
         float sh = std::sqrt(std::max(0.f, atFast[c]));
         atSlow[c] += (sh - atSlow[c]) * std::min(1.f, dt / (sh > atSlow[c] ? 0.1f : 3.f));
@@ -171,6 +214,13 @@ struct SynTHBloKMix12 : Module {
             json_object_set_new(root, "autoTrim", t);
             json_object_set_new(root, "trim", g);
         }
+        bool anyK = false;
+        for (int c = 0; c < M12_CH; c++) anyK = anyK || kWeight[c];
+        if (anyK) {
+            json_t* k = json_array();
+            for (int c = 0; c < M12_CH; c++) json_array_append_new(k, json_boolean(kWeight[c]));
+            json_object_set_new(root, "kWeight", k);
+        }
         return root;
     }
     void dataFromJson(json_t* root) override {
@@ -188,6 +238,12 @@ struct SynTHBloKMix12 : Module {
                 trim[c] = clamp(v, 0.125f, 2.8f);
             }
             if (autoT[c] <= 0.f) trim[c] = 1.f;
+        }
+        json_t* kw = json_object_get(root, "kWeight");
+        for (int c = 0; c < M12_CH; c++) {
+            bool on = kw && json_is_true(json_array_get(kw, c));
+            if (on != kWeight[c]) std::memset(kwZ[c], 0, sizeof(kwZ[c]));
+            kWeight[c] = on;
         }
         json_t* a = json_object_get(root, "widthMode");
         if (!a) return;
@@ -468,6 +524,7 @@ struct M12Switch : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT && (e.mods & RACK_MOD_MASK) == 0) {
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
             if (auto* pq = getParamQuantity()) {
                 bool turnOn = pq->getValue() <= 0.5f;
                 pq->setValue(turnOn ? 1.f : 0.f);
@@ -839,6 +896,7 @@ struct SynTHBloKMix12Widget : ModuleWidget {
         // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
+        addLightSwap(this, "res/SynTHBloKMix12.svg");   // LIGHT PANEL (Dec 5 2026)
 
         M12PanelText* t = createWidget<M12PanelText>(Vec(0.f, 0.f));
         t->box.size = mm(M12L::PANEL_W, 128.5f);
@@ -905,6 +963,7 @@ struct SynTHBloKMix12Widget : ModuleWidget {
     }
 
     void appendContextMenu(Menu* menu) override {
+        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
         M12* m = getModule<M12>();
         if (!m) return;
         ModulePictures::appendMenu(menu);
@@ -926,4 +985,4 @@ struct SynTHBloKMix12Widget : ModuleWidget {
     }
 };
 
-Model* modelSynTHBloKMix12 = createModel<SynTHBloKMix12, SynTHBloKMix12Widget>("Mix12");
+Model* modelSynTHBloKMix12 = createModel<WithLight<SynTHBloKMix12>, SynTHBloKMix12Widget>("Mix12");

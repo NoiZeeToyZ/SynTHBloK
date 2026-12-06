@@ -111,6 +111,9 @@ struct Member {
         uint32_t hg = userhold::gen();
         if (hg != holdGen) { holdGen = hg; holdOn = self && userhold::held(self->id); }
         int p = reqPattern.exchange(-1);
+#ifdef NZT_DEMO
+        if (p > 1) p = 1;   // NZT DEMO (Nov 30 2026): the COMPOSER can only call patterns 1-2
+#endif
         if (p >= 0 && !holdOn) songSetPattern(p);
         int a = reqLoop.exchange(L_NONE);
         if (a != L_NONE && !holdOn) songDoLoop(a);
@@ -260,6 +263,25 @@ struct RowBadge : widget::Widget {
         b->box.size = mm2px(Vec(10.5f, 4.2f));
         b->box.pos = Vec(panel.x - mm2px(7.6f) - b->box.size.x, mm2px(1.4f));
         return b;
+    }
+    // SCREWS STAY VISIBLE (Dec 5 2026, Nick: "make sure we aren't covering the screw heads"): once the panel is built, the
+    // badge steps left of any screw it would cover (VCV's top-right screw spot sat under its right end), 0.6 mm clear.
+    bool placed = false;
+    void step() override {
+        widget::Widget::step();
+        if (placed || !parent) return;
+        placed = true;
+        math::Rect b = box;
+        for (int k = 0; k < 6; k++) {
+            bool moved = false;
+            for (widget::Widget* w : parent->children) {
+                if (!dynamic_cast<app::SvgScrew*>(w)) continue;
+                math::Rect s = w->box.grow(Vec(mm2px(0.6f), mm2px(0.3f)));
+                if (s.intersects(b)) { b.pos.x = s.pos.x - b.size.x; moved = true; }
+            }
+            if (!moved) break;
+        }
+        box = b;
     }
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1 || !mb || !mb->songLinked.load()) return;
