@@ -137,7 +137,7 @@ struct SynTHBloKEuclidWidget : ModuleWidget {
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 3; c++) {
                 addChild(createLightCentered<MicroLightEU<RedGreenBlueLight>>(mm2px(Vec(EUL::KX[c], EUL::KY[r] - 4.8f)), module, SynTHBloKEuclid::KNOB_LIGHT + (r * 3 + c) * 3));
-                addParam(createParamCentered<Trimpot>(mm2px(Vec(EUL::KX[c], EUL::KY[r])), module, r * 3 + c));
+                addParam(createParamCentered<NztGK_T>(mm2px(Vec(EUL::KX[c], EUL::KY[r])), module, r * 3 + c));
             }
         for (int j = 0; j < 3; j++) {
             addChild(createLightCentered<MicroLightEU<RedGreenBlueLight>>(mm2px(Vec(EUL::KX[j], EUL::IN_Y + 5.2f)), module, SynTHBloKEuclid::JACK_LIGHT + j * 3));

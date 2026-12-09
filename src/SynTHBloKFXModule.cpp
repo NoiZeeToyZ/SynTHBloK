@@ -365,7 +365,7 @@ struct SynTHBloKFXWidget : ModuleWidget {
                             DL::MOD_DEPTH_CV_TINY_RED, DL::MOD_RATE_CV_TINY_RED, DL::DUCKING_CV_TINY_RED, DL::WIDTH_CV_TINY_RED};
         for (int i = 0; i < 8; i++) {
             float x = KX[i % 3];
-            addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(x, KY[i / 3])), module, knob[i]));
+            addParam(createParamCentered<NztGK_M>(mm2px(Vec(x, KY[i / 3])), module, knob[i]));
             addInput(createInputCentered<BlackJack>(mm2px(Vec(x, JY[i / 3])), module, cv[i]));
             addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x, JY[i / 3] - 4.6f)), module, led[i]));
         }

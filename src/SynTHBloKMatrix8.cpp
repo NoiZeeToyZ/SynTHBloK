@@ -923,7 +923,7 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
             fr->box.size = mm2px(Vec(11.f, 11.f));
             fr->module = module; fr->param = param;
             addChild(fr);
-            addParam(createParamCentered<RoundSmallBlackKnob>(mm2px(Vec(x, y)), module, param));
+            addParam(createParamCentered<NztGK_S>(mm2px(Vec(x, y)), module, param));
             label(x, y + 7.f, name);
         };
         const int F2[4] = {SynTHBloKMatrix8::F2_CUTOFF_PARAM, SynTHBloKMatrix8::F2_RES_PARAM,
@@ -945,7 +945,7 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
         JKnobRing<SynTHBloKMatrix8>* ring = createWidgetCentered<JKnobRing<SynTHBloKMatrix8>>(mm2px(Vec(RC, KY)));
         ring->module = module;
         addChild(ring);
-        addParam(createParamCentered<RoundLargeBlackKnob>(mm2px(Vec(RC, KY)), module, SynTHBloKMatrix8::KNOB_PARAM));
+        addParam(createParamCentered<NztGK_L>(mm2px(Vec(RC, KY)), module, SynTHBloKMatrix8::KNOB_PARAM));
         label(RC, KY + 12.f, "MASTER");
 
         // All right-panel jacks in one row just above the buttons, labels on top.

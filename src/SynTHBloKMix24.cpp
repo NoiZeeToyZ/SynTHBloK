@@ -1297,11 +1297,11 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
     for (int c = 0; c < 6; c++) {
         float x = MXL::CX[c];
         for (int k = 0; k < 6; k++) {
-            auto* kn = createParamCentered<ArcKnob<Trimpot>>(mm(x, MXL::KY[k]), module, base[c] + k);
+            auto* kn = createParamCentered<ArcKnob<NztGK_T>>(mm(x, MXL::KY[k]), module, base[c] + k);
             if (module) kn->eff = [module, c, k]() { return mixEffCh(module, c, k); };
             addParam(kn);
         }
-        addParam(createParamCentered<ArcKnob<Trimpot>>(mm(x, MXL::KY[6]), module, SynTHBloKMix24::OB_SEND_1_PARAM + c));
+        addParam(createParamCentered<ArcKnob<NztGK_T>>(mm(x, MXL::KY[6]), module, SynTHBloKMix24::OB_SEND_1_PARAM + c));
         auto* mu = createParamCentered<MixSwitch>(mm(x - MXL::MB_DX, MXL::MB_Y), module, base[c] + 6);
         mu->onCol = nvgRGBA(255, 50, 40, 255); mu->label = "MUTE"; mu->partner = 1;
         addParam(mu);
@@ -1318,7 +1318,7 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
     static const int mp[5] = {SynTHBloKMix24::MASTER_LVL_PARAM, SynTHBloKMix24::MASTER_WIDTH_PARAM, SynTHBloKMix24::MASTER_TILT_PARAM,
                               SynTHBloKMix24::MASTER_GLUE_PARAM, SynTHBloKMix24::MASTER_CLIP_PARAM};
     for (int i = 0; i < 5; i++) {
-        auto* k = createParamCentered<ArcKnob<Trimpot>>(mm(MXL::MKX[i], MXL::MKY), module, mp[i]);
+        auto* k = createParamCentered<ArcKnob<NztGK_T>>(mm(MXL::MKX[i], MXL::MKY), module, mp[i]);
         if (module) k->eff = [module, i]() { return mixEffMaster(module, i); };
         addParam(k);
     }
@@ -1331,11 +1331,11 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
 
     // onboard FX, as on MIX-12 / MIX-8: P1..P3 small ring knobs, the big RETURN, program selector (detented)
     {
-        mixFxKnob<RoundSmallBlackKnob>(this, module, MXL::FXC[0], MXL::FXC[1], 11.f, SynTHBloKMix24::OB_FX_SEL_PARAM)->snap = true;
+        mixFxKnob<NztGK_S>(this, module, MXL::FXC[0], MXL::FXC[1], 11.f, SynTHBloKMix24::OB_FX_SEL_PARAM)->snap = true;
         static const int pp[3] = {SynTHBloKMix24::OB_FX_P1_PARAM, SynTHBloKMix24::OB_FX_P2_PARAM, SynTHBloKMix24::OB_FX_P3_PARAM};
         for (int i = 0; i < 3; i++)
-            mixFxKnob<RoundSmallBlackKnob>(this, module, MXL::PX[i], MXL::PY, 11.f, pp[i]);
-        mixFxKnob<RoundLargeBlackKnob>(this, module, MXL::RET[0], MXL::RET[1], 19.f, SynTHBloKMix24::OB_FX_RET_PARAM);
+            mixFxKnob<NztGK_S>(this, module, MXL::PX[i], MXL::PY, 11.f, pp[i]);
+        mixFxKnob<NztGK_L>(this, module, MXL::RET[0], MXL::RET[1], 19.f, SynTHBloKMix24::OB_FX_RET_PARAM);
         auto* fd = new MixFxDisplay();
         fd->module = module;
         fd->box.pos = mm2px(Vec(MXL::D2[0], MXL::D2[1]));

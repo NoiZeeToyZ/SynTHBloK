@@ -1,5 +1,6 @@
 #pragma once
 #include "rack.hpp"
+#include "NztGrayKnob.hpp"   // GRAY KNOBS (Dec 7 2026): every round knob is the gray knob
 #include <set>
 
 using namespace rack;

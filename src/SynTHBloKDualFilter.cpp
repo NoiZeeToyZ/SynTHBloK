@@ -457,7 +457,7 @@ struct SynTHBloKDualFilterWidget : ModuleWidget {
         addChild(b);
     }
     void small(DF* module, float x, float y, int param) {
-        addParam(createParamCentered<RoundSmallBlackKnob>(mm2px(Vec(x, y)), module, param));
+        addParam(createParamCentered<NztGK_S>(mm2px(Vec(x, y)), module, param));
     }
 
     SynTHBloKDualFilterWidget(DF* module) {
@@ -474,10 +474,10 @@ struct SynTHBloKDualFilterWidget : ModuleWidget {
         for (int f = 0; f < 2; f++) {
             float x0 = f ? 112.76f : 2.f;
             int o = f * 4;
-            addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(x0 + 18.f, 35.f)), module, DF::A_CUT_PARAM + o));
-            addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(x0 + 42.f, 28.f)), module, DF::A_RES_PARAM + o));
-            addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(x0 + 59.f, 28.f)), module, DF::A_DRIVE_PARAM + o));
-            addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(x0 + 50.5f, 47.f)), module, DF::A_MODE_PARAM + o));
+            addParam(createParamCentered<NztGK_B>(mm2px(Vec(x0 + 18.f, 35.f)), module, DF::A_CUT_PARAM + o));
+            addParam(createParamCentered<NztGK_M>(mm2px(Vec(x0 + 42.f, 28.f)), module, DF::A_RES_PARAM + o));
+            addParam(createParamCentered<NztGK_M>(mm2px(Vec(x0 + 59.f, 28.f)), module, DF::A_DRIVE_PARAM + o));
+            addParam(createParamCentered<NztGK_M>(mm2px(Vec(x0 + 50.5f, 47.f)), module, DF::A_MODE_PARAM + o));
             DFFilterDisplay* d = createWidget<DFFilterDisplay>(mm2px(Vec(x0 + 70.f, 19.5f)));
             d->box.size = mm2px(Vec(34.f, 27.f));
             d->module = module; d->filter = f;

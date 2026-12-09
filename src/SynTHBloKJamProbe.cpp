@@ -540,12 +540,12 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
         const float KX[4] = {9.5f, 20.5f, 31.5f, 42.5f};
         const float BX[5] = {6.5f, 16.f, 25.5f, 35.f, 44.5f};
         addParam(createParamCentered<TinyBtn<true>>(mm2px(Vec(KX[0], 60.5f)), module, SynTHBloKJamProbe::AUTO_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(KX[1], 60.5f)), module, SynTHBloKJamProbe::SPEED_PARAM));
+        addParam(createParamCentered<NztGK_T>(mm2px(Vec(KX[1], 60.5f)), module, SynTHBloKJamProbe::SPEED_PARAM));
         addParam(createParamCentered<TinyBtn<true>>(mm2px(Vec(KX[2], 60.5f)), module, SynTHBloKJamProbe::CCTOO_PARAM));
         addParam(createParamCentered<TinyBtn<false>>(mm2px(Vec(KX[3], 60.5f)), module, SynTHBloKJamProbe::LIT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(KX[0], 80.f)), module, SynTHBloKJamProbe::NUM_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(KX[1], 80.f)), module, SynTHBloKJamProbe::VAL_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(KX[2], 80.f)), module, SynTHBloKJamProbe::CH_PARAM));
+        addParam(createParamCentered<NztGK_T>(mm2px(Vec(KX[0], 80.f)), module, SynTHBloKJamProbe::NUM_PARAM));
+        addParam(createParamCentered<NztGK_T>(mm2px(Vec(KX[1], 80.f)), module, SynTHBloKJamProbe::VAL_PARAM));
+        addParam(createParamCentered<NztGK_T>(mm2px(Vec(KX[2], 80.f)), module, SynTHBloKJamProbe::CH_PARAM));
         addParam(createParamCentered<TinyBtn<true>>(mm2px(Vec(KX[3], 80.f)), module, SynTHBloKJamProbe::TYPE_PARAM));
         addParam(createParamCentered<TinyBtn<false>>(mm2px(Vec(BX[0], 93.5f)), module, SynTHBloKJamProbe::SEND_PARAM));
         addParam(createParamCentered<TinyBtn<false>>(mm2px(Vec(BX[1], 93.5f)), module, SynTHBloKJamProbe::OFF_PARAM));

@@ -1223,7 +1223,7 @@ static void gfAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module, float dx, 
         GFRing* r = createWidget<GFRing>(at(x - 5.5f, y - 5.5f));
         r->box.size = mm2px(Vec(11.f, 11.f)); r->module = module; r->param = param;
         mw->addChild(r);
-        mw->addParam(createParamCentered<RoundSmallBlackKnob>(at(x, y), module, param));
+        mw->addParam(createParamCentered<NztGK_S>(at(x, y), module, param));
         label(x, y + 7.f, name);
     };
     SynTHBloKGrainForge* m = module;
@@ -1327,7 +1327,7 @@ static void gfAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module, float dx, 
         GFRing* r = createWidget<GFRing>(at(x - 6.75f, y - 6.75f));
         r->box.size = mm2px(Vec(13.5f, 13.5f)); r->module = module; r->param = param;
         mw->addChild(r);
-        mw->addParam(createParamCentered<RoundBlackKnob>(at(x, y), module, param));
+        mw->addParam(createParamCentered<NztGK_M>(at(x, y), module, param));
         label(x, y + 8.5f, name);
     };
     midKnob(118.f, 84.f, G::FILTER_PARAM, "FILTER");
@@ -1346,12 +1346,12 @@ static void gfAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module, float dx, 
     const char* an[4] = {"A", "D", "S", "R"};
     for (int i = 0; i < 4; i++) {
         float x = 120.f + i * 10.f;
-        mw->addParam(createParamCentered<Trimpot>(at(x, 98.5f), module, adsr[i]));
+        mw->addParam(createParamCentered<NztGK_T>(at(x, 98.5f), module, adsr[i]));
         label(x - 4.6f, 98.5f, an[i]);
     }
     for (int i = 0; i < 4; i++)   // stage LEDs under the trimpots
         mw->addChild(createLightCentered<GFMicroLight<RedGreenBlueLight>>(at(120.f + i * 10.f, 103.2f), module, G::ADSR_LED + i * 3));
-    mw->addParam(createParamCentered<Trimpot>(at(161.f, 98.5f), module, G::FLT_AMP_PARAM));   // env -> level
+    mw->addParam(createParamCentered<NztGK_T>(at(161.f, 98.5f), module, G::FLT_AMP_PARAM));   // env -> level
     label(156.2f, 98.5f, "V");
     midKnob(174.f, 86.5f, G::DRYWET_PARAM, "DRY / WET");
     knob(191.f, 86.5f, G::OUT_GAIN_PARAM, "OUTPUT");

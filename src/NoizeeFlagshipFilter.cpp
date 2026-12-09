@@ -313,17 +313,17 @@ struct NoizeeFlagshipFilterWidget : ModuleWidget {
         addLightSwap(this, "res/NoizeeFlagshipFilter.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
         addOutPlate(this, 38.0f, 104.8f, 58.0f, 119.5f);   // output plate: audio outs OUT L / OUT R (Nov 29 2026)
 
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(10.52, 24)), module, NoizeeFlagshipFilter::CUTOFF_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(25.52, 24)), module, NoizeeFlagshipFilter::RES_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(40.52, 24)), module, NoizeeFlagshipFilter::MORPH_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(55.52, 24)), module, NoizeeFlagshipFilter::DRIVE_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(10.52, 24)), module, NoizeeFlagshipFilter::CUTOFF_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(25.52, 24)), module, NoizeeFlagshipFilter::RES_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(40.52, 24)), module, NoizeeFlagshipFilter::MORPH_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(55.52, 24)), module, NoizeeFlagshipFilter::DRIVE_PARAM));
 
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(10.52, 54)), module, NoizeeFlagshipFilter::FM_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(25.52, 54)), module, NoizeeFlagshipFilter::KEY_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(40.52, 54)), module, NoizeeFlagshipFilter::CHAOS_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(55.52, 54)), module, NoizeeFlagshipFilter::WIDTH_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(10.52, 54)), module, NoizeeFlagshipFilter::FM_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(25.52, 54)), module, NoizeeFlagshipFilter::KEY_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(40.52, 54)), module, NoizeeFlagshipFilter::CHAOS_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(55.52, 54)), module, NoizeeFlagshipFilter::WIDTH_PARAM));
 
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(33.02, 118.6)), module, NoizeeFlagshipFilter::MIX_PARAM));
+        addParam(createParamCentered<NztGK_T>(mm2px(Vec(33.02, 118.6)), module, NoizeeFlagshipFilter::MIX_PARAM));
 
         addInput(createInputCentered<BlackJack>(mm2px(Vec(10.52, 38)), module, NoizeeFlagshipFilter::CUTOFF_IN));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(25.52, 38)), module, NoizeeFlagshipFilter::RES_IN));

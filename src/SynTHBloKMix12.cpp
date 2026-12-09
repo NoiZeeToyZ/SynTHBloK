@@ -907,11 +907,11 @@ struct SynTHBloKMix12Widget : ModuleWidget {
         for (int c = 0; c < M12_CH; c++) {
             float x = M12L::CX(c);
             for (int k = 0; k < 6; k++) {
-                auto* kn = createParamCentered<M12ArcKnob<Trimpot>>(mm(x, M12L::KY[k]), module, M12::chP(c, k));
+                auto* kn = createParamCentered<M12ArcKnob<NztGK_T>>(mm(x, M12L::KY[k]), module, M12::chP(c, k));
                 if (module) kn->eff = [module, c, k]() { return m12EffCh(module, c, k); };
                 addParam(kn);
             }
-            addParam(createParamCentered<M12ArcKnob<Trimpot>>(mm(x, M12L::KY[6]), module, M12::SEND_PARAM + c));
+            addParam(createParamCentered<M12ArcKnob<NztGK_T>>(mm(x, M12L::KY[6]), module, M12::SEND_PARAM + c));
             auto* mu = createParamCentered<M12Switch>(mm(x - M12L::MB_DX, M12L::MB_Y), module, M12::chP(c, M12::K_MUTE));
             mu->onCol = nvgRGBA(255, 50, 40, 255); mu->label = "MUTE"; mu->partner = 1;
             addParam(mu);
@@ -926,7 +926,7 @@ struct SynTHBloKMix12Widget : ModuleWidget {
 
         // master
         for (int i = 0; i < 5; i++) {
-            auto* k = createParamCentered<M12ArcKnob<Trimpot>>(mm(M12L::MKX[i], M12L::MKY), module, M12::MASTER_LVL_PARAM + i);
+            auto* k = createParamCentered<M12ArcKnob<NztGK_T>>(mm(M12L::MKX[i], M12L::MKY), module, M12::MASTER_LVL_PARAM + i);
             if (module) k->eff = [module, i]() { return m12EffMaster(module, i); };
             addParam(k);
         }
@@ -950,8 +950,8 @@ struct SynTHBloKMix12Widget : ModuleWidget {
         fd->module = module;
         addChild(fd);
         for (int i = 0; i < 3; i++)
-            m12FxKnob<RoundSmallBlackKnob>(this, module, M12L::PX[i], M12L::PY, 11.f, M12::FX_P1_PARAM + i);
-        m12FxKnob<RoundLargeBlackKnob>(this, module, M12L::FC, M12L::RET_Y, 19.f, M12::FX_RET_PARAM);
+            m12FxKnob<NztGK_S>(this, module, M12L::PX[i], M12L::PY, 11.f, M12::FX_P1_PARAM + i);
+        m12FxKnob<NztGK_L>(this, module, M12L::FC, M12L::RET_Y, 19.f, M12::FX_RET_PARAM);
         addOutPlate(this, M12L::FXJ_X[0] - 4.275f, 111.3f, M12L::FXJ_X[1] + 4.275f, 121.6f);   // FX sends on the house output plate (Nov 29 2026)
         addOutput(createOutputCentered<SmallJack>(mm(M12L::FXJ_X[0], M12L::FXJ_Y), module, M12::FX_SEND_L_OUTPUT));
         addOutput(createOutputCentered<SmallJack>(mm(M12L::FXJ_X[1], M12L::FXJ_Y), module, M12::FX_SEND_R_OUTPUT));
@@ -959,7 +959,7 @@ struct SynTHBloKMix12Widget : ModuleWidget {
         addInput(createInputCentered<SmallJack>(mm(M12L::FXJ_X[3], M12L::FXJ_Y), module, M12::FX_RTN_R_INPUT));
         addChild(JackLed::create(Vec(M12L::FXJ_X[0] + 3.6f, M12L::FXJ_Y), module, M12::FX_SEND_L_OUTPUT, true));
         addChild(JackLed::create(Vec(M12L::FXJ_X[1] + 3.6f, M12L::FXJ_Y), module, M12::FX_SEND_R_OUTPUT, true));
-        m12FxKnob<RoundSmallBlackKnob>(this, module, M12L::FC, M12L::SEL_Y, 11.f, M12::FX_SEL_PARAM)->snap = true;
+        m12FxKnob<NztGK_S>(this, module, M12L::FC, M12L::SEL_Y, 11.f, M12::FX_SEL_PARAM)->snap = true;
     }
 
     void appendContextMenu(Menu* menu) override {

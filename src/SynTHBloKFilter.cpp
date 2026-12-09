@@ -580,13 +580,13 @@ struct SynTHBloKFILTERWidget : ModuleWidget {
         const float x3 = 55.52f;
 
         // ROW 1 — KNOBS (y = 22)
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(x0, 22)), module, SynTHBloKFILTERModule::CUTOFF_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(x1, 22)), module, SynTHBloKFILTERModule::RES_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(x2, 22)), module, SynTHBloKFILTERModule::DRIVE_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(x3, 22)), module, SynTHBloKFILTERModule::MIX_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(x0, 22)), module, SynTHBloKFILTERModule::CUTOFF_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(x1, 22)), module, SynTHBloKFILTERModule::RES_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(x2, 22)), module, SynTHBloKFILTERModule::DRIVE_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(x3, 22)), module, SynTHBloKFILTERModule::MIX_PARAM));
 
         // ROW 2 — DECAY / MODE / STRIKE (y = 37)
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(x0, 39)), module, SynTHBloKFILTERModule::DECAY_PARAM));
+        addParam(createParamCentered<NztGK_M>(mm2px(Vec(x0, 39)), module, SynTHBloKFILTERModule::DECAY_PARAM));
         
         // MODE BUTTON LEDs + BUTTON
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(

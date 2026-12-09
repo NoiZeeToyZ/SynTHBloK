@@ -1256,7 +1256,7 @@ struct BlokMasterWidget : ModuleWidget {
         addLightSwap(this, "res/BloKMaster.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
 
         auto knob = [&](int col, int row, int id) {
-            addParam(createParamCentered<RoundSmallBlackKnob>(mm2px(Vec(BML::KX[col], BML::KY[row])), module, id));
+            addParam(createParamCentered<NztGK_S>(mm2px(Vec(BML::KX[col], BML::KY[row])), module, id));
         };
         // row 1: tone
         knob(0, 0, BlokMaster::TRIM_PARAM);     knob(1, 0, BlokMaster::LOWCUT_PARAM);   knob(2, 0, BlokMaster::LOW_PARAM);
@@ -1346,7 +1346,7 @@ struct BlokMasterWidget : ModuleWidget {
         // leveler band edges where the view buttons were: LOW, MID LO, MID HI, HIGH, with the band shapes under them
         static const char* const mbName[4] = {"LOW", "MID LO", "MID HI", "HIGH"};
         for (int i = 0; i < 4; i++) {
-            addParam(createParamCentered<Trimpot>(mm2px(Vec(BML::MBK_X[i], BML::MBK_Y)), module, BlokMaster::MB_LOW_PARAM + i));
+            addParam(createParamCentered<NztGK_T>(mm2px(Vec(BML::MBK_X[i], BML::MBK_Y)), module, BlokMaster::MB_LOW_PARAM + i));
             addChild(PanelText::create(Vec(BML::MBK_X[i], BML::MBK_LABEL_Y), mbName[i], false));
         }
         const float iy = BML::MBK_LABEL_Y + 2.6f, ih = 3.5f;   // icon half width under a single knob

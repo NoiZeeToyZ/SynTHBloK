@@ -201,7 +201,7 @@ struct SynTHBloKSnareHatWidget : ModuleWidget {
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 3; c++) {
                 addChild(createLightCentered<MicroLightSH<RedGreenBlueLight>>(mm2px(Vec(SHL::KX[c], SHL::KY[r] - 4.8f)), module, SynTHBloKSnareHat::KNOB_LIGHT + (r * 3 + c) * 3));
-                addParam(createParamCentered<Trimpot>(mm2px(Vec(SHL::KX[c], SHL::KY[r])), module, r * 3 + c));
+                addParam(createParamCentered<NztGK_T>(mm2px(Vec(SHL::KX[c], SHL::KY[r])), module, r * 3 + c));
             }
         for (int j = 0; j < 6; j++)
             addChild(createLightCentered<MicroLightSH<RedGreenBlueLight>>(mm2px(Vec(SHL::KX[j % 3], (j < 3 ? SHL::IN_Y : SHL::OUT_Y) + 5.2f)), module, SynTHBloKSnareHat::JACK_LIGHT + j * 3));

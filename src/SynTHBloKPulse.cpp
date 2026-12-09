@@ -387,8 +387,8 @@ struct PulseWidget : ModuleWidget {
                 PulseRing* ring = createWidget<PulseRing>(mm2px(Vec(KX[c] - d * 0.5f, KY[r] - d * 0.5f)));
                 ring->box.size = mm2px(Vec(d, d)); ring->module = module; ring->param = K[r][c];
                 addChild(ring);
-                if (r == 0 && c == 0) addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(KX[c], KY[r])), module, K[r][c]));
-                else addParam(createParamCentered<RoundSmallBlackKnob>(mm2px(Vec(KX[c], KY[r])), module, K[r][c]));
+                if (r == 0 && c == 0) addParam(createParamCentered<NztGK_M>(mm2px(Vec(KX[c], KY[r])), module, K[r][c]));
+                else addParam(createParamCentered<NztGK_S>(mm2px(Vec(KX[c], KY[r])), module, K[r][c]));
             }
         // the free slot: LFO polarity + 30 Hz roll-off keys
         float sw = 14.f, sx = KX[3] - sw * 0.5f;

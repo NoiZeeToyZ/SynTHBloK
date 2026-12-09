@@ -8,7 +8,8 @@
 namespace {
 
 static const char* const kBlankStyle[] = {"BADGE", "BACKLIT", "CIRCUIT"};
-static const int kMinHp = 1, kMaxHp = 32, kDefHp = 4;   // 1 and 2 HP: the skinny blanks that fill a single gap
+static const int kMinHp = 1, kMaxHp = 32, kDefHp = 4;
+static const int kMaxLockedHp = 40;   // (Dec 6 2026) a BACKDROP's fill: its 5 HP + a DREAM LAB's 33 HP   // 1 and 2 HP: the skinny blanks that fill a single gap
 
 struct SynTHBloKBlank : Module {
     int style = 0, hp = kDefHp;
@@ -25,7 +26,7 @@ struct SynTHBloKBlank : Module {
     }
     void dataFromJson(json_t* r) override {
         if (json_t* v = json_object_get(r, "style")) style = clamp((int) json_integer_value(v), 0, 2);
-        if (json_t* v = json_object_get(r, "hp")) hp = clamp((int) json_integer_value(v), kMinHp, kMaxHp);
+        if (json_t* v = json_object_get(r, "hp")) hp = clamp((int) json_integer_value(v), kMinHp, kMaxLockedHp);   // a free BLANK shows at most kMaxHp (step)
         if (json_t* v = json_object_get(r, "showName")) showName = json_boolean_value(v);
         if (json_t* v = json_object_get(r, "lockedTo")) lockedTo = json_integer_value(v);
     }
@@ -104,7 +105,7 @@ struct BlankWidget : ModuleWidget {
         SynTHBloKBlank* m = dynamic_cast<SynTHBloKBlank*>(module);
         if (m && m->lockedTo >= 0 && !APP->engine->getModule(m->lockedTo)) m->lockedTo = -1;   // its BACKDROP is gone: free
         if (m) {
-            float w = RACK_GRID_WIDTH * clamp(m->hp, kMinHp, kMaxHp);
+            float w = RACK_GRID_WIDTH * clamp(m->hp, kMinHp, m->lockedTo >= 0 ? kMaxLockedHp : kMaxHp);
             if (box.size.x != w) { box.size.x = w; place(); }
         }
         ModuleWidget::step();

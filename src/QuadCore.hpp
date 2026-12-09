@@ -1277,18 +1277,18 @@ auto* vdisp = new MainVoiceCountDisplay(module);
 vdisp->box.pos = mm(8.00f, 30.00f);
 vdisp->box.size = Vec(10.f, 10.f);
 w->addChild(vdisp);
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(26.f, 32.f), module, SynTHBloK::FREQ_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(46.f, 32.f), module, SynTHBloK::FINE_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(66.f, 32.f), module, SynTHBloK::FM_CV_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(86.f, 32.f), module, SynTHBloK::PWM_CV_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(26.f, 32.f), module, SynTHBloK::FREQ_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(46.f, 32.f), module, SynTHBloK::FINE_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(66.f, 32.f), module, SynTHBloK::FM_CV_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(86.f, 32.f), module, SynTHBloK::PWM_CV_PARAM));
         w->addParam(createParamCentered<CKSS>(mm(102.f, 94.f), module, SynTHBloK::LFO_ENABLE_PARAM));
-        w->addParam(createParamCentered<Trimpot>(mm(16.f, 52.f), module, SynTHBloK::ENV_AMT_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(26.f, 52.f), module, SynTHBloK::CUT_CV_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(46.f, 52.f), module, SynTHBloK::CUTOFF_PARAM));
+        w->addParam(createParamCentered<NztGK_T>(mm(16.f, 52.f), module, SynTHBloK::ENV_AMT_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(26.f, 52.f), module, SynTHBloK::CUT_CV_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(46.f, 52.f), module, SynTHBloK::CUTOFF_PARAM));
         w->addParam(createParamCentered<CKSS>(mm(102.f, 31.f), module, SynTHBloK::ACCENT_ENABLE_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(66.f, 52.f), module, SynTHBloK::RES_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(86.f, 52.f), module, SynTHBloK::LFO_RATE_PARAM));
-        w->addParam(createParamCentered<Trimpot>(mm(76.f, 57.f), module, SynTHBloK::ACCENT_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(66.f, 52.f), module, SynTHBloK::RES_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(86.f, 52.f), module, SynTHBloK::LFO_RATE_PARAM));
+        w->addParam(createParamCentered<NztGK_T>(mm(76.f, 57.f), module, SynTHBloK::ACCENT_PARAM));
         if (!essential) w->addInput(createInputCentered<BlackJack>(mm(76.f, 50.f), module, SynTHBloK::ACCENT_INPUT));
         w->addChild(createLightCentered<MicroLight<RedGreenBlueLight>>(mm(26.f, 60.2f), module, SynTHBloK::FLT_LED + 0 * 3));
         w->addChild(createLightCentered<MicroLight<RedGreenBlueLight>>(mm(46.f, 60.2f), module, SynTHBloK::FLT_LED + 1 * 3));
@@ -1298,16 +1298,16 @@ w->addChild(vdisp);
         w->addChild(createLightCentered<MicroLight<RedGreenBlueLight>>(mm(46, 80), module, SynTHBloK::ADSR_LED + 1 * 3));
         w->addChild(createLightCentered<MicroLight<RedGreenBlueLight>>(mm(66, 80), module, SynTHBloK::ADSR_LED + 3 * 3));
         w->addChild(createLightCentered<MicroLight<RedGreenBlueLight>>(mm(102, 80), module, SynTHBloK::ADSR_LED + 2 * 3));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(26.f, 72.f), module, SynTHBloK::A_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(46.f, 72.f), module, SynTHBloK::D_PARAM));
-        w->addParam(createParamCentered<Trimpot>(mm(56.f, 77.f), module, SynTHBloK::SUSTAIN_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(66.f, 72.f), module, SynTHBloK::R_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(86.f, 72.f), module, SynTHBloK::GLIDE_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(26.f, 72.f), module, SynTHBloK::A_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(46.f, 72.f), module, SynTHBloK::D_PARAM));
+        w->addParam(createParamCentered<NztGK_T>(mm(56.f, 77.f), module, SynTHBloK::SUSTAIN_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(66.f, 72.f), module, SynTHBloK::R_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(86.f, 72.f), module, SynTHBloK::GLIDE_PARAM));
         if (!essential) w->addInput(createInputCentered<BlackJack>(mm(56.f, 70.f), module, SynTHBloK::SUSTAIN_CV_INPUT));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(26.f, 94.f), module, SynTHBloK::SINE_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(46.f, 94.f), module, SynTHBloK::SAW_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(66.f, 94.f), module, SynTHBloK::SQUARE_PARAM));
-        w->addParam(createParamCentered<RoundBlackKnob>(mm(86.f, 94.f), module, SynTHBloK::VCA_OUT_LEVEL_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(26.f, 94.f), module, SynTHBloK::SINE_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(46.f, 94.f), module, SynTHBloK::SAW_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(66.f, 94.f), module, SynTHBloK::SQUARE_PARAM));
+        w->addParam(createParamCentered<NztGK_M>(mm(86.f, 94.f), module, SynTHBloK::VCA_OUT_LEVEL_PARAM));
         if (!essential) w->addOutput(createOutputCentered<BlackJack>(mm(15.f, 94.f), module, SynTHBloK::SINE_OUT));
         w->addParam(createParamCentered<CKSS>(mm(102.f, 52.f), module, SynTHBloK::LFO_RANGE_PARAM));
         w->addParam(createParamCentered<CKSS>(mm(102.f, 72.f), module, SynTHBloK::SUSTAIN_MODE_PARAM));
@@ -1330,14 +1330,14 @@ w->addChild(vdisp);
         w->addOutput(createOutputCentered<BlackJack>(mm(132.f, 100.f), module, SynTHBloK::VCA_OUT_OUTPUT));
         }
         w->addParam(createParamCentered<CKSS>(mm(26.f, 105.f), module, SynTHBloK::SAW_BLADE_PARAM));
-        w->addParam(createParamCentered<RoundSmallBlackKnob>(mm(46.f, 105.f), module, SynTHBloK::MOD_CV_PARAM));
-        w->addParam(createParamCentered<RoundSmallBlackKnob>(mm(66.f, 105.f), module, SynTHBloK::SUB_LEVEL_PARAM));
+        w->addParam(createParamCentered<NztGK_S>(mm(46.f, 105.f), module, SynTHBloK::MOD_CV_PARAM));
+        w->addParam(createParamCentered<NztGK_S>(mm(66.f, 105.f), module, SynTHBloK::SUB_LEVEL_PARAM));
         if (!essential) {
         w->addInput(createInputCentered<BlackJack>(mm(46.f, 117.f), module, SynTHBloK::MOD_CV_INPUT));
         w->addInput(createInputCentered<BlackJack>(mm(15.f, 105.f), module, SynTHBloK::BLADE_IN_INPUT));
         }
         // (Dec 3 2026, Nick) MTX QUAD (essential) has no MIX OUT jack, so its knob did nothing: MTX QUAD puts GROWL here instead
-        if (!essential) w->addParam(createParamCentered<RoundSmallBlackKnob>(mm(66.f, 117.f), module, SynTHBloK::MIX_OUT_LEVEL_PARAM));
+        if (!essential) w->addParam(createParamCentered<NztGK_S>(mm(66.f, 117.f), module, SynTHBloK::MIX_OUT_LEVEL_PARAM));
         if (!essential) {
         w->addOutput(createOutputCentered<BlackJack>(mm(118.f, 112.f), module, SynTHBloK::LFO_TRI_OUTPUT));
         w->addOutput(createOutputCentered<BlackJack>(mm(132.f, 112.f), module, SynTHBloK::LFO_SQR_OUTPUT));
@@ -1345,15 +1345,15 @@ w->addChild(vdisp);
         // Panel polish (Nov 29 2026, SINGLES chat, Nick OK): on the free Quad the LFO ADVANCED controls sit in one row at y 112 (x 79.5 / 89 / 98.5 / 108)
         // (level with LFO TRI / SQR OUT, labels inside the frame); MTX QUAD (essential) keeps the 2 x 2 block.
         const float lfoRow = 112.f;
-        w->addParam(createParamCentered<Trimpot>(essential ? mm(102.f, 108.f) : mm(98.5f, lfoRow), module, SynTHBloK::LFO_FADE_PARAM));
+        w->addParam(createParamCentered<NztGK_T>(essential ? mm(102.f, 108.f) : mm(98.5f, lfoRow), module, SynTHBloK::LFO_FADE_PARAM));
         w->addParam(createParamCentered<CKSS>(essential ? mm(90.f, 108.f) : mm(79.5f, lfoRow), module, SynTHBloK::LFO_RETRIG_PARAM));
         w->addParam(createParamCentered<CKSS>(essential ? mm(90.f, 118.f) : mm(89.f, lfoRow), module, SynTHBloK::LFO_SYNC_PARAM));
-        w->addParam(createParamCentered<Trimpot>(essential ? mm(102.f, 118.f) : mm(108.f, lfoRow), module, SynTHBloK::LFO_MORPH_PARAM));
+        w->addParam(createParamCentered<NztGK_T>(essential ? mm(102.f, 118.f) : mm(108.f, lfoRow), module, SynTHBloK::LFO_MORPH_PARAM));
         if (!essential) {
         w->addInput(createInputCentered<BlackJack>(mm(118.f, 12.8f), module, SynTHBloK::CLOCK_IN_INPUT));
         w->addOutput(createOutputCentered<BlackJack>(mm(132.f, 12.8f), module, SynTHBloK::CLOCK_OUT_OUTPUT));
         }
-        w->addParam(createParamCentered<Trimpot>(mm(104.5f, 12.8f), module, SynTHBloK::CLOCK_RATE_PARAM));
+        w->addParam(createParamCentered<NztGK_T>(mm(104.5f, 12.8f), module, SynTHBloK::CLOCK_RATE_PARAM));
         {
             auto* dim = new ClockKnobDim(module);
             dim->box.size = mm2px(Vec(7.2f, 7.2f));
@@ -1377,7 +1377,7 @@ w->addChild(vdisp);
         addQuadJackLabel(w, 20.5f + ox, 121.1f + oy, "OUT");
         addQuadJackLabel(w, 25.5f + ox, 121.1f + oy, "R");
         }
-w->addParam(createParamCentered<Trimpot>(mm(56.f, 57.f), module, SynTHBloK::KEYTRACK_PARAM));
+w->addParam(createParamCentered<NztGK_T>(mm(56.f, 57.f), module, SynTHBloK::KEYTRACK_PARAM));
         if (!essential) w->addInput(createInputCentered<BlackJack>(mm(56.f, 50.f), module, SynTHBloK::KEYTRACK_INPUT));
         else {
             const float cx = 117.5f;

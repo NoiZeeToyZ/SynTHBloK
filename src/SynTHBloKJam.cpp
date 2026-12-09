@@ -1435,7 +1435,7 @@ struct SynTHBloKJamWidget : ModuleWidget {
             const char* KN[4] = {"TEMPO", "SWING", "LENGTH", "CHANCE"};
             for (int i = 0; i < 4; i++) {
                 float x = RX + RW * (i + 0.5f) / 4.f;
-                ParamWidget* kw = createParamCentered<RoundSmallBlackKnob>(mm2px(Vec(x, 50.f)), module, KP[i]);
+                ParamWidget* kw = createParamCentered<NztGK_S>(mm2px(Vec(x, 50.f)), module, KP[i]);
                 if (i == 0) firstRowKnob = kw;
                 addParam(kw);
                 label(x, 56.f, KN[i]);
@@ -1449,7 +1449,7 @@ struct SynTHBloKJamWidget : ModuleWidget {
             addInput(createInputCentered<SmallJack>(mm2px(Vec(JC, 64.f)), module, SynTHBloKJam::DIR_INPUT));
             label(JC, 68.6f, "DIR");
             // ACCENT (Nick: "organize onto the same panel"): its knob left of the DIR screen, its ACC out in the jack column
-            addParam(createParamCentered<RoundSmallBlackKnob>(mm2px(Vec(RX + RW * 0.5f / 4.f, 63.6f)), module, SynTHBloKJam::ACCENT_PARAM));
+            addParam(createParamCentered<NztGK_S>(mm2px(Vec(RX + RW * 0.5f / 4.f, 63.6f)), module, SynTHBloKJam::ACCENT_PARAM));
             label(RX + RW * 0.5f / 4.f, 68.6f, "ACCENT");
             addOutput(createOutputCentered<SmallJack>(mm2px(Vec(JC, 95.f)), module, SynTHBloKJam::ACC_OUTPUT));
             label(JC, 99.6f, "ACC");   // the faceplate label, under its jack (clear of the LINK wires)
@@ -1461,7 +1461,7 @@ struct SynTHBloKJamWidget : ModuleWidget {
         JKnobRing* ring = createWidgetCentered<JKnobRing>(mm2px(Vec(RC, KY)));
         ring->module = module;
         addChild(ring);
-        addParam(createParamCentered<RoundLargeBlackKnob>(mm2px(Vec(RC, KY)), module, SynTHBloKJam::KNOB_PARAM));
+        addParam(createParamCentered<NztGK_L>(mm2px(Vec(RC, KY)), module, SynTHBloKJam::KNOB_PARAM));
         label(RC, KY + 12.5f, "JAM KNOB");
         // LINK screen left of the JAM KNOB, and the knob's line to its KNOB CV jack (under the knob)
         {
