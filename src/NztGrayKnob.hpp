@@ -121,7 +121,12 @@ struct GrayKnob : rack::app::SvgKnob {
     void draw(const DrawArgs& args) override {
         rack::app::SvgKnob::draw(args);
         ringScan();
-        if (ringR <= 0.f) return;
+    }
+    // The ring is drawn on the LIGHT layer (layer 1), like the modules' own value arcs (DRRing etc.), so it stays lit
+    // when Rack's room brightness is turned down (Nick, Dec 12 2026: "some modules aren't lit correctly").
+    void drawLayer(const DrawArgs& args, int layer) override {
+        rack::app::SvgKnob::drawLayer(args, layer);
+        if (layer != 1 || ringR <= 0.f) return;
         rack::engine::ParamQuantity* pq = getParamQuantity();
         float v = pq ? rack::math::clamp(pq->getScaledValue(), 0.f, 1.f) : 0.5f;
         float cx = 0.5f * box.size.x, cy = 0.5f * box.size.y;
