@@ -14,6 +14,8 @@
 #include <sstream>
 #include <string>
 #include <cmath>
+#include <map>
+#include <vector>
 
 namespace nztgk {
 
@@ -65,6 +67,24 @@ inline bool ringTickOnly(const std::string& slug) {
     return slug == "Resonator" || slug == "Poly" || slug == "NoizeeFlagshipFilter" || slug == "Quad";
 }
 
+// One record per panel SVG (shared by every knob size and every module copy): see GrayKnob::ringScan().
+struct PanelRing { float cx, cy, r, w; };
+inline std::vector<PanelRing>& panelRings(rack::window::Svg* svg, rack::widget::FramebufferWidget* fb) {
+    static std::map<const void*, std::vector<PanelRing>> seen;
+    auto it = seen.find(svg->handle);
+    if (it != seen.end()) return it->second;
+    std::vector<PanelRing>& v = seen[svg->handle];
+    for (NSVGshape* sh = svg->handle->shapes; sh; sh = sh->next) {
+        if (sh->stroke.type != NSVG_PAINT_COLOR || (sh->stroke.color & 0xffffff) != 0x007aff) continue;   // #ff7a00 (ABGR)
+        float w = sh->bounds[2] - sh->bounds[0], h = sh->bounds[3] - sh->bounds[1];
+        if (w < 6.f || std::fabs(w - h) > 1.f) continue;                                   // a circle, not a tick / line
+        v.push_back({0.5f * (sh->bounds[0] + sh->bounds[2]), 0.5f * (sh->bounds[1] + sh->bounds[3]), 0.5f * w, sh->strokeWidth});
+        sh->stroke.type = NSVG_PAINT_NONE;   // the knobs draw it now (the well's fill stays)
+    }
+    if (!v.empty() && fb) fb->setDirty();
+    return v;
+}
+
 template <int K>
 struct GrayKnob : rack::app::SvgKnob {
     rack::widget::SvgWidget* bg;
@@ -80,33 +100,27 @@ struct GrayKnob : rack::app::SvgKnob {
         setSvg(knobSvg(K, false));
         bg->setSvg(knobSvg(K, true));
     }
-    // Find (and hide) the panel's fixed ring around this knob. Runs again when the panel's SVG changes (LIGHT PANEL swap).
+    // Find the panel's fixed ring around this knob. The first time a panel SVG is seen, ALL its orange rings are recorded
+    // (centre, radius, width) and their strokes hidden; every knob then looks itself up in that record. (v2, Dec 12 2026:
+    // v1 looked for the stroke itself, but Rack shares one SVG between all copies of a module, so after the module
+    // browser's preview or a first copy had hidden the rings, later copies found nothing and drew no ring.)
+    // Runs again when the panel's SVG changes (LIGHT PANEL swap).
     void ringScan() {
         rack::app::ModuleWidget* mw = getAncestorOfType<rack::app::ModuleWidget>();
         if (!mw) return;
         rack::app::SvgPanel* sp = dynamic_cast<rack::app::SvgPanel*>(mw->getPanel());
         rack::window::Svg* svg = (sp && sp->svg) ? sp->svg.get() : nullptr;
-        if (!svg) return;   // no panel yet (or not an SVG panel): try again later
+        if (!svg || !svg->handle) return;   // no panel yet (or not an SVG panel): try again later
         if (ringScanned && svg == ringSvgSeen) return;
         ringScanned = true;
         ringSvgSeen = svg;
         if (parent != mw) return;   // knob inside another widget: its coordinates are not the panel's
         rack::math::Vec c = box.getCenter();
-        bool hid = false;
-        if (svg && svg->handle) {
-            for (NSVGshape* sh = svg->handle->shapes; sh; sh = sh->next) {
-                if (sh->stroke.type != NSVG_PAINT_COLOR || (sh->stroke.color & 0xffffff) != 0x007aff) continue;   // #ff7a00 (ABGR)
-                float w = sh->bounds[2] - sh->bounds[0], h = sh->bounds[3] - sh->bounds[1];
-                if (w < 6.f || std::fabs(w - h) > 1.f) continue;                                   // a circle, not a tick / line
-                float cx = 0.5f * (sh->bounds[0] + sh->bounds[2]), cy = 0.5f * (sh->bounds[1] + sh->bounds[3]);
-                if (std::fabs(cx - c.x) > 2.f || std::fabs(cy - c.y) > 2.f) continue;              // centred on this knob
-                ringR = 0.5f * w;
-                ringW = sh->strokeWidth;
-                sh->stroke.type = NSVG_PAINT_NONE;   // the knob draws it now (the well's fill stays)
-                hid = true;
-            }
+        for (const PanelRing& pr : panelRings(svg, sp->fb)) {
+            if (std::fabs(pr.cx - c.x) > 2.f || std::fabs(pr.cy - c.y) > 2.f) continue;   // centred on this knob
+            ringR = pr.r;
+            ringW = pr.w;
         }
-        if (hid && sp->fb) sp->fb->setDirty();
         if (ringR < 0.f && mw->model && ringTickOnly(mw->model->slug)) {
             ringR = 0.5f * box.size.x + rack::mm2px(0.48f);
             ringW = rack::mm2px(0.5f);
