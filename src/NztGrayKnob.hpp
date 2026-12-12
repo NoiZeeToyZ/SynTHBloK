@@ -13,6 +13,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <cmath>
 
 namespace nztgk {
 
@@ -54,9 +55,22 @@ inline std::shared_ptr<rack::window::Svg> knobSvg(int k, bool bg) {
     return c;
 }
 
+// KNOB VALUE RINGS (Dec 12 2026, Nick: "all the knob rings on all modules show its state, not just the orange ring";
+// approved mock-up KICK_value_ring_mock.png). A panel's fixed orange ring around a knob (an orange-stroked circle in the
+// panel SVG, centred on the knob) is hidden and the knob draws it instead: a dim orange track all the way round and bright
+// orange from the knob's minimum up to its value, same radius and width as the fixed ring. Modules whose panels only have
+// tick marks (listed in tickOnly()) get the same ring just outside the knob. Modules that draw their own value arcs
+// (MTX DRUM, DUO, MIX-6/8/12, ...) have no orange circles and are not listed, so they are untouched.
+inline bool ringTickOnly(const std::string& slug) {
+    return slug == "Resonator" || slug == "Poly" || slug == "NoizeeFlagshipFilter" || slug == "Quad";
+}
+
 template <int K>
 struct GrayKnob : rack::app::SvgKnob {
     rack::widget::SvgWidget* bg;
+    float ringR = -1.f, ringW = 0.f;    // px; < 0 = no ring
+    const void* ringSvgSeen = nullptr;
+    bool ringScanned = false;
     GrayKnob() {
         float a = (K == 0 ? 0.75f : 0.83f) * (float) M_PI;   // turning range unchanged (Trimpot +-0.75 pi, round knobs +-0.83 pi)
         minAngle = -a;
@@ -65,6 +79,65 @@ struct GrayKnob : rack::app::SvgKnob {
         fb->addChildBelow(bg, tw);
         setSvg(knobSvg(K, false));
         bg->setSvg(knobSvg(K, true));
+    }
+    // Find (and hide) the panel's fixed ring around this knob. Runs again when the panel's SVG changes (LIGHT PANEL swap).
+    void ringScan() {
+        rack::app::ModuleWidget* mw = getAncestorOfType<rack::app::ModuleWidget>();
+        if (!mw) return;
+        rack::app::SvgPanel* sp = dynamic_cast<rack::app::SvgPanel*>(mw->getPanel());
+        rack::window::Svg* svg = (sp && sp->svg) ? sp->svg.get() : nullptr;
+        if (!svg) return;   // no panel yet (or not an SVG panel): try again later
+        if (ringScanned && svg == ringSvgSeen) return;
+        ringScanned = true;
+        ringSvgSeen = svg;
+        if (parent != mw) return;   // knob inside another widget: its coordinates are not the panel's
+        rack::math::Vec c = box.getCenter();
+        bool hid = false;
+        if (svg && svg->handle) {
+            for (NSVGshape* sh = svg->handle->shapes; sh; sh = sh->next) {
+                if (sh->stroke.type != NSVG_PAINT_COLOR || (sh->stroke.color & 0xffffff) != 0x007aff) continue;   // #ff7a00 (ABGR)
+                float w = sh->bounds[2] - sh->bounds[0], h = sh->bounds[3] - sh->bounds[1];
+                if (w < 6.f || std::fabs(w - h) > 1.f) continue;                                   // a circle, not a tick / line
+                float cx = 0.5f * (sh->bounds[0] + sh->bounds[2]), cy = 0.5f * (sh->bounds[1] + sh->bounds[3]);
+                if (std::fabs(cx - c.x) > 2.f || std::fabs(cy - c.y) > 2.f) continue;              // centred on this knob
+                ringR = 0.5f * w;
+                ringW = sh->strokeWidth;
+                sh->stroke.type = NSVG_PAINT_NONE;   // the knob draws it now (the well's fill stays)
+                hid = true;
+            }
+        }
+        if (hid && sp->fb) sp->fb->setDirty();
+        if (ringR < 0.f && mw->model && ringTickOnly(mw->model->slug)) {
+            ringR = 0.5f * box.size.x + rack::mm2px(0.48f);
+            ringW = rack::mm2px(0.5f);
+        }
+    }
+    // Scan as soon as the knob is placed on the panel, so the fixed ring is hidden before the panel's first render
+    // (draw() scans again whenever the panel's SVG changes, e.g. the LIGHT PANEL swap).
+    void onAdd(const AddEvent& e) override {
+        rack::app::SvgKnob::onAdd(e);
+        ringScan();
+    }
+    void draw(const DrawArgs& args) override {
+        rack::app::SvgKnob::draw(args);
+        ringScan();
+        if (ringR <= 0.f) return;
+        rack::engine::ParamQuantity* pq = getParamQuantity();
+        float v = pq ? rack::math::clamp(pq->getScaledValue(), 0.f, 1.f) : 0.5f;
+        float cx = 0.5f * box.size.x, cy = 0.5f * box.size.y;
+        float a0 = (float) M_PI * 0.75f, a1 = (float) M_PI * 2.25f;
+        nvgLineCap(args.vg, NVG_ROUND);
+        nvgStrokeWidth(args.vg, ringW);
+        nvgBeginPath(args.vg);
+        nvgArc(args.vg, cx, cy, ringR, a0, a1, NVG_CW);
+        nvgStrokeColor(args.vg, nvgRGBA(0xff, 0x7a, 0x00, 56));   // dim track
+        nvgStroke(args.vg);
+        if (v > 0.001f) {
+            nvgBeginPath(args.vg);
+            nvgArc(args.vg, cx, cy, ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
+            nvgStrokeColor(args.vg, nvgRGB(0xff, 0x7a, 0x00));     // the value
+            nvgStroke(args.vg);
+        }
     }
 };
 template <int K>
