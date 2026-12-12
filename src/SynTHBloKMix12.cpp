@@ -11,6 +11,7 @@
 #include "JackLed.hpp"
 #include "KnobTicks.hpp"
 #include "ModulePictures.hpp"
+#include "SongLink.hpp"
 
 using namespace rack;
 
@@ -155,6 +156,27 @@ struct SynTHBloKMix12 : Module {
 
     float lastDt = -1.f, cTilt = 0.f, cAir = 0.f, fEnv = 0.f, fWet = 0.f, fMaster = 0.f;
 
+    // COMPOSER ROWS (Dec 11 2026, Nick: a cross-faded DEEP ROLL A/B): when on (right-click menu, off by default) the
+    // mixer joins the COMPOSER as two rows, MIX 1-6 and MIX 7-12. A row's mute / level (and the COMPOSER's
+    // CROSSFADE glide) sets the gain of its six channels and their sends, after each channel's own processing.
+    songlink::Member half[2];
+    std::atomic<bool> songOn{false};
+    void setSongRows(bool on) {
+        if (on == songOn.load()) return;
+        if (on) {
+            for (int k = 0; k < 2; k++) {
+                half[k].songIdOff = (int64_t) (k + 1) << 53;   // module ids stay below 2^53
+                half[k].songNoHold = true;
+                songlink::join(&half[k], this, k == 0 ? "MIX 1-6" : "MIX 7-12", 0, false);
+            }
+            songOn = true;
+        } else {
+            songOn = false;
+            for (int k = 0; k < 2; k++) songlink::leave(&half[k]);
+        }
+    }
+    ~SynTHBloKMix12() { setSongRows(false); }
+
     SynTHBloKMix12() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
         for (int c = 0; c < M12_CH; c++) {
@@ -221,9 +243,11 @@ struct SynTHBloKMix12 : Module {
             for (int c = 0; c < M12_CH; c++) json_array_append_new(k, json_boolean(kWeight[c]));
             json_object_set_new(root, "kWeight", k);
         }
+        if (songOn) json_object_set_new(root, "songRows", json_true());
         return root;
     }
     void dataFromJson(json_t* root) override {
+        setSongRows(json_is_true(json_object_get(root, "songRows")));
         json_t* t = json_object_get(root, "autoTrim");
         json_t* g = json_object_get(root, "trim");
         for (int c = 0; c < M12_CH; c++) {
@@ -291,6 +315,9 @@ struct SynTHBloKMix12 : Module {
         for (int c = 0; c < M12_CH; c++) anySolo = anySolo || params[chP(c, K_SOLO)].getValue() > 0.5f;
 
         float sumL = 0.f, sumR = 0.f, sendL = 0.f, sendR = 0.f;
+        float hg[2] = {1.f, 1.f}, hpk[2] = {0.f, 0.f};
+        bool rows = songOn.load();
+        if (rows) for (int k = 0; k < 2; k++) hg[k] = half[k].songPoll(dt);
         for (int c = 0; c < M12_CH; c++) {
             bool muted = anySolo ? params[chP(c, K_SOLO)].getValue() <= 0.5f   // a solo silences the rest and beats the channel's own mute
                                  : params[chP(c, K_MUTE)].getValue() > 0.5f;
@@ -348,6 +375,12 @@ struct SynTHBloKMix12 : Module {
                 R = R * (1.f - mix) + R * grR * mix;
             }
 
+            if (rows) {   // COMPOSER ROWS: this half's gain
+                float hgc = hg[c < 6 ? 0 : 1];
+                L *= hgc;
+                R *= hgc;
+                hpk[c < 6 ? 0 : 1] = std::max(hpk[c < 6 ? 0 : 1], std::max(std::fabs(L), std::fabs(R)) * 5.f);
+            }
             chEnvLR[c][0] = std::max(std::fabs(L), chEnvLR[c][0] * fEnv);
             chEnvLR[c][1] = std::max(std::fabs(R), chEnvLR[c][1] * fEnv);
             chEnv[c] = std::max(std::max(std::fabs(L), std::fabs(R)), chEnv[c] * fEnv);
@@ -359,6 +392,7 @@ struct SynTHBloKMix12 : Module {
         }
 
         // master bus: width, tilt (own state), aux FX return, glue, clip, level
+        if (rows) for (int k = 0; k < 2; k++) half[k].songMeter(hpk[k], hpk[k]);
         float L = sumL, R = sumR;
         float masterTilt = params[MASTER_TILT_PARAM].getValue();
         float masterGlue = params[MASTER_GLUE_PARAM].getValue();
@@ -982,6 +1016,9 @@ struct SynTHBloKMix12Widget : ModuleWidget {
                 sub->addChild(createCheckMenuItem(string::f("CH %d: stereo width", c + 1), "",
                                                   [=]() { return m->widthMode[c]; }, [=]() { m->setWidthMode(c, !m->widthMode[c]); }));
         }));
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createCheckMenuItem("COMPOSER rows: MIX 1-6 and MIX 7-12", "fade halves",
+                                           [=]() { return m->songOn.load(); }, [=]() { m->setSongRows(!m->songOn.load()); }));
     }
 };
 

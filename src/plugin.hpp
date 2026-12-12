@@ -138,6 +138,10 @@ inline NVGcolor nztLightColor(NVGcolor c) {
 inline NVGcolor nztHdrTitle(NVGcolor dark) { return nztLightNow() ? nvgRGB(0x1c, 0x1c, 0x1c) : dark; }
 inline NVGcolor nztHdrOrange(NVGcolor dark) { return nztLightNow() ? nvgRGB(0xe0, 0x6a, 0x00) : dark; }
 inline NVGcolor nztL(NVGcolor c) { return nztLightNow() ? nztLightColor(c) : c; }
+// DARK FACE (Dec 12 2026, Nick: "only change the BG of faceplates", VCV-like dark grey #2b2b2b): a code-drawn face
+// fills with newDark on a dark panel; a light panel still maps the old dark value, so light faces are unchanged.
+// Use with nvgFillColorRaw(vg, nztFace(old, new)).
+inline NVGcolor nztFace(NVGcolor oldDark, NVGcolor newDark) { return nztLightNow() ? nztLightColor(oldDark) : newDark; }
 // a module that draws its own face in draw(): NztLightScope s(this); first thing in draw() (children reset it to this)
 inline bool& nztScopeLight() { static bool b = false; return b; }
 struct NztLightScope {
@@ -260,6 +264,24 @@ extern Model* modelSynTHBloKRandroyd;
 extern Model* modelNoizeePatchGen;
 // the module ids PATCH GEN placed (src/NoizeePatchGen.cpp): RANDROYD never patches into them
 std::set<int64_t>& patchGenOwned();
+// RANDY LINK (Dec 9 2026): PATCH GEN asks RANDROYD for tracks (SynTHBloKRandroyd.cpp, UI thread)
+bool randyRequestNewTrack(engine::Module* randroyd, int genre, int size);
+int randyBuildCount(engine::Module* randroyd);
+std::string randyTrackJson(engine::Module* randroyd);
+std::vector<std::pair<int, std::string>> randyGenreList();
+// HIDDEN RANDY (Dec 9 2026): PATCH GEN's own RANDROYD (module made with modelSynTHBloKRandroyd->createModule())
+app::ModuleWidget* randyHeadlessCreate(engine::Module* inner, app::ModuleWidget* host);
+void randyHeadlessStep(app::ModuleWidget* w, app::ModuleWidget* host);
+void randyHeadlessDestroy(app::ModuleWidget* w);
+bool randyRequest(engine::Module* randroyd, int what, float amount);   // 0 ROLL, 1 MUTATE
+std::string randyNotice(engine::Module* randroyd);
+// BIG BUTTONS (Dec 9 2026)
+void randyHeadlessTransport(app::ModuleWidget* w, bool run);
+int randyRunState(engine::Module* randroyd);
+int64_t randyPart(engine::Module* randroyd, int which);
+// LOCK (Dec 9 2026)
+int randyPartInfo(engine::Module* randroyd, int t, std::string& name);
+void randyHeadlessToggleLock(app::ModuleWidget* w, int t);
 // ONE RIG: set by a RANDROYD in the rack; PATCH GEN calls it so its patch packs into RANDROYD's rig
 #include <functional>
 std::function<void(history::ComplexAction*)>& randroydPackHook();

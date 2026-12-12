@@ -8,7 +8,7 @@
 namespace {
 
 static const char* const kBlankStyle[] = {"BADGE", "BACKLIT", "CIRCUIT"};
-static const int kMinHp = 1, kMaxHp = 32, kDefHp = 4;
+static const int kMinHp = 1, kMaxHp = 1024, kDefHp = 4;   // LIMITLESS (Dec 9 2026, Nick: "limitless drag expand and fill"; was 32)
 static const int kMaxLockedHp = 40;   // (Dec 6 2026) a BACKDROP's fill: its 5 HP + a DREAM LAB's 33 HP   // 1 and 2 HP: the skinny blanks that fill a single gap
 
 struct SynTHBloKBlank : Module {
@@ -26,7 +26,7 @@ struct SynTHBloKBlank : Module {
     }
     void dataFromJson(json_t* r) override {
         if (json_t* v = json_object_get(r, "style")) style = clamp((int) json_integer_value(v), 0, 2);
-        if (json_t* v = json_object_get(r, "hp")) hp = clamp((int) json_integer_value(v), kMinHp, kMaxLockedHp);   // a free BLANK shows at most kMaxHp (step)
+        if (json_t* v = json_object_get(r, "hp")) hp = clamp((int) json_integer_value(v), kMinHp, std::max(kMaxHp, kMaxLockedHp));   // a free BLANK shows at most kMaxHp (step)
         if (json_t* v = json_object_get(r, "showName")) showName = json_boolean_value(v);
         if (json_t* v = json_object_get(r, "lockedTo")) lockedTo = json_integer_value(v);
     }
@@ -69,7 +69,13 @@ struct BlankResize : OpaqueWidget {
         if (!APP->scene->rack->requestModulePos(mw, nb.pos)) mw->box = old;
         module->hp = (int) std::round(mw->box.size.x / RACK_GRID_WIDTH);
     }
-    void draw(const DrawArgs& args) override {}
+    // BLANK GRAB DOT (Dec 9 2026, Nick, mock approved): a small orange dot on the right edge shows where to drag
+    void draw(const DrawArgs& args) override {
+        if (module && module->lockedTo >= 0) return;   // locked to a BACKDROP: no resizing
+        float r = std::min(2.2f, box.size.x * 0.4f);
+        nvgBeginPath(args.vg); nvgCircle(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, r + 0.8f); nvgFillColor(args.vg, nvgRGBA(0, 0, 0, 150)); nvgFill(args.vg);
+        nvgBeginPath(args.vg); nvgCircle(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, r); nvgFillColor(args.vg, kOrange); nvgFill(args.vg);
+    }
 };
 
 struct BlankWidget : ModuleWidget {
@@ -90,8 +96,10 @@ struct BlankWidget : ModuleWidget {
         }
         place();
     }
+    float placedW = -1.f;   // BLANK DOT FOLLOWS (Dec 9 2026): the width the handle and screws were last placed for
     void place() {
         float w = box.size.x;
+        placedW = w;
         bool skinny = w < RACK_GRID_WIDTH * 4.5f;   // 1-4 HP: one screw top and bottom, centred (VCV's spots would touch at 4 HP)
         handle->box.size.x = skinny ? RACK_GRID_WIDTH * 0.4f : RACK_GRID_WIDTH * 0.75f;
         handle->box.pos = Vec(w - handle->box.size.x, 0);
@@ -106,9 +114,29 @@ struct BlankWidget : ModuleWidget {
         if (m && m->lockedTo >= 0 && !APP->engine->getModule(m->lockedTo)) m->lockedTo = -1;   // its BACKDROP is gone: free
         if (m) {
             float w = RACK_GRID_WIDTH * clamp(m->hp, kMinHp, m->lockedTo >= 0 ? kMaxLockedHp : kMaxHp);
-            if (box.size.x != w) { box.size.x = w; place(); }
+            if (box.size.x != w) box.size.x = w;
+            if (box.size.x != placedW) place();   // (a drag sets the width itself: the dot follows it)
         }
         ModuleWidget::step();
+    }
+    // DOUBLE-CLICK FILL (Dec 9 2026, Nick): the BLANK grows (or shrinks) to fill the space up to the next module on its right
+    void onDoubleClick(const DoubleClickEvent& e) override {
+        SynTHBloKBlank* m = dynamic_cast<SynTHBloKBlank*>(module);
+        if (!m || m->lockedTo >= 0 || !APP->scene || !APP->scene->rack) { ModuleWidget::onDoubleClick(e); return; }
+        float edge = -1.f;
+        for (app::ModuleWidget* mw : APP->scene->rack->getModules()) {
+            if (mw == this || std::fabs(mw->box.pos.y - box.pos.y) > 1.f || mw->box.pos.x < box.pos.x + 1.f) continue;
+            edge = edge < 0.f ? mw->box.pos.x : std::min(edge, mw->box.pos.x);
+        }
+        e.consume(this);
+        if (edge < 0.f) return;   // nothing to its right: nothing to fill up to
+        int w = clamp((int) std::floor((edge - box.pos.x) / RACK_GRID_WIDTH + 0.01f), kMinHp, kMaxHp);
+        if (w == m->hp) return;
+        math::Rect old = box, nb = old;
+        nb.size.x = w * RACK_GRID_WIDTH;
+        box = nb;
+        if (APP->scene->rack->requestModulePos(this, nb.pos)) m->hp = w;
+        box = old;   // step() applies the new width
     }
     int styleNow() { SynTHBloKBlank* m = dynamic_cast<SynTHBloKBlank*>(module); return m ? clamp(m->style, 0, 2) : 0; }
     bool nameNow() { SynTHBloKBlank* m = dynamic_cast<SynTHBloKBlank*>(module); return m ? m->showName : true; }
@@ -121,7 +149,7 @@ struct BlankWidget : ModuleWidget {
         int st = styleNow();
         // the same face as every SynTHBloK module (res/*.svg): #111 with a soft top light, the black header strip with
         // its orange rule, the dark card, and the grey NoiZee ToyZ footer
-        nvgBeginPath(vg); nvgRect(vg, 0, 0, w, h); nvgFillColor(vg, nvgRGB(0x11, 0x11, 0x11)); nvgFill(vg);
+        nvgBeginPath(vg); nvgRect(vg, 0, 0, w, h); nvgFillColorRaw(vg, nztFace(nvgRGB(0x11, 0x11, 0x11), nvgRGB(0x2b, 0x2b, 0x2b))); nvgFill(vg);   // DARK FACE #2b2b2b (Dec 12 2026)
         nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, 0, h, nvgRGBA(255, 255, 255, 9), nvgRGBA(0, 0, 0, 41))); nvgFill(vg);
         nvgBeginPath(vg); nvgRect(vg, 0, 0, w, mm2px(7.f)); nvgFillColor(vg, nvgRGB(8, 8, 8)); nvgFill(vg);
         nvgBeginPath(vg); nvgRect(vg, 0, mm2px(7.f) - 0.45f, w, 0.9f); nvgFillColor(vg, nvgRGBA(255, 122, 0, 190)); nvgFill(vg);
@@ -220,7 +248,7 @@ struct BlankWidget : ModuleWidget {
                     mw->box = old;   // step() applies the new width
                 }));
         }));
-        menu->addChild(createMenuLabel("Tip: drag the right edge to resize"));
+        menu->addChild(createMenuLabel("Tip: drag the orange dot to resize, double-click to fill the gap"));
     }
 };
 
