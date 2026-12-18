@@ -1,4 +1,5 @@
 #include "plugin.hpp"
+#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
 
 // SynTHBloK Morph Filter (slug kept as NoizeeFlagshipFilter so old patches load).
 // Stereo drive -> TPT state-variable filter per side -> LP/BP/HP morph.
@@ -302,6 +303,86 @@ struct NoizeeFlagshipFilter : Module {
     }
 };
 
+namespace {   // POLISH LOOK (Dec 16 2026, approved mock-up; mocks/POLISH_STANDARD.md)
+
+// ---- POLISH LOOK parts (local copies of PolishTheme.hpp's PTOutPlate / PTTitle and the knob value ring) ----
+// Knob value ring (NztGrayKnob's ring: same radius, width and panel-ring lookup), grey track, orange value.
+template <int K>
+struct PolGK : nztgk::GrayKnob<K> {
+    // tick-only panels (nztgk::ringTickOnly): GrayKnob's scan runs in onAdd, before the widget knows its model, so a knob
+    // without a panel ring (MORPH FILTER's MIX trimpot) never got its ring; look again once the model is known.
+    bool polTickChecked = false;
+    void draw(const widget::Widget::DrawArgs& args) override {
+        nztgk::GrayKnob<K>::draw(args);
+        if (polTickChecked || this->ringR > 0.f) return;
+        rack::app::ModuleWidget* mw = this->template getAncestorOfType<rack::app::ModuleWidget>();
+        if (!mw || !mw->model) return;
+        polTickChecked = true;
+        if (this->parent == mw && nztgk::ringTickOnly(mw->model->slug)) {
+            this->ringR = 0.5f * this->box.size.x + rack::mm2px(0.48f);
+            this->ringW = rack::mm2px(0.5f);
+        }
+    }
+    void drawLayer(const widget::Widget::DrawArgs& args, int layer) override {
+        rack::app::SvgKnob::drawLayer(args, layer);
+        if (layer != 1 || this->ringR <= 0.f) return;
+        rack::engine::ParamQuantity* pq = this->getParamQuantity();
+        float v = pq ? rack::math::clamp(pq->getScaledValue(), 0.f, 1.f) : 0.5f;
+        float cx = 0.5f * this->box.size.x, cy = 0.5f * this->box.size.y;
+        float a0 = (float) M_PI * 0.75f, a1 = (float) M_PI * 2.25f;
+        nvgLineCap(args.vg, NVG_ROUND);
+        nvgStrokeWidth(args.vg, this->ringW);
+        nvgBeginPath(args.vg);
+        nvgArc(args.vg, cx, cy, this->ringR, a0, a1, NVG_CW);
+        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));   // neutral track
+        nvgStroke(args.vg);
+        if (v > 0.001f) {
+            nvgBeginPath(args.vg);
+            nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
+            (nvgStrokeColor)(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStroke(args.vg);
+        }
+    }
+};
+// The house output plate: tonal lift + a SOLID orange edge (JACK RINGS + OUT PLATE rule, Dec 16 2026 21:44).
+struct PolOutPlate : NztOutPlate {
+    void draw(const DrawArgs& a) override {
+        const float r = mm2px(1.f);
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nvgBeginPath(a.vg);
+        const float sw = mm2px(0.3f);
+        nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
+        (nvgStrokeColor)(a.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeWidth(a.vg, sw);
+        nvgStroke(a.vg);
+    }
+};
+inline NztOutPlate* polOutPlate(app::ModuleWidget* mw, float x0, float y0, float x1, float y1, int lift = 13) {
+    PolOutPlate* p = createWidget<PolOutPlate>(mm2px(Vec(x0, y0)));
+    p->lift = lift;
+    p->box.size = mm2px(Vec(x1 - x0, y1 - y0));
+    mw->addChild(p);
+    return p;
+}
+
+// The header title, narrow-module form (POLISH_STANDARD TITLE rule): the name in white bold centred (shrunk only if it would
+// crowd a screw spot: 38 px each side), the description small and grey, centred on a second line under it.
+struct PolTitleN : TransparentWidget {
+    const char* name = "";
+    const char* desc = "";
+    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+        nztHeaderTitle(args.vg, this, name, desc);
+    }
+    static PolTitleN* create(app::ModuleWidget* mw, const char* name, const char* desc) {
+        PolTitleN* t = createWidget<PolTitleN>(Vec(0.f, 0.f));
+        t->box.size = Vec(mw->box.size.x, mm2px(7.f));
+        t->name = name; t->desc = desc;
+        mw->addChild(t);
+        return t;
+    }
+};
+} // namespace
+
 struct NoizeeFlagshipFilterWidget : ModuleWidget {
     NoizeeFlagshipFilterWidget(NoizeeFlagshipFilter* module) {
         setModule(module);
@@ -311,19 +392,20 @@ struct NoizeeFlagshipFilterWidget : ModuleWidget {
         addStdScrews(this);
         addNztFooter(this);
         addLightSwap(this, "res/NoizeeFlagshipFilter.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
-        addOutPlate(this, 38.0f, 104.8f, 58.0f, 119.5f);   // output plate: audio outs OUT L / OUT R (Nov 29 2026)
+        PolTitleN::create(this, "MORPH FILTER", "STEREO MORPHING FILTER");   // POLISH LOOK: the header title (narrow form; was baked into the SVG)
+        polOutPlate(this, 38.0f, 107.81f, 58.0f, 122.51f);   // output plate: audio outs OUT L / OUT R (Nov 29 2026; Dec 17 2026: bottom row +3.01 mm, jacks on DELAY's row y 115.6)
 
-        addParam(createParamCentered<NztGK_M>(mm2px(Vec(10.52, 24)), module, NoizeeFlagshipFilter::CUTOFF_PARAM));
-        addParam(createParamCentered<NztGK_M>(mm2px(Vec(25.52, 24)), module, NoizeeFlagshipFilter::RES_PARAM));
-        addParam(createParamCentered<NztGK_M>(mm2px(Vec(40.52, 24)), module, NoizeeFlagshipFilter::MORPH_PARAM));
-        addParam(createParamCentered<NztGK_M>(mm2px(Vec(55.52, 24)), module, NoizeeFlagshipFilter::DRIVE_PARAM));
+        addParam(createParamCentered<PolGK<2>>(mm2px(Vec(10.52, 24)), module, NoizeeFlagshipFilter::CUTOFF_PARAM));
+        addParam(createParamCentered<PolGK<2>>(mm2px(Vec(25.52, 24)), module, NoizeeFlagshipFilter::RES_PARAM));
+        addParam(createParamCentered<PolGK<2>>(mm2px(Vec(40.52, 24)), module, NoizeeFlagshipFilter::MORPH_PARAM));
+        addParam(createParamCentered<PolGK<2>>(mm2px(Vec(55.52, 24)), module, NoizeeFlagshipFilter::DRIVE_PARAM));
 
-        addParam(createParamCentered<NztGK_M>(mm2px(Vec(10.52, 54)), module, NoizeeFlagshipFilter::FM_PARAM));
-        addParam(createParamCentered<NztGK_M>(mm2px(Vec(25.52, 54)), module, NoizeeFlagshipFilter::KEY_PARAM));
-        addParam(createParamCentered<NztGK_M>(mm2px(Vec(40.52, 54)), module, NoizeeFlagshipFilter::CHAOS_PARAM));
-        addParam(createParamCentered<NztGK_M>(mm2px(Vec(55.52, 54)), module, NoizeeFlagshipFilter::WIDTH_PARAM));
+        addParam(createParamCentered<PolGK<2>>(mm2px(Vec(10.52, 54)), module, NoizeeFlagshipFilter::FM_PARAM));
+        addParam(createParamCentered<PolGK<2>>(mm2px(Vec(25.52, 54)), module, NoizeeFlagshipFilter::KEY_PARAM));
+        addParam(createParamCentered<PolGK<2>>(mm2px(Vec(40.52, 54)), module, NoizeeFlagshipFilter::CHAOS_PARAM));
+        addParam(createParamCentered<PolGK<2>>(mm2px(Vec(55.52, 54)), module, NoizeeFlagshipFilter::WIDTH_PARAM));
 
-        addParam(createParamCentered<NztGK_T>(mm2px(Vec(33.02, 118.6)), module, NoizeeFlagshipFilter::MIX_PARAM));
+        addParam(createParamCentered<PolGK<0>>(mm2px(Vec(33.02, 115.6)), module, NoizeeFlagshipFilter::MIX_PARAM));
 
         addInput(createInputCentered<BlackJack>(mm2px(Vec(10.52, 38)), module, NoizeeFlagshipFilter::CUTOFF_IN));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(25.52, 38)), module, NoizeeFlagshipFilter::RES_IN));
@@ -346,10 +428,10 @@ struct NoizeeFlagshipFilterWidget : ModuleWidget {
         addInput(createInputCentered<BlackJack>(mm2px(Vec(55.52, 98.59)), module, NoizeeFlagshipFilter::NWIDTH_IN));
 
         // Audio I/O row
-        addInput(createInputCentered<BlackJack>(mm2px(Vec(13.02, 112.59)), module, NoizeeFlagshipFilter::IN_L));
-        addInput(createInputCentered<BlackJack>(mm2px(Vec(23.02, 112.59)), module, NoizeeFlagshipFilter::IN_R));
-        addOutput(createOutputCentered<BlackJack>(mm2px(Vec(43.02, 112.59)), module, NoizeeFlagshipFilter::AUDIO_L_OUT));
-        addOutput(createOutputCentered<BlackJack>(mm2px(Vec(53.02, 112.59)), module, NoizeeFlagshipFilter::AUDIO_R_OUT));
+        addInput(createInputCentered<BlackJack>(mm2px(Vec(13.02, 115.6)), module, NoizeeFlagshipFilter::IN_L));
+        addInput(createInputCentered<BlackJack>(mm2px(Vec(23.02, 115.6)), module, NoizeeFlagshipFilter::IN_R));
+        addOutput(createOutputCentered<BlackJack>(mm2px(Vec(43.02, 115.6)), module, NoizeeFlagshipFilter::AUDIO_L_OUT));
+        addOutput(createOutputCentered<BlackJack>(mm2px(Vec(53.02, 115.6)), module, NoizeeFlagshipFilter::AUDIO_R_OUT));
 
         // === LEDS ===
 
@@ -376,10 +458,10 @@ struct NoizeeFlagshipFilterWidget : ModuleWidget {
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(55.52, 104)), module, NoizeeFlagshipFilter::NWIDTH_LED_RED));
 
         // Bottom audio LEDs (Tiny, under audio jacks)
-        addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(13.02, 118)), module, NoizeeFlagshipFilter::IN_L_LED_RED));
-        addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(23.02, 118)), module, NoizeeFlagshipFilter::IN_R_LED_RED));
-        addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(43.02, 118)), module, NoizeeFlagshipFilter::OUT_L_LED_RED));
-        addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(53.02, 118)), module, NoizeeFlagshipFilter::OUT_R_LED_RED));
+        addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(13.02, 121.01)), module, NoizeeFlagshipFilter::IN_L_LED_RED));
+        addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(23.02, 121.01)), module, NoizeeFlagshipFilter::IN_R_LED_RED));
+        addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(43.02, 121.01)), module, NoizeeFlagshipFilter::OUT_L_LED_RED));
+        addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(53.02, 121.01)), module, NoizeeFlagshipFilter::OUT_R_LED_RED));
     }
     void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
 };

@@ -24,6 +24,8 @@
 
 #include "Matrix8_dsp.hpp"
 #include "Matrix8_ui.hpp"
+#include "JackLed.hpp"     // POLISH LOOK: PolishTheme.hpp's jack LED (unused here, needed to build it)
+#include "BoldFont.hpp"    // POLISH LOOK: the bold header title
 #include "Matrix8_seq.hpp"   // KEY / SCALE, internal tempo, RAND
 #include "JamOwner.hpp"
 #include "GridPort.hpp"
@@ -75,6 +77,7 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
 
     // Shown on the panel: RUN/RESET light from their jacks when patched, clock tempo on the display.
     bool running = true;
+    bool runOnWas = false;   // RUN last sample (stop = reset, Dec 17 2026)
     float resetFlash = 0.f;
     float sinceClock = 1e9f, clockPeriod = 0.f;
 
@@ -185,7 +188,7 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
         if (cc == CC_MUTE) { muteHeld = down; return; }
         if (!down) return;
         switch (cc) {
-            case CC_SONG: for (int p = 0; p < 8; p++) clearPattern(p); break;
+            case CC_SONG: randomizeAll(); break;   // (Dec 17 2026, Nick) JAM SONG = the RAND button
             case CC_CLEAR: clearPattern(curPat()); break;
             case CC_DUPLICATE: {
                 int from = curPat(), to = (from + 1) % 8;
@@ -196,7 +199,7 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
             case CC_DOWN: stepParam(LEN_PARAM, -1, 1, 8, false); break;
             case CC_LEFT: stepParam(BANK_PARAM, -1, 1, 8, false); break;
             case CC_RIGHT: stepParam(BANK_PARAM, 1, 1, 8, false); break;
-            case CC_PLAY: if (songplay::pressPlay()) break; params[RUN_PARAM].setValue(params[RUN_PARAM].getValue() > 0.5f ? 0.f : 1.f); break;   // with a COMPOSER: its RUN (SongPlay.hpp)
+            case CC_PLAY: if (songplay::pressPlay(songOwner.load())) break; params[RUN_PARAM].setValue(params[RUN_PARAM].getValue() > 0.5f ? 0.f : 1.f); break;   // with a COMPOSER: its RUN (SongPlay.hpp)
             case CC_REC: params[LEARN_PARAM].setValue(params[LEARN_PARAM].getValue() > 0.5f ? 0.f : 1.f); break;
             case CC_PREV: stepParam(PAT_PARAM, -1, 1, 8, true); break;
             case CC_NEXT: stepParam(PAT_PARAM, 1, 1, 8, true); break;
@@ -207,6 +210,7 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
 
     int curPat() { return clamp((int)params[PAT_PARAM].getValue(), 1, 8) - 1; }
     int songPatternNow() override { return curPat(); }
+    int songJamLed(int idx) override { return idx >= 0 && idx < 64 ? desiredLed(idx, running) : -1; }   // JAM VIEW (Dec 12 2026)
     void songSetPattern(int p) override { params[PAT_PARAM].setValue((float)(clamp(p, 0, 7) + 1)); }
     int curPage() { return clamp((int)params[PAGE_PARAM].getValue(), 1, 6); }
     int bank() { return clamp((int)params[BANK_PARAM].getValue(), 1, 8) - 1; }
@@ -244,7 +248,7 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
         if (idx == kKnobLed) return (int)std::round(params[knobParam()].getValue() * 127.f);
         if (idx >= 88) {
             switch (kBtnCC[idx - 88]) {
-                case CC_PLAY: return songplay::light(running ? 127 : 0);   // the COMPOSER's RUN when there is one
+                case CC_PLAY: return songplay::light(running ? 127 : 0, songOwner.load());   // the COMPOSER's RUN when there is one
                 case CC_REC: return params[LEARN_PARAM].getValue() > 0.5f ? 127 : 0;
                 case CC_TEMPO: return resetFlash > 0.f ? 127 : 0;
                 case CC_GRID: return params[RANGE_PARAM].getValue() > 0.5f ? 127 : 0;
@@ -354,6 +358,10 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
         if (runTrig.process(inputs[RUN_INPUT].getVoltage()))
             params[RUN_PARAM].setValue(params[RUN_PARAM].getValue() > 0.5f ? 0.f : 1.f);
         running = params[RUN_PARAM].getValue() > 0.5f;
+        // RUN = STOP + RESET (Dec 17 2026, Nick: as the COMPOSER / RANDROYD): stopping (RUN button, JAM PLAY, RUN jack, the
+        // COMPOSER's SONG CLOCK) sends the playhead home, so the next RUN starts on step 1. Local only: no TEMPO LINK reset.
+        if (runOnWas && !running) { step = -1; pendingReset = true; roll.stop(); }
+        runOnWas = running;
         bool rst = rstTrig.process(inputs[RESET_INPUT].getVoltage()) | rstBtnTrig.process(params[RESET_PARAM].getValue()) | jamReset | cwReset();
         jamReset = false;
         // TEMPO LINK (Nov 16 2026, Nick: "lock them"): with CLOCK unpatched, one shared clock with MTX-1 & co.; a RESET on
@@ -539,6 +547,9 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
     }
 };
 
+// POLISH LOOK (Dec 16 2026, Nick's approved mock-up Matrix8_polish_v1): MTX-DRUM's look, see PolishTheme.hpp
+// (one orange for lit / selected / on, value arcs and strip fills; everything else neutral grey; no frames).
+#include "PolishTheme.hpp"
 
 struct JSPad : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
     SynTHBloKMatrix8* mod = NULL;
@@ -549,21 +560,18 @@ struct JSPad : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn 
         bool playing = mod && mod->step >= 0 && mod->step == c;
         // All pads take the loaded page's colour; empty pads look like that page button's
         // off state (dark fill, coloured outline), hits are filled.
-        int p = mod ? mod->curPat() : 0;
-        NVGcolor col = kPatColor[p], onCol = kPatOnColor[p];
+        // POLISH LOOK: one orange on every page, unlit = filled grey, no outline
+        NVGcolor idle = oled::idle(), col = oled::acc(), onCol = col;
         if (mod && !mod->trackOn(r)) {   // muted track: faded
-            col = nvgLerpRGBA(kIdle, col, 0.35f);
-            onCol = nvgLerpRGBA(kIdle, onCol, 0.35f);
+            col = nvgLerpRGBA(idle, col, 0.35f);
+            onCol = nvgLerpRGBA(idle, onCol, 0.35f);
         }
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
-        NVGcolor fill = on ? onCol : kIdle;
-        if (playing) fill = on ? nvgLerpRGBA(onCol, oled::tRGB(0xff, 0xff, 0xff), 0.55f) : nvgLerpRGBA(kIdle, col, 0.45f);
+        NVGcolor fill = on ? onCol : idle;
+        if (playing) fill = on ? nvgLerpRGBA(onCol, nvgRGB(0xff, 0xff, 0xff), 0.55f) : nvgLerpRGBA(idle, col, 0.45f);
         nvgFillColor(args.vg, fill);
         nvgFill(args.vg);
-        nvgStrokeColor(args.vg, col);
-        nvgStrokeWidth(args.vg, 0.8f);
-        nvgStroke(args.vg);
         ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
@@ -619,7 +627,8 @@ struct JPatBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can lear
     JPatBtn() { box.size = mm2px(Vec(6.6f, 6.6f)); }
     void draw(const DrawArgs& args) override {
         bool sel = mod ? mod->curPat() == p : p == 0;
-        drawColorButton(args, box.size, p, sel, (char)('1' + p), 11.f);
+        char lab[2] = {(char)('1' + p), 0};
+        ptColorButton(args, box.size, sel, lab, 11.f);   // POLISH LOOK
         ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
@@ -643,17 +652,11 @@ struct JStrip : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
         nvgFillColorRaw(args.vg, oled::tRGB(0x14, 0x14, 0x14));   // LIGHT PANEL: strips stay dark
         nvgFill(args.vg);
-        NVGcolor col = kPatOnColor[mod ? mod->bank() : 0];   // strips take the selected bank's colour
         float v = get(), h = (box.size.y - 3.f) * v;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 1.5f, box.size.y - 1.5f - h, box.size.x - 3.f, h, 1.f);
-        nvgFillColor(args.vg, col);
+        nvgFillColor(args.vg, oled::acc());   // POLISH LOOK: orange fill, no frame
         nvgFill(args.vg);
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
-        nvgStrokeColor(args.vg, nvgLerpRGBA(kIdle, col, 0.45f));
-        nvgStrokeWidth(args.vg, 0.8f);
-        nvgStroke(args.vg);
         ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
@@ -676,7 +679,8 @@ struct JBankSq : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can lear
     JBankSq() { box.size = mm2px(Vec(4.8f, 6.6f)); }
     void draw(const DrawArgs& args) override {
         bool sel = mod ? mod->bank() == b : b == 0;
-        drawColorButton(args, box.size, b, sel, (char)('A' + b), 9.f);
+        char lab[2] = {(char)('A' + b), 0};
+        ptColorButton(args, box.size, sel, lab, 9.f);   // POLISH LOOK
         ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
@@ -689,20 +693,40 @@ struct JBankSq : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can lear
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-// Module name in the header bar: "SynTHBloK" in white over "MTX-8" in orange.
-struct JTitle : TransparentWidget {
-    void draw(const DrawArgs& args) override {
+// POLISH LOOK: the MIDI IN / OUT screen (JMidiDisplay: same clicks), near-black, grey text, no frame.
+struct M8MidiDisplay : JMidiDisplay {
+    void drawLayer(const DrawArgs& args, int layer) override {
+        if (layer != 1) return;
+        float W = box.size.x, H = box.size.y;
+        oled::box(args, W, H);
+        nvgBeginPath(args.vg);
+        nvgMoveTo(args.vg, 5.f, H * 0.5f);
+        nvgLineTo(args.vg, W - 5.f, H * 0.5f);
+        oled::dividerStroke(args);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
+        nvgScissor(args.vg, 0, 0, W, H);
         nvgFontFaceId(args.vg, font->handle);
-        nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
-        nvgFontSize(args.vg, 11.f);
-        nvgFillColorRaw(args.vg, nztHdrTitle(oled::tRGB(0xff, 0xff, 0xff)));   // LIGHT PANEL: the first mock-up's light header, title near-black
-        nvgText(args.vg, 0.f, mm2px(3.5f), "SynTHBloK", NULL);
-        nvgFontSize(args.vg, 10.f);
-        nvgTextLetterSpacing(args.vg, 0.8f);
-        nvgFillColor(args.vg, nztHdrOrange(oled::tRGB(0xff, 0x7a, 0x00)));
-        nvgText(args.vg, 0.f, mm2px(6.4f), "MTX-8", NULL);
+        port(args, in, "MIDI IN", 0.f, W, H * 0.5f);
+        port(args, out, "MIDI OUT", H * 0.5f, W, H * 0.5f);
+        nvgResetScissor(args.vg);
+    }
+    void port(const DrawArgs& args, midi::Port* p, const char* title, float y, float W, float h) {
+        std::string drv = "", dev = "(no device)";
+        if (p) {
+            if (midi::Driver* d = p->getDriver()) drv = d->getName();
+            if (p->getDeviceId() >= 0) dev = p->getDeviceName(p->getDeviceId());
+        } else dev = "Maschine Jam - 1";
+        nvgFontSize(args.vg, 6.5f);
+        nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        nvgFillColor(args.vg, oled::dim());
+        nvgText(args.vg, 5.f, y + h * 0.3f, title, NULL);
+        nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        nvgText(args.vg, W - 5.f, y + h * 0.3f, drv.c_str(), NULL);
+        nvgFontSize(args.vg, 8.5f);
+        nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        nvgFillColor(args.vg, oled::amber());
+        nvgText(args.vg, 5.f, y + h * 0.68f, dev.c_str(), NULL);
     }
 };
 
@@ -724,7 +748,7 @@ struct JClockDisplay : TransparentWidget {
         nvgFill(args.vg);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (font) {
-            NVGcolor amb = oled::tRGBA(255, 190, 90, 255), dim = oled::tRGBA(255, 190, 90, 130);
+            NVGcolor amb = oled::amber(), dim = oled::dim();   // POLISH LOOK: light grey values, mid-grey names
             float bigFont = std::max(10.f, H * 0.27f), smallFont = std::max(7.5f, H * 0.2f);
             char bpm[24] = "120 BPM", info[32] = "STEP 1/8";
             bool run = module ? module->running : true;
@@ -780,11 +804,7 @@ struct JClockDisplay : TransparentWidget {
             nvgStrokeColor(args.vg, oled::tRGBA(255, 180, 90, 50));
             nvgStroke(args.vg);
         }
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.5f, 0.5f, W - 1.f, H - 1.f, 2.f);
-        nvgStrokeWidth(args.vg, 0.8f);
-        nvgStrokeColor(args.vg, oled::tRGBA(255, 180, 90, 80));
-        nvgStroke(args.vg);
+        // POLISH LOOK: no frame round the screen
     }
     // step what sits under (x, y) by d: BPM (top line, left), KEY or SCALE (middle line)
     bool stepAt(Vec pos, int d) {
@@ -828,9 +848,7 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
         addStdScrews(this);   // polish Nov 29 2026: VCV's screw spots (were 3.5 mm in from each corner)
         addNztFooter(this);
         addLightSwap(this, "res/SynTHBloKMatrix8.svg");   // LIGHT PANEL (Dec 5 2026)
-        JTitle* title = createWidget<JTitle>(mm2px(Vec(11.5f, 0.f)));   // polish: clear of the top-left screw
-        title->box.size = mm2px(Vec(60.f, 7.f));
-        addChild(title);
+        addChild(PTTitle::create("MTX-8", "JAM GROOVE SYNTH"));   // POLISH LOOK: the one-line header title (was JTitle)
 
         auto label = [&](float cx, float cy, const char* text) {
             JLabel* l = createWidget<JLabel>(mm2px(Vec(cx - 12.f, cy - 2.f)));
@@ -855,11 +873,15 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
                 p->module = module; p->paramId = SynTHBloKMatrix8::PAD_PARAM + r * 8 + c; p->initParamQuantity();
                 addParam(p);
             }
-        addParam(JRandBtn::create(69.6f, 10.5f, module, SynTHBloKMatrix8::RAND_PARAM));   // after pattern 8, over the OUT jacks (as FORGE / DUO)
+        {   // RAND (POLISH LOOK: filled grey button)
+            PTRandBtn* rb = createParam<PTRandBtn>(mm2px(Vec(69.6f - 3.3f, 10.5f)), module, SynTHBloKMatrix8::RAND_PARAM);
+            rb->box.size = mm2px(Vec(6.6f, 6.6f));
+            addParam(rb);
+        }   // after pattern 8, over the OUT jacks (as FORGE / DUO)
         for (int r = 0; r < 8; r++)
-            addOutput(createOutputCentered<SmallJack>(mm2px(Vec(69.6f, 22.8f + 7.4f * r)), module, SynTHBloKMatrix8::TRIG_OUTPUT + r));
+            addOutput(createOutputCentered<PTJack>(mm2px(Vec(69.6f, 22.8f + 7.4f * r)), module, SynTHBloKMatrix8::TRIG_OUTPUT + r));
         for (int i = 0; i < 8; i++) {
-            addOutput(createOutputCentered<SmallJack>(mm2px(Vec(colX(i) + 3.3f, 81.6f)), module, SynTHBloKMatrix8::STRIP_OUTPUT + i));
+            addOutput(createOutputCentered<PTJack>(mm2px(Vec(colX(i) + 3.3f, 81.6f)), module, SynTHBloKMatrix8::STRIP_OUTPUT + i));
             JBankSq* q = createWidget<JBankSq>(mm2px(Vec(colX(i), 85.5f)));
             q->box.size = mm2px(Vec(6.6f, 6.6f));
             q->mod = module; q->b = i;
@@ -874,21 +896,21 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
 
         // LOOP column beside the strips, under the OUT jacks (JAM cross pad UP / DOWN = length)
         label(69.6f, 81.6f, "LOOP");
-        JLoopArrow<SynTHBloKMatrix8>* up = createWidget<JLoopArrow<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 85.5f)));      // level with the bank buttons
+        PTLoopArrow<SynTHBloKMatrix8>* up = createWidget<PTLoopArrow<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 85.5f)));      // level with the bank buttons
         up->box.size = mm2px(Vec(7.f, 6.6f)); up->mod = module;
             up->module = module; up->paramId = SynTHBloKMatrix8::MM_LEN_PARAM + 0; up->initParamQuantity(); up->dir = 1;
         addParam(up);
-        JLoopDisplay<SynTHBloKMatrix8>* ld = createWidget<JLoopDisplay<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 93.5f)));  // level with the strips
+        PTLoopDisplay<SynTHBloKMatrix8>* ld = createWidget<PTLoopDisplay<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 93.5f)));  // level with the strips
         ld->box.size = mm2px(Vec(7.f, 20.8f)); ld->module = module;
         addChild(ld);
-        JLoopArrow<SynTHBloKMatrix8>* dn = createWidget<JLoopArrow<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 115.1f)));     // level with the bottom buttons
+        PTLoopArrow<SynTHBloKMatrix8>* dn = createWidget<PTLoopArrow<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 115.1f)));     // level with the bottom buttons
         dn->box.size = mm2px(Vec(7.f, 6.f)); dn->mod = module;
             dn->module = module; dn->paramId = SynTHBloKMatrix8::MM_LEN_PARAM + 1; dn->initParamQuantity(); dn->dir = -1;
         addParam(dn);
 
         // ---------------- right: everything else ----------------
         const float RX = 78.f, RW = 45.6f, RC = RX + RW * 0.5f;
-        JMidiDisplay* md = createWidget<JMidiDisplay>(mm2px(Vec(RX, 10.5f)));   // top level with the page buttons
+        M8MidiDisplay* md = createWidget<M8MidiDisplay>(mm2px(Vec(RX, 10.5f)));   // top level with the page buttons
         md->box.size = mm2px(Vec(RW, 18.f));
         md->in = module ? &module->midiIn : NULL;
         md->out = module ? &module->midiOut : NULL;
@@ -906,7 +928,7 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
             {"RESET", SynTHBloKMatrix8::RESET_PARAM, false, false, SynTHBloKMatrix8::RESET_INPUT},
             {"\xC2\xB1" "5V", SynTHBloKMatrix8::RANGE_PARAM, true, false, -1}};
         for (int i = 0; i < 5; i++) {
-            JAmberBtn<SynTHBloKMatrix8>* b = createParam<JAmberBtn<SynTHBloKMatrix8>>(mm2px(Vec(RX + 9.3f * i, 115.1f)), module, defs[i].param);   // (polish: 117.5 -> 115.1)   // bottom, level with the strips' end
+            PTAmberBtn<SynTHBloKMatrix8>* b = createParam<PTAmberBtn<SynTHBloKMatrix8>>(mm2px(Vec(RX + 9.3f * i, 115.1f)), module, defs[i].param);   // (polish: 117.5 -> 115.1)   // bottom, level with the strips' end
             b->box.size = mm2px(Vec(8.4f, 6.f));
             b->fontSize = 6.5f;
             b->jam = module; b->label = defs[i].label; b->latch = defs[i].latch;
@@ -918,8 +940,8 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
         //   FILTER 2: CUTOFF RES ENV MODE / ENVELOPE: ATK DEC SUS REL / DELAY MASTER SPACE.
         auto col4 = [&](int i) { return RX + RW * (i + 0.5f) / 4.f; };
         auto smallKnob = [&](float x, float y, int param, const char* name) {
-            addChild(KnobTicks::create(Vec(x, y)));
-            JKnobRing<SynTHBloKMatrix8>* fr = createWidget<JKnobRing<SynTHBloKMatrix8>>(mm2px(Vec(x - 5.5f, y - 5.5f)));
+            addChild(PTTicks::create(Vec(x, y)));
+            PTKnobRing<SynTHBloKMatrix8>* fr = createWidget<PTKnobRing<SynTHBloKMatrix8>>(mm2px(Vec(x - 5.5f, y - 5.5f)));
             fr->box.size = mm2px(Vec(11.f, 11.f));
             fr->module = module; fr->param = param;
             addChild(fr);
@@ -941,8 +963,8 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
 
         // Master volume, synced with the JAM's knob (MST/CUE); its CV output is in the jack row.
         const float KY = 85.f;
-        addChild(KnobTicks::create(Vec(RC, KY), 19.f / 11.f));   // scaled with the ring
-        JKnobRing<SynTHBloKMatrix8>* ring = createWidgetCentered<JKnobRing<SynTHBloKMatrix8>>(mm2px(Vec(RC, KY)));
+        addChild(PTTicks::create(Vec(RC, KY), 19.f / 11.f));   // scaled with the ring
+        PTKnobRing<SynTHBloKMatrix8>* ring = createWidgetCentered<PTKnobRing<SynTHBloKMatrix8>>(mm2px(Vec(RC, KY)));
         ring->module = module;
         addChild(ring);
         addParam(createParamCentered<NztGK_L>(mm2px(Vec(RC, KY)), module, SynTHBloKMatrix8::KNOB_PARAM));
@@ -953,13 +975,13 @@ struct SynTHBloKMatrix8Widget : ModuleWidget {
         const int JIN[3] = {SynTHBloKMatrix8::RUN_INPUT, SynTHBloKMatrix8::RESET_INPUT, SynTHBloKMatrix8::CLOCK_INPUT};
         const int JOUT[3] = {SynTHBloKMatrix8::KNOB_OUTPUT, SynTHBloKMatrix8::AUDIO_L_OUTPUT, SynTHBloKMatrix8::AUDIO_R_OUTPUT};
         // (Nov 29 2026) audio L / R on the house output plate with one "L OUT R" caption; the other four 1 mm left to clear it
-        addOutPlate(this, RX + RW * 4.5f / 6.f - 4.475f, 100.0f, RX + RW * 5.5f / 6.f + 4.475f, 111.5f);
+        ptOutPlate(this, RX + RW * 4.5f / 6.f - 4.475f, 100.0f, RX + RW * 5.5f / 6.f + 4.475f, 111.5f);   // POLISH LOOK: solid orange edge
         label(RX + RW * 5.f / 6.f, 102.f, "OUT");
         for (int i = 0; i < 6; i++) {
             float x = RX + RW * (i + 0.5f) / 6.f - (i < 4 ? 1.f : 0.f);
             label(x, 102.f, JNAME[i]);
-            if (i < 3) addInput(createInputCentered<SmallJack>(mm2px(Vec(x, 107.f)), module, JIN[i]));
-            else addOutput(createOutputCentered<SmallJack>(mm2px(Vec(x, 107.f)), module, JOUT[i - 3]));
+            if (i < 3) addInput(createInputCentered<PTJack>(mm2px(Vec(x, 107.f)), module, JIN[i]));
+            else addOutput(createOutputCentered<PTJack>(mm2px(Vec(x, 107.f)), module, JOUT[i - 3]));
         }
         oled::redirectRun(this, SynTHBloKMatrix8::RUN_PARAM, SynTHBloKMatrix8::MM_RUN_PARAM);   // RUN: a press starts / stops (MIDI-MAP too) (Dec 3 2026)
     }

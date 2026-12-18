@@ -761,15 +761,169 @@ setLvlLed(5, EXT2_LVL_PARAM,   EXT2_L_INPUT,   CH6_LVL_LED_LIGHT);
 // -------------------------------------------------------------
 // FIRE EDITION UI  (amber OLED palette shared with BloKMaster / MIDI + Expansion)
 // -------------------------------------------------------------
-// fire halo: pale yellow -> yellow-orange -> orange -> orange-red -> deep red
-static NVGcolor fireHalo(float t) {
-    t = rack::math::clamp(t, 0.f, 1.f);
-    static const float st[5][3] = {{255, 236, 130}, {255, 186, 40}, {255, 112, 10}, {240, 52, 10}, {140, 8, 8}};
-    float p = t * 4.f; int i = (int) p; if (i > 3) i = 3; float k = p - i;
-    return nvgRGBA((int)(st[i][0] + (st[i+1][0] - st[i][0]) * k), (int)(st[i][1] + (st[i+1][1] - st[i][1]) * k),
-                   (int)(st[i][2] + (st[i+1][2] - st[i][2]) * k), 255);
+// ---- POLISH LOOK (Dec 17 2026, Nick's approved mock-up Mix24_polish_v1, mocks/POLISH_STANDARD.md) ----
+// Steps 1 + 2 on the ORIGINAL layout: one accent #ff7a00 (knob value arcs, MUTE / SOLO when on, the FX screen's bars),
+// everything else neutral grey, no frames; the one-line header title. The LEVELS screen and the FX screen's small WET
+// meter keep their exact colours (Nick: the meters must not change). PolishTheme.hpp needs the MTX parts
+// (Matrix8_ui.hpp), so its parts are copied here (pf*), local to this file. Like MTX-DRUM, the polished screens, switches
+// and arcs draw their colours as given (no light-panel remap); the panel captions still follow the light face.
+namespace {
+inline void pfFill(NVGcontext* vg, NVGcolor c) { nvgFillColorRaw(vg, c); }
+inline void pfStroke(NVGcontext* vg, NVGcolor c) { (nvgStrokeColor)(vg, c); }   // (no light remap)
+inline NVGcolor pfGrey(int v, int a = 255) { return nvgRGBA(v, v, v, a); }
+inline NVGcolor pfAcc(int a = 255) { return oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }   // the one accent (BACKDROP themes still turn it)
+inline NVGcolor pfTxt(int a = 255) { return pfGrey(0xd6, a); }   // screen values: light grey
+inline NVGcolor pfDim() { return pfGrey(0x9a); }                  // screen names: mid grey
+inline NVGcolor pfOff() { return nvgRGB(0x2c, 0x2c, 0x2e); }       // unlit track / cell
+inline NVGcolor pfIdle() { return nvgRGB(0x2a, 0x2a, 0x2d); }      // unlit button
+inline NVGcolor pfInk() { return nvgRGBA(20, 10, 2, 255); }        // text on a lit button
+// a screen body: near-black neutral, no outline
+inline void pfScreen(const widget::Widget::DrawArgs& a, float W, float H, float r = 2.f) {
+    nvgBeginPath(a.vg);
+    nvgRoundedRect(a.vg, 0.f, 0.f, W, H, r);
+    pfFill(a.vg, nvgRGB(0x0f, 0x0f, 0x10));
+    nvgFill(a.vg);
 }
-static NVGcolor fireRamp(float t) { return fireHalo(t); }
+inline void pfDividerStroke(const widget::Widget::DrawArgs& a) {
+    pfStroke(a.vg, pfGrey(0xb4, 40));
+    nvgStrokeWidth(a.vg, 0.6f);
+    nvgStroke(a.vg);
+}
+
+// Knob scale dashes (KnobTicks), neutral: grey end ticks, dark grey in between (as PolishTheme.hpp's PTTicks).
+struct PFTicks : TransparentWidget {
+    float scale = 1.f;
+    static PFTicks* create(Vec centreMm, float scale = 1.f) {
+        PFTicks* t = new PFTicks;
+        t->scale = scale;
+        t->box.size = mm2px(Vec(13.f, 13.f).mult(scale));
+        t->box.pos = mm2px(centreMm).minus(t->box.size.div(2.f));
+        return t;
+    }
+    void draw(const DrawArgs& args) override {
+        float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f;
+        float r0 = mm2px(5.7f * scale), rLong = mm2px(6.4f * scale), rShort = mm2px(6.1f * scale);
+        nvgStrokeWidth(args.vg, mm2px(0.28f));
+        nvgLineCap(args.vg, NVG_ROUND);
+        for (int i = 0; i <= 10; i++) {
+            float a = (-135.f + 27.f * i) * (float) M_PI / 180.f;
+            float s = std::sin(a), c = -std::cos(a);
+            bool end = i == 0 || i == 10;
+            float r1 = (end || i == 5) ? rLong : rShort;
+            nvgBeginPath(args.vg);
+            nvgMoveTo(args.vg, cx + s * r0, cy + c * r0);
+            nvgLineTo(args.vg, cx + s * r1, cy + c * r1);
+            nvgStrokeColor(args.vg, end ? nvgRGB(0x8c, 0x8c, 0x8c) : nvgRGB(0x4a, 0x4a, 0x4a));
+            nvgStroke(args.vg);
+        }
+    }
+};
+
+// The house output plate: tonal lift + a SOLID orange edge (POLISH_STANDARD "JACK RINGS + OUT PLATE"; as PTOutPlate).
+struct PFOutPlate : NztOutPlate {
+    void draw(const DrawArgs& a) override {
+        const float r = mm2px(1.f);
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nvgBeginPath(a.vg);
+        const float sw = mm2px(0.3f);
+        nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
+        nvgStrokeColor(a.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeWidth(a.vg, sw);
+        nvgStroke(a.vg);
+    }
+};
+inline void pfOutPlate(app::ModuleWidget* mw, float x0, float y0, float x1, float y1) {
+    PFOutPlate* p = createWidget<PFOutPlate>(mm2px(Vec(x0, y0)));
+    p->box.size = mm2px(Vec(x1 - x0, y1 - y0));
+    mw->addChild(p);
+}
+
+// The jack signal LED (JackLed: same light), with a neutral dark lens (was brown).
+struct PFJackLed : JackLed {
+    static PFJackLed* make(Vec posMm, Module* m, int id, bool out) {
+        PFJackLed* l = new PFJackLed;
+        l->box.size = mm2px(Vec(0.9f, 0.9f));
+        l->box.pos = mm2px(posMm).minus(l->box.size.div(2.f));
+        l->module = m; l->id = id; l->out = out;
+        return l;
+    }
+    void draw(const DrawArgs& args) override {
+        float R = box.size.x * 0.5f;
+        nvgBeginPath(args.vg);
+        nvgCircle(args.vg, R, R, R);
+        pfFill(args.vg, nvgRGB(0x22, 0x22, 0x22));
+        nvgFill(args.vg);
+    }
+};
+
+// The strip's source screen (SourceOled::createBelow: same size, place and text fitting), neutral: near-black, no
+// outline; "UNPLUGGED" dim grey, a patched source's name light grey.
+struct PFSourceOled : SourceOled {
+    static PFSourceOled* createBelow(float xMm, int number, app::PortWidget* l, app::PortWidget* r) {
+        PFSourceOled* o = new PFSourceOled;
+        o->big = true;
+        o->box.size = mm2px(Vec(12.8f, 6.2f));
+        o->box.pos = mm2px(Vec(xMm, 104.6f)).minus(o->box.size.div(2.f));
+        o->number = number; o->inL = l; o->inR = r;
+        return o;
+    }
+    void drawLayer(const DrawArgs& args, int layer) override {
+        if (layer != 1) return;
+        float W = box.size.x, H = box.size.y;
+        std::string l = sourceOf(inL), r = sourceOf(inR);
+        std::string name = l.empty() ? r : (r.empty() || r == l) ? l : l + " + " + r;
+        bool on = !name.empty();
+        nvgBeginPath(args.vg);
+        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
+        pfFill(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
+        nvgFill(args.vg);
+        std::shared_ptr<window::Font> font = APP->window->uiFont;
+        if (!font) return;
+        nvgFontFaceId(args.vg, font->handle);
+        float b[4], room = W - mm2px(2.f);
+        std::string s = on ? name : "UNPLUGGED";
+        std::string l1 = s, l2;
+        size_t plus = s.find(" + ");
+        if (plus != std::string::npos) { l1 = s.substr(0, plus) + " +"; l2 = s.substr(plus + 3); }
+        auto fit = [&](std::string& t, float maxFs, float minFs) {
+            float fs = maxFs;
+            nvgFontSize(args.vg, fs);
+            while (fs > minFs && nvgTextBounds(args.vg, 0.f, 0.f, t.c_str(), NULL, b) > room) { fs -= 0.2f; nvgFontSize(args.vg, fs); }
+            if (nvgTextBounds(args.vg, 0.f, 0.f, t.c_str(), NULL, b) > room) {
+                while (t.size() > 2 && nvgTextBounds(args.vg, 0.f, 0.f, (t + ".").c_str(), NULL, b) > room) t.pop_back();
+                t += ".";
+            }
+            return fs;
+        };
+        nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        NVGcolor ink = on ? pfTxt() : pfDim();
+        if (l2.empty()) {
+            fit(l1, 8.4f, 5.f);
+            pfFill(args.vg, ink);
+            nvgText(args.vg, W * .5f, H * .5f, l1.c_str(), NULL);
+        } else {
+            float f1 = fit(l1, 6.4f, 4.6f), f2 = fit(l2, 6.4f, 4.6f), fs = std::min(f1, f2);
+            nvgFontSize(args.vg, fs);
+            pfFill(args.vg, ink);
+            nvgText(args.vg, W * .5f, H * .29f, l1.c_str(), NULL);
+            nvgText(args.vg, W * .5f, H * .71f, l2.c_str(), NULL);
+        }
+    }
+};
+
+// The header title, one line (Nick, Dec 16 2026 21:17; as PolishTheme.hpp's PTTitle): the name in white bold, then a
+// small grey spaced description on the same baseline. Replaces the two-line "SynTHBloK" + orange name.
+struct PFTitle : TransparentWidget {
+    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+        nztHeaderTitle(args.vg, this, "MIX-6", "FIRE EDITION");
+    }
+    static PFTitle* create() {
+        PFTitle* t = createWidget<PFTitle>(mm2px(Vec(11.5f, 0.f)));
+        t->box.size = mm2px(Vec(130.f, 7.f));
+        return t;
+    }
+};
+} // namespace
 
 template <class K>
 struct ArcKnob : K {
@@ -797,13 +951,13 @@ struct ArcKnob : K {
         nvgBeginPath(a.vg);
         nvgArc(a.vg, c.x, c.y, r, a0, a1, NVG_CW);
         nvgStrokeWidth(a.vg, mm2px(0.55f));
-        nvgStrokeColor(a.vg, nvgRGBA(70, 45, 15, 140));
+        pfStroke(a.vg, pfGrey(0xb4, 40));   // POLISH LOOK: dim grey track (was brown)
         nvgStroke(a.vg);
-        NVGcolor col = fireHalo(sm);
+        NVGcolor col = pfAcc();   // POLISH LOOK: one orange value (was the fire halo)
         nvgBeginPath(a.vg);
         nvgArc(a.vg, c.x, c.y, r, a0, std::max(av, a0 + 0.02f), NVG_CW);
         nvgStrokeWidth(a.vg, mm2px(0.55f));
-        nvgStrokeColor(a.vg, col);
+        pfStroke(a.vg, col);
         nvgStroke(a.vg);
     }
 };
@@ -847,45 +1001,23 @@ struct MixSwitch : app::ParamWidget {
         auto* pq = getParamQuantity();
         return pq && pq->getValue() > 0.5f;
     }
-    static NVGcolor withA(NVGcolor c, int al) { return nvgRGBA((int)(c.r * 255), (int)(c.g * 255), (int)(c.b * 255), al); }
+    // POLISH LOOK: filled, no outline, no glow: off = soft grey with grey text, on = orange with dark text
     void draw(const DrawArgs& a) override {
         float W = box.size.x, H = box.size.y;
         bool on = isOn();
         nvgBeginPath(a.vg);
-        nvgRoundedRect(a.vg, 0.f, 0.f, W, H, 1.2f);
-        nvgFillColor(a.vg, nvgRGBA(10, 7, 3, 255));
-        nvgFill(a.vg);
-        if (on) {   // lit state: soft tint
-            nvgBeginPath(a.vg);
-            nvgRoundedRect(a.vg, 0.5f, 0.5f, W - 1.f, H - 1.f, 1.1f);
-            nvgFillColor(a.vg, withA(onCol, 55));
-            nvgFill(a.vg);
-        }
-        nvgBeginPath(a.vg);
         nvgRoundedRect(a.vg, 0.5f, 0.5f, W - 1.f, H - 1.f, 1.1f);
-        nvgStrokeWidth(a.vg, 0.7f);
-        nvgStrokeColor(a.vg, on ? withA(onCol, 190) : nvgRGBA(255, 122, 0, 90));
-        nvgStroke(a.vg);
+        pfFill(a.vg, on ? pfAcc() : pfIdle());
+        nvgFill(a.vg);
         if (!font) font = APP->window->loadFont(asset::system("res/fonts/ShareTechMono-Regular.ttf"));
         if (font) {
             nvgFontFaceId(a.vg, font->handle);
             nvgFontSize(a.vg, 6.2f);
             nvgTextAlign(a.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            nvgFillColor(a.vg, on ? withA(onCol, 255) : nvgRGBA(255, 190, 90, 200));
+            pfFill(a.vg, on ? pfInk() : nvgRGB(0xbb, 0xbb, 0xbb));
             nvgText(a.vg, W * 0.5f, H * 0.5f + 0.5f, label, nullptr);
         }
         ParamWidget::draw(a);
-    }
-    void drawLayer(const DrawArgs& a, int layer) override {
-        if (layer == 1 && isOn()) {   // gentle glow only
-            float W = box.size.x, H = box.size.y;
-            NVGpaint g = nvgBoxGradient(a.vg, 0.f, 0.f, W, H, 2.f, 4.f, withA(onCol, 55), nvgRGBA(0, 0, 0, 0));
-            nvgBeginPath(a.vg);
-            nvgRect(a.vg, -4.f, -4.f, W + 8.f, H + 8.f);
-            nvgFillPaint(a.vg, g);
-            nvgFill(a.vg);
-        }
-        ParamWidget::drawLayer(a, layer);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT && (e.mods & RACK_MOD_MASK) == 0) {
@@ -1096,17 +1228,17 @@ struct MixFxDisplay : TransparentWidget {
     void bar(const DrawArgs& a, float x, float y, float w, float h, float v, NVGcolor c) {
         nvgBeginPath(a.vg);
         nvgRect(a.vg, x, y, w, h);
-        nvgFillColor(a.vg, nvgRGBA(46, 29, 10, 255));
+        pfFill(a.vg, pfOff());
         nvgFill(a.vg);
         nvgBeginPath(a.vg);
         nvgRect(a.vg, x, y, w * rack::math::clamp(v, 0.f, 1.f), h);
-        nvgFillColor(a.vg, c);
+        pfFill(a.vg, c);
         nvgFill(a.vg);
     }
     void drawLayer(const DrawArgs& a, int layer) override {
         if (layer != 1) return;
         const float W = box.size.x, H = box.size.y;
-        oled::box(a, W, H);
+        pfScreen(a, W, H);   // POLISH LOOK: neutral, no outline
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(a.vg, font->handle);
@@ -1135,40 +1267,40 @@ struct MixFxDisplay : TransparentWidget {
         snprintf(buf, sizeof buf, "%d", sel);
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFontSize(a.vg, 6.f);
-        nvgFillColor(a.vg, oled::dim());
+        pfFill(a.vg, pfDim());
         nvgText(a.vg, 4.f, yh, buf, NULL);
         nvgFontSize(a.vg, 8.f);
-        nvgFillColor(a.vg, off ? oled::dim() : oled::amber());
+        pfFill(a.vg, off ? pfDim() : pfTxt());
         nvgText(a.vg, 4.f + 2.6f * u, yh, names[sel], NULL);
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 8; i++) {   // the WET meter: an audio meter, kept exactly as it was
             bool lit = !off && (i + 1) / 8.f <= std::sqrt(wet) + 1e-4f;
             nvgBeginPath(a.vg);
             nvgRect(a.vg, W - 4.f - (8 - i) * 1.2f * u + 0.2f * u, yh - 1.4f * u, 0.8f * u, 2.8f * u);
-            nvgFillColor(a.vg, lit ? (i > 5 ? nvgRGBA(255, 60, 40, 255) : ORG) : nvgRGBA(46, 29, 10, 255));
+            pfFill(a.vg, lit ? (i > 5 ? nvgRGBA(255, 60, 40, 255) : ORG) : nvgRGBA(46, 29, 10, 255));
             nvgFill(a.vg);
         }
         nvgBeginPath(a.vg);
         oled::divider(a, 4.f, mm2px(oled::kRow), W - 4.f, mm2px(oled::kRow));
         oled::divider(a, 4.f, H - mm2px(7.4f), W - 4.f, H - mm2px(7.4f));
-        oled::dividerStroke(a);
+        pfDividerStroke(a);
 
         // P1..P3 + return
         for (int i = 0; i < 4; i++) {
             float y = mm2px(oled::kRow + 2.6f + 3.9f * i);
             const char* nm = i < 3 ? pn[sel][i] : "RETURN";
             float v = i < 3 ? p[i] : ret;
-            NVGcolor c = off ? oled::dim() : oled::amber();
+            NVGcolor c = off ? pfDim() : pfTxt();
             nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             nvgFontSize(a.vg, 6.f);
-            nvgFillColor(a.vg, oled::dim());
+            pfFill(a.vg, pfDim());
             nvgText(a.vg, 4.f, y, nm, NULL);
-            bar(a, 12.5f * u, y - 1.f * u, W - 12.5f * u - 10.f * u, 2.f * u, v, off ? nvgRGBA(255, 150, 30, 90) : ORG);
+            bar(a, 12.5f * u, y - 1.f * u, W - 12.5f * u - 10.f * u, 2.f * u, v, off ? pfAcc(90) : pfAcc());
             if (i == 0 && (sel == 4 || sel == 5)) snprintf(buf, sizeof buf, "%dms", (int) (20.f + 1180.f * v * v));
             else if (i == 0 && (sel == 6 || sel == 7)) snprintf(buf, sizeof buf, "%.1fHz", 0.05f + 5.f * v * v);
             else snprintf(buf, sizeof buf, "%d%%", (int) std::round(v * 100.f));
             nvgTextAlign(a.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
             nvgFontSize(a.vg, 6.5f);
-            nvgFillColor(a.vg, c);
+            pfFill(a.vg, c);
             nvgText(a.vg, W - 4.f, y, buf, NULL);
         }
 
@@ -1176,19 +1308,19 @@ struct MixFxDisplay : TransparentWidget {
         const float sy1 = H - mm2px(1.4f), sh = mm2px(4.6f), sx0 = 9.f * u, sw = (W - 4.f - sx0) / 6;
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFontSize(a.vg, 6.f);
-        nvgFillColor(a.vg, oled::dim());
+        pfFill(a.vg, pfDim());
         nvgText(a.vg, 4.f, sy1 - sh * 0.5f, "SEND", NULL);
         for (int c = 0; c < 6; c++) {
             float x = sx0 + c * sw + 0.2f * u, w = sw - 0.4f * u;
             nvgBeginPath(a.vg);
             nvgRect(a.vg, x, sy1 - sh, w, sh);
-            nvgFillColor(a.vg, nvgRGBA(46, 29, 10, 255));
+            pfFill(a.vg, pfOff());
             nvgFill(a.vg);
             float h = sh * rack::math::clamp(snd[c], 0.f, 1.f);
             if (h > 0.f) {
                 nvgBeginPath(a.vg);
                 nvgRect(a.vg, x, sy1 - h, w, h);
-                nvgFillColor(a.vg, ORG);
+                pfFill(a.vg, pfAcc());
                 nvgFill(a.vg);
             }
         }
@@ -1200,7 +1332,7 @@ struct MixFxDisplay : TransparentWidget {
 // class (11 mm small, 19 mm big); the travel matches the marks' 270 deg. Returns the knob (e.g. to set snap).
 template <class K>
 static ArcKnob<K>* mixFxKnob(ModuleWidget* w, Module* m, float x, float y, float d, int param) {
-    w->addChild(KnobTicks::create(Vec(x, y), d / 11.f));
+    w->addChild(PFTicks::create(Vec(x, y), d / 11.f));   // POLISH LOOK: neutral dashes
     auto* k = createParamCentered<ArcKnob<K>>(mm2px(Vec(x, y)), m, param);
     k->arcR = d * 0.5f - 0.5f;
     k->minAngle = -0.75f * float(M_PI);
@@ -1225,11 +1357,7 @@ struct MixPanelText : TransparentWidget {
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(a.vg, font->handle);
-        // title
-        nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
-        text(a, 11.5f, 3.5f, "SynTHBloK", 11.f, nvgRGB(0xff, 0xff, 0xff));
-        nvgTextLetterSpacing(a.vg, 0.8f);
-        text(a, 11.5f, 6.4f, "MIX-6  FIRE EDITION", 10.f, nvgRGB(0xff, 0x7a, 0x00));
+        // (POLISH LOOK: the title is PFTitle's one line now)
         nvgTextLetterSpacing(a.vg, 0.6f);
 
         const NVGcolor LBL = nvgRGB(0xbb, 0xbb, 0xbb), SUB = nvgRGB(0x88, 0x88, 0x88);
@@ -1238,7 +1366,7 @@ struct MixPanelText : TransparentWidget {
         for (int c = 0; c < 6; c++) {
             float x = MXL::CX[c];
             snprintf(num, sizeof num, "%d", c + 1);
-            text(a, x, 12.2f, num, 8.f, nvgRGB(0xff, 0x7a, 0x00));
+            text(a, x, 12.2f, num, 8.f, nvgRGB(0xec, 0xec, 0xec));   // POLISH LOOK: a label, not a lit state (was orange)
             bool w = module ? module->widthMode[c] : (c != 0 && c != 4);
             const char* kn[7] = {"LVL", w ? "WID" : "PAN", "TILT", "DRIVE", "AIR", "GLUE", "SEND"};
             for (int k = 0; k < 7; k++) text(a, x, MXL::KY[k] + 5.2f, kn[k], 5.5f, SUB);
@@ -1288,6 +1416,7 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
     t->box.size = mm(MXL::PANEL_W, 128.5f);
     t->module = module;
     addChild(t);
+    addChild(PFTitle::create());   // POLISH LOOK: the one-line header title
 
     // channel strips: param ids are 8 per channel (LVL, PAN|WID, TILT, DRIVE, AIR, GLUE, MUTE, SOLO)
     static const int base[6] = {SynTHBloKMix24::MAIN_LVL_PARAM, SynTHBloKMix24::POLY_LVL_PARAM, SynTHBloKMix24::STEREO_LVL_PARAM,
@@ -1311,7 +1440,7 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
         app::PortWidget* pl = createInputCentered<SmallJack>(mm(x + MXL::JDX, MXL::LJ_Y), module, inL[c]);
         app::PortWidget* pr = createInputCentered<SmallJack>(mm(x + MXL::JDX, MXL::RJ_Y), module, inL[c] + 1);
         addInput(pl); addInput(pr);
-        addChild(SourceOled::createBelow(x, c + 1, pl, pr));   // what's plugged in: under MUTE / SOLO (Nov 12 2026)
+        addChild(PFSourceOled::createBelow(x, c + 1, pl, pr));   // what's plugged in: under MUTE / SOLO (Nov 12 2026)
     }
 
     // master
@@ -1344,13 +1473,13 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
     }
 
     // external FX loop jacks
-    addOutPlate(this, MXL::FXJ_X[0] - 4.275f, 111.3f, MXL::FXJ_X[1] + 4.275f, 121.6f);   // FX sends on the house output plate (Nov 29 2026)
+    pfOutPlate(this, MXL::FXJ_X[0] - 4.275f, 111.3f, MXL::FXJ_X[1] + 4.275f, 121.6f);   // FX sends on the house output plate (Nov 29 2026)
     addOutput(createOutputCentered<SmallJack>(mm(MXL::FXJ_X[0], MXL::FXJ_Y), module, SynTHBloKMix24::FX_SEND_L_OUTPUT));
     addOutput(createOutputCentered<SmallJack>(mm(MXL::FXJ_X[1], MXL::FXJ_Y), module, SynTHBloKMix24::FX_SEND_R_OUTPUT));
     addInput(createInputCentered<SmallJack>(mm(MXL::FXJ_X[2], MXL::FXJ_Y), module, SynTHBloKMix24::FX_RTN_L_INPUT));
     addInput(createInputCentered<SmallJack>(mm(MXL::FXJ_X[3], MXL::FXJ_Y), module, SynTHBloKMix24::FX_RTN_R_INPUT));
-    addChild(JackLed::create(Vec(MXL::FXJ_X[0] + 3.6f, MXL::FXJ_Y), module, SynTHBloKMix24::FX_SEND_L_OUTPUT, true));
-    addChild(JackLed::create(Vec(MXL::FXJ_X[1] + 3.6f, MXL::FXJ_Y), module, SynTHBloKMix24::FX_SEND_R_OUTPUT, true));
+    addChild(PFJackLed::make(Vec(MXL::FXJ_X[0] + 3.6f, MXL::FXJ_Y), module, SynTHBloKMix24::FX_SEND_L_OUTPUT, true));
+    addChild(PFJackLed::make(Vec(MXL::FXJ_X[1] + 3.6f, MXL::FXJ_Y), module, SynTHBloKMix24::FX_SEND_R_OUTPUT, true));
 
     // global CV (row-wise) + master outputs share one 4 x 2 grid under the levels display
     static const int gcv[6] = {SynTHBloKMix24::GLOBAL_1_CV_INPUT, SynTHBloKMix24::GLOBAL_2_CV_INPUT, SynTHBloKMix24::GLOBAL_3_CV_INPUT,
@@ -1359,11 +1488,11 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
         addInput(createInputCentered<SmallJack>(mm(MXL::JX[i], MXL::JY[0]), module, gcv[i]));
     addInput(createInputCentered<SmallJack>(mm(MXL::JX[0], MXL::JY[1]), module, gcv[4]));
     addInput(createInputCentered<SmallJack>(mm(MXL::JX[1], MXL::JY[1]), module, gcv[5]));
-    addOutPlate(this, MXL::JX[2] + 0.7f - 5.02f, MXL::JY[1] - 6.9f, MXL::JX[3] - 0.7f + 5.02f, MXL::JY[1] + 5.02f);   // output plate (Nov 29 2026): L OUT R at 10 mm
+    pfOutPlate(this, MXL::JX[2] + 0.7f - 5.02f, MXL::JY[1] - 6.9f, MXL::JX[3] - 0.7f + 5.02f, MXL::JY[1] + 5.02f);   // output plate (Nov 29 2026): L OUT R at 10 mm
     addOutput(createOutputCentered<SmallJack>(mm(MXL::JX[2] + 0.7f, MXL::JY[1]), module, SynTHBloKMix24::MASTER_L_OUTPUT));
     addOutput(createOutputCentered<SmallJack>(mm(MXL::JX[3] - 0.7f, MXL::JY[1]), module, SynTHBloKMix24::MASTER_R_OUTPUT));
-    addChild(JackLed::create(Vec(MXL::JX[2] + 0.7f + 3.6f, MXL::JY[1]), module, SynTHBloKMix24::MASTER_L_OUTPUT, true));
-    addChild(JackLed::create(Vec(MXL::JX[3] - 0.7f + 3.6f, MXL::JY[1]), module, SynTHBloKMix24::MASTER_R_OUTPUT, true));
+    addChild(PFJackLed::make(Vec(MXL::JX[2] + 0.7f + 3.6f, MXL::JY[1]), module, SynTHBloKMix24::MASTER_L_OUTPUT, true));
+    addChild(PFJackLed::make(Vec(MXL::JX[3] - 0.7f + 3.6f, MXL::JY[1]), module, SynTHBloKMix24::MASTER_R_OUTPUT, true));
 }
 
 void SynTHBloKMix24Widget::appendContextMenu(Menu* menu) {

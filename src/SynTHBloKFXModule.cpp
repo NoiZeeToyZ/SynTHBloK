@@ -1,5 +1,6 @@
 #include "plugin.hpp"
 #include "OledUi.hpp"
+#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
 
 struct SynTHBloKFXModule : Module {
 
@@ -219,6 +220,162 @@ struct SynTHBloKFXModule : Module {
 // PANEL: one OLED (mode, DIV, time, clock, repeats, the 8 mode cells), 8 knobs with CV jacks,
 // HOLD / CLEAR cells over the clock jack, IN L, IN R, OUT L, OUT R, SIDE along the bottom.
 // -----------------------------------------------------------------------------
+namespace {   // POLISH LOOK: the panel code below sees the local `oled` colours
+
+// ---- POLISH LOOK (Dec 16 2026, Nick's approved mock-up mocks/FX_polish_v1.png, mocks/POLISH_STANDARD.md) ----
+// Local copy of PolishTheme.hpp's `oled` override (that header needs the MTX parts, so the pieces this module uses are
+// copied here): one accent #ff7a00 for lit / on things, neutral greys, screens near-black, no outlines. Like PolishTheme,
+// the code below draws its colours as given (no light-panel remap); panel-level greys use nztFillColorMapped explicitly.
+#undef nvgFillColor
+#undef nvgStrokeColor
+namespace oled {
+using namespace ::oled;
+inline NVGcolor grey(int v, int a = 255) { return nvgRGBA(v, v, v, a); }
+inline NVGcolor acc(int a = 255) { return ::oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }   // the one accent (BACKDROP themes still turn it)
+inline NVGcolor tRGBA(unsigned char r, unsigned char g, unsigned char b, unsigned char a) {
+    switch ((r << 16) | (g << 8) | b) {
+        case 0x0e0903: return nvgRGBA(0x0f, 0x0f, 0x10, a);   // screen body: near-black neutral
+        case 0xffbe5a: return grey(0xd6, a);                   // screen values: light grey
+        case 0xffb45a: return grey(0xb4, a);                   // tracks, dividers, ticks
+        case 0xff700f: case 0xff7814: case 0xffaa46: case 0x78e65a: case 0xff281e: case 0xffb03c: case 0xff3228: return acc(a);
+        case 0x281908: return nvgRGBA(0x2c, 0x2c, 0x2e, a);   // unlit cell
+        case 0x2e1d0a: return nvgRGBA(0x3a, 0x3a, 0x3d, a);   // unlit meter segment
+        case 0xfff0c8: return grey(0xff, a);                   // playhead
+    }
+    return nvgRGBA(r, g, b, a);
+}
+inline NVGcolor tRGB(unsigned char r, unsigned char g, unsigned char b) { return tRGBA(r, g, b, 255); }
+inline NVGcolor amber(int a = 255) { return grey(0xd6, a); }
+inline NVGcolor dim() { return grey(0x9a); }
+inline NVGcolor green() { return acc(); }
+inline NVGcolor outline(int a = 80) { return grey(0, 0); }   // no outlines
+inline NVGcolor litFill() { return acc(); }
+inline NVGcolor offFill() { return nvgRGB(0x2c, 0x2c, 0x2e); }
+inline NVGcolor ink() { return nvgRGBA(20, 10, 2, 255); }
+inline void box(const widget::Widget::DrawArgs& args, float W, float H, NVGcolor stroke = outline(), float strokeW = 0.8f) {
+    nvgBeginPath(args.vg);
+    nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.f);
+    nvgFillColor(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
+    nvgFill(args.vg);
+    nvgBeginPath(args.vg);   // (no outline) start a fresh path, so dividers stroked next don't trace the body's edge
+}
+inline void dividerStroke(const widget::Widget::DrawArgs& args) {
+    nvgStrokeColor(args.vg, grey(0xb4, 40));
+    nvgStrokeWidth(args.vg, 0.6f);
+    nvgStroke(args.vg);
+}
+// the display button cell, filled (lit: orange, dark ink; unlit: grey, light text), no outline
+struct Cell : ::oled::Cell {
+    void drawLayer(const DrawArgs& args, int layer) override {
+        app::ParamWidget::drawLayer(args, layer);
+        if (layer != 1) return;
+        bool on = lit();
+        float W = box.size.x, H = box.size.y;
+        nvgBeginPath(args.vg);
+        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
+        nvgFillColor(args.vg, on ? litFill() : offFill());
+        nvgFill(args.vg);
+        if (module && jack >= 0 && module->inputs[jack].isConnected()) {
+            nvgBeginPath(args.vg);
+            nvgCircle(args.vg, W - 2.4f, 2.4f, 1.1f);
+            nvgFillColor(args.vg, on ? ink() : amber());
+            nvgFill(args.vg);
+        }
+        std::shared_ptr<window::Font> font = APP->window->uiFont;
+        if (!font) return;
+        nvgFontFaceId(args.vg, font->handle);
+        nvgFontSize(args.vg, fontSize);
+        nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        nvgFillColor(args.vg, on ? ink() : amber());
+        nvgText(args.vg, W * 0.5f, H * 0.5f, label, NULL);
+    }
+};
+// a bare display for Cells to sit on: near-black, no outline
+struct Box : TransparentWidget {
+    void drawLayer(const DrawArgs& args, int layer) override {
+        if (layer == 1) oled::box(args, box.size.x, box.size.y);
+        Widget::drawLayer(args, layer);
+    }
+};
+} // namespace oled
+
+// ---- POLISH LOOK parts (local copies of PolishTheme.hpp's PTOutPlate / PTTitle and the knob value ring) ----
+// Knob value ring (NztGrayKnob's ring: same radius, width and panel-ring lookup), grey track, orange value.
+template <int K>
+struct PolGK : nztgk::GrayKnob<K> {
+    // tick-only panels (nztgk::ringTickOnly): GrayKnob's scan runs in onAdd, before the widget knows its model, so a knob
+    // without a panel ring (MORPH FILTER's MIX trimpot) never got its ring; look again once the model is known.
+    bool polTickChecked = false;
+    void draw(const widget::Widget::DrawArgs& args) override {
+        nztgk::GrayKnob<K>::draw(args);
+        if (polTickChecked || this->ringR > 0.f) return;
+        rack::app::ModuleWidget* mw = this->template getAncestorOfType<rack::app::ModuleWidget>();
+        if (!mw || !mw->model) return;
+        polTickChecked = true;
+        if (this->parent == mw && nztgk::ringTickOnly(mw->model->slug)) {
+            this->ringR = 0.5f * this->box.size.x + rack::mm2px(0.48f);
+            this->ringW = rack::mm2px(0.5f);
+        }
+    }
+    void drawLayer(const widget::Widget::DrawArgs& args, int layer) override {
+        rack::app::SvgKnob::drawLayer(args, layer);
+        if (layer != 1 || this->ringR <= 0.f) return;
+        rack::engine::ParamQuantity* pq = this->getParamQuantity();
+        float v = pq ? rack::math::clamp(pq->getScaledValue(), 0.f, 1.f) : 0.5f;
+        float cx = 0.5f * this->box.size.x, cy = 0.5f * this->box.size.y;
+        float a0 = (float) M_PI * 0.75f, a1 = (float) M_PI * 2.25f;
+        nvgLineCap(args.vg, NVG_ROUND);
+        nvgStrokeWidth(args.vg, this->ringW);
+        nvgBeginPath(args.vg);
+        nvgArc(args.vg, cx, cy, this->ringR, a0, a1, NVG_CW);
+        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));   // neutral track
+        nvgStroke(args.vg);
+        if (v > 0.001f) {
+            nvgBeginPath(args.vg);
+            nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
+            (nvgStrokeColor)(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStroke(args.vg);
+        }
+    }
+};
+// The house output plate: tonal lift + a SOLID orange edge (JACK RINGS + OUT PLATE rule, Dec 16 2026 21:44).
+struct PolOutPlate : NztOutPlate {
+    void draw(const DrawArgs& a) override {
+        const float r = mm2px(1.f);
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nvgBeginPath(a.vg);
+        const float sw = mm2px(0.3f);
+        nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
+        (nvgStrokeColor)(a.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeWidth(a.vg, sw);
+        nvgStroke(a.vg);
+    }
+};
+inline NztOutPlate* polOutPlate(app::ModuleWidget* mw, float x0, float y0, float x1, float y1, int lift = 13) {
+    PolOutPlate* p = createWidget<PolOutPlate>(mm2px(Vec(x0, y0)));
+    p->lift = lift;
+    p->box.size = mm2px(Vec(x1 - x0, y1 - y0));
+    mw->addChild(p);
+    return p;
+}
+
+// The header title, narrow-module form (POLISH_STANDARD TITLE rule): the name in white bold centred (shrunk only if it would
+// crowd a screw spot: 38 px each side), the description small and grey, centred on a second line under it.
+struct PolTitleN : TransparentWidget {
+    const char* name = "";
+    const char* desc = "";
+    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+        nztHeaderTitle(args.vg, this, name, desc);
+    }
+    static PolTitleN* create(app::ModuleWidget* mw, const char* name, const char* desc) {
+        PolTitleN* t = createWidget<PolTitleN>(Vec(0.f, 0.f));
+        t->box.size = Vec(mw->box.size.x, mm2px(7.f));
+        t->name = name; t->desc = desc;
+        mw->addChild(t);
+        return t;
+    }
+};
+
 using DL = SynTHBloKFXModule;
 
 // OLED rows in mm from its top
@@ -335,6 +492,7 @@ struct SynTHBloKFXWidget : ModuleWidget {
         addStdScrews(this);
         addNztFooter(this);
         addLightSwap(this, "res/SynTHBloKFX.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
+        PolTitleN::create(this, "DELAY", "CHARACTER DELAY");   // POLISH LOOK: the header title (narrow form; was baked into the SVG)
 
         DelayDisplay* oledW = new DelayDisplay;
         oledW->module = module;
@@ -365,7 +523,7 @@ struct SynTHBloKFXWidget : ModuleWidget {
                             DL::MOD_DEPTH_CV_TINY_RED, DL::MOD_RATE_CV_TINY_RED, DL::DUCKING_CV_TINY_RED, DL::WIDTH_CV_TINY_RED};
         for (int i = 0; i < 8; i++) {
             float x = KX[i % 3];
-            addParam(createParamCentered<NztGK_M>(mm2px(Vec(x, KY[i / 3])), module, knob[i]));
+            addParam(createParamCentered<PolGK<2>>(mm2px(Vec(x, KY[i / 3])), module, knob[i]));
             addInput(createInputCentered<BlackJack>(mm2px(Vec(x, JY[i / 3])), module, cv[i]));
             addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x, JY[i / 3] - 4.6f)), module, led[i]));
         }
@@ -382,7 +540,7 @@ struct SynTHBloKFXWidget : ModuleWidget {
 
         // bottom row: IN L, IN R, then OUT L, OUT R, SIDE on the output plate
         const float BX[5] = {7.3f, 18.1f, 31.6f, 41.6f, 51.6f}, BY = 115.6f, LY = 120.3f;   // (Nov 29 2026) outs evenly at 10 mm
-        addOutPlate(this, 26.58f, 108.6f, 56.62f, 122.0f);   // house output plate: L OUT R + SIDE
+        polOutPlate(this, 26.58f, 108.6f, 56.62f, 122.0f);   // house output plate: L OUT R + SIDE
         addInput(createInputCentered<BlackJack>(mm2px(Vec(BX[0], BY)), module, DL::IN_L_INPUT));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(BX[1], BY)), module, DL::IN_R_INPUT));
         addOutput(createOutputCentered<BlackJack>(mm2px(Vec(BX[2], BY)), module, DL::LEFT_OUTPUT));
@@ -394,6 +552,7 @@ struct SynTHBloKFXWidget : ModuleWidget {
     }
     void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
 };
+} // namespace (POLISH LOOK)
 // -----------------------------------------------------------------------------
 // HELPER DSP FUNCTIONS (UPGRADED ENGINE)
 // -----------------------------------------------------------------------------

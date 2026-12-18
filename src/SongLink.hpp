@@ -107,6 +107,9 @@ struct Member {
 
     // the member's own pattern now (0-based; -1: none), read by MATRIX-SONG's display
     virtual int songPatternNow() { return -1; }
+    // JAM VIEW (Dec 12 2026, Nick): the member's own JAM pad light for pad idx (0-63 = row * 8 + column), as it would
+    // send it with the JAM; the Composer's JAM shows a member's steps on its pads with it. -1: the member has none.
+    virtual int songJamLed(int idx) { return -1; }
     // called from songPoll() in the member's process(): switch to pattern p (0-based) / do a loop action
     virtual void songSetPattern(int p) {}
     virtual void songDoLoop(int a) {}
@@ -215,7 +218,7 @@ struct Registry {
     std::vector<Member*> v;
 };
 // one registry for the whole Rack process, so the Composer (MTX Brains) finds members in every SynTHBloK plugin
-inline Registry& reg() { static Registry* r = sharedslot::get<Registry>("SYNTHBLOK_SONGLINK_3"); return *r; }
+inline Registry& reg() { static Registry* r = sharedslot::get<Registry>("SYNTHBLOK_SONGLINK_4"); return *r; }
 
 inline void join(Member* mb, Module* self, const char* name, int patterns, bool hasLoop) {
     mb->self = self; mb->songName = name; mb->songPatterns = patterns; mb->songHasLoop = hasLoop;

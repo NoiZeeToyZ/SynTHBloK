@@ -3,19 +3,27 @@
 
 Plugin* pluginInstance;
 
+extern Model* modelSynTHBloKBackdrop;
+extern Model* modelSynTHBloKDreamLab;
 extern Model* modelSynTHBloKBlank;
 extern Model* modelBloKMaster;
 extern Model* modelSynTHBloKFX;
+extern Model* modelSynTHBloKClokworx;
 extern Model* modelSynTHBloKDualFilter;
+extern Model* modelSynTHBloKEcho;
 extern Model* modelSynTHBloKEuclid;
+extern Model* modelSynTHBloKGlitchEcho;
 extern Model* modelSynTHBloKGrainForge;
+extern Model* modelSynTHBloKGrit;
 extern Model* modelSynTHBloKJamProbe;
 extern Model* modelSynTHBloKKick;
+extern Model* modelSynTHBloKLoop;
 extern Model* modelSynTHBloKJam;
 extern Model* modelSynTHBloKMatrix8;
 extern Model* modelSynTHBloKMix24;
 extern Model* modelSynTHBloKMix8;
 extern Model* modelSynTHBloKMix12;
+extern Model* modelSynTHBloKMorph;
 extern Model* modelNoizeeFlagshipFilter;
 extern Model* modelSynTHBloKPlayer;
 extern Model* modelSynTHBloKPlayerView;
@@ -25,22 +33,31 @@ extern Model* modelSynTHBloK;
 extern Model* modelSynTHBloKFilter;
 extern Model* modelSynTHBloKSnareHat;
 extern Model* modelSynTHBloKStereo;
+extern Model* modelSynTHBloKSymphonics;
 
 void init(Plugin* p) {
     pluginInstance = p;
+    p->addModel(modelSynTHBloKBackdrop);
+    p->addModel(modelSynTHBloKDreamLab);
     p->addModel(modelSynTHBloKBlank);
     p->addModel(modelBloKMaster);
     p->addModel(modelSynTHBloKFX);
+    p->addModel(modelSynTHBloKClokworx);
     p->addModel(modelSynTHBloKDualFilter);
+    p->addModel(modelSynTHBloKEcho);
     p->addModel(modelSynTHBloKEuclid);
+    p->addModel(modelSynTHBloKGlitchEcho);
     p->addModel(modelSynTHBloKGrainForge);
+    p->addModel(modelSynTHBloKGrit);
     p->addModel(modelSynTHBloKJamProbe);
     p->addModel(modelSynTHBloKKick);
+    p->addModel(modelSynTHBloKLoop);
     p->addModel(modelSynTHBloKJam);
     p->addModel(modelSynTHBloKMatrix8);
     p->addModel(modelSynTHBloKMix24);
     p->addModel(modelSynTHBloKMix8);
     p->addModel(modelSynTHBloKMix12);
+    p->addModel(modelSynTHBloKMorph);
     p->addModel(modelNoizeeFlagshipFilter);
     p->addModel(modelSynTHBloKPlayer);
     p->addModel(modelSynTHBloKPlayerView);
@@ -50,4 +67,5 @@ void init(Plugin* p) {
     p->addModel(modelSynTHBloKFilter);
     p->addModel(modelSynTHBloKSnareHat);
     p->addModel(modelSynTHBloKStereo);
+    p->addModel(modelSynTHBloKSymphonics);
 }

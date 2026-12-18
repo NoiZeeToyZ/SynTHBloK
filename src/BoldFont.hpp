@@ -26,3 +26,6 @@ inline void drawSectionHeader(NVGcontext* vg, float x, float y, const char* s, f
     }
     nvgRestore(vg);
 }
+
+// the header title faces (Orbitron, Dec 17 2026): here so every file with a title gets them (and every plugin ships them)
+#include "NztTitleFont.hpp"

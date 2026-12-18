@@ -2,6 +2,9 @@
 #include "rack.hpp"
 #include "NztGrayKnob.hpp"   // GRAY KNOBS (Dec 7 2026): every round knob is the gray knob
 #include <set>
+#include <map>
+#include <vector>
+#include <cstdio>
 
 using namespace rack;
 
@@ -42,21 +45,29 @@ inline widget::SvgWidget* addNztFooter(app::ModuleWidget* mw) {   // returns the
 // contrasting plate. Lightens whatever is already drawn under it by `lift` per channel (card #141414 + 13 -> #212121, the
 // DUAL FILTER shade, Nov 29 2026; white labels and the orange audio-out rings stay as they are), then a thin orange edge. Add it right after setPanel() /
 // addNztFooter() and BEFORE the jacks, so the jacks draw on top. Rect in mm (x0, y0) .. (x1, y1).
+// The plate fill (Dec 17 2026, Nick picked mock A for the light face, Light_outplate_v1): dark face as before (the card
+// lifted by `lift`); light face: a DARK plate made by inverting what is under it (dst' = tint x (1 - dst)), so the light
+// card turns near-black and the dark captions already drawn there (panel text, face-drawn captions) turn light. The tint
+// takes the warm card to a neutral near-black. Captions drawn after the plate move into a dark-colour island (LightSwap).
+inline void nztPlateFill(NVGcontext* vg, math::Vec size, float r, int lift, bool light) {
+    nvgSave(vg);
+    if (light) nvgGlobalCompositeBlendFuncSeparate(vg, NVG_ONE_MINUS_DST_COLOR, NVG_ZERO, NVG_ZERO, NVG_ONE);
+    else nvgGlobalCompositeOperation(vg, NVG_LIGHTER);
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, 0.f, 0.f, size.x, size.y, r);
+    nvgFillColor(vg, light ? nvgRGB(0xe0, 0xd9, 0xc7) : nvgRGB(lift, lift, lift));
+    nvgFill(vg);
+    nvgRestore(vg);
+}
 struct NztOutPlate : widget::TransparentWidget {
     int lift = 13;   // added per channel: card colour + lift = #212121
     bool light = false;   // LIGHT PANEL (Dec 5 2026): on a light face the plate darkens by the same share instead
+    bool darkCard = false;   // (Dec 17 2026) sits on a box that stays dark on the light face too: no inversion there
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
         // (Nov 29 2026, Nick) one plate colour on every module, the DUAL FILTER shade #212121. Added on top (not painted)
         // so the panel's captions under it stay visible: #141414 card + 13 = #212121 (DUAL FILTER's #0b0b0b card uses lift 22)
-        nvgSave(a.vg);
-        if (light) nvgGlobalCompositeBlendFuncSeparate(a.vg, NVG_ZERO, NVG_ONE_MINUS_SRC_COLOR, NVG_ZERO, NVG_ONE);   // dst x (1 - lift/255)
-        else nvgGlobalCompositeOperation(a.vg, NVG_LIGHTER);
-        nvgBeginPath(a.vg);
-        nvgRoundedRect(a.vg, 0.f, 0.f, box.size.x, box.size.y, r);
-        nvgFillColor(a.vg, nvgRGB(lift, lift, lift));
-        nvgFill(a.vg);
-        nvgRestore(a.vg);
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -116,6 +127,13 @@ inline bool nztLightOf(const widget::Widget* w) {
     return false;
 }
 inline bool& nztLightNow() { static bool b = false; return b; }
+// (Dec 17 2026, Nick: "make sure nothing has white screens or button layouts for sequencers") a screen / key widget
+// declares one first thing in its draw: its code-drawn colours stay the dark-face ones, on a light face too
+struct NztKeepDark {
+    bool prev;
+    NztKeepDark() : prev(nztLightNow()) { nztLightNow() = false; }
+    ~NztKeepDark() { nztLightNow() = prev; }
+};
 inline NVGcolor nztLightColor(NVGcolor c) {
     float mx = std::max(c.r, std::max(c.g, c.b)), mn = std::min(c.r, std::min(c.g, c.b)), l = (mx + mn) * 0.5f, d = mx - mn;
     float s = d <= 1e-6f ? 0.f : (l > 0.5f ? d / (2.f - mx - mn) : d / (mx + mn));
@@ -141,7 +159,107 @@ inline NVGcolor nztL(NVGcolor c) { return nztLightNow() ? nztLightColor(c) : c; 
 // DARK FACE (Dec 12 2026, Nick: "only change the BG of faceplates", VCV-like dark grey #2b2b2b): a code-drawn face
 // fills with newDark on a dark panel; a light panel still maps the old dark value, so light faces are unchanged.
 // Use with nvgFillColorRaw(vg, nztFace(old, new)).
-inline NVGcolor nztFace(NVGcolor oldDark, NVGcolor newDark) { return nztLightNow() ? nztLightColor(oldDark) : newDark; }
+// FACEPLATE THEMES (Dec 17 2026, Nick picked them from mock-ups; BACKDROP is the one controller): the dark face takes
+// the theme colour on every NoiZee ToyZ module, both plugins. BACKDROP writes the choice to a small file in the Rack
+// user folder (the free plugin is a separate library, so the file is the link); every module reads it twice a second.
+// No BACKDROP in the patch: the file says 0 (Studio Grey). Only the face itself turns: cards, screens, knobs, the orange
+// accent, jack rings and OUT plates stay. The light face is never themed.
+struct NztFaceTheme { const char* name; unsigned char r, g, b; };
+static const NztFaceTheme kNztFace[] = {{"GREY", 0x2b, 0x2b, 0x2b}, {"MIDNIGHT", 0x26, 0x33, 0x4a}, {"GREEN", 0x3e, 0x44, 0x2e},
+                                        {"RED", 0x4a, 0x26, 0x26}, {"STEEL", 0x4c, 0x51, 0x58}};   // (Dec 17 2026, Nick renamed them)
+static const int kNztFaceN = 5;
+inline int& nztFaceIdx() { static int i = 0; return i; }
+inline int& nztFaceTick() { static int t = 0; return t; }   // counts the reads, so each face re-checks its colours
+inline std::string nztFaceFile() { return asset::user("NoiZeeToyZ-faceplate.txt"); }
+inline int nztFaceShots() {   // (dev builds) NZT_FACE_SHOTS=n pictures every module in theme n (Rack's screenshot mode)
+#if defined(SYNTHBLOK_DEV) || defined(NZT_DRM_OFF)
+    static const int n = std::getenv("NZT_FACE_SHOTS") ? clamp(std::atoi(std::getenv("NZT_FACE_SHOTS")), 0, kNztFaceN - 1) : -1;
+    return n;
+#else
+    return -1;
+#endif
+}
+// PANEL MODE from BACKDROP (Dec 17 2026, Nick: the FACES page): the same file carries "theme seq light". Each time
+// BACKDROP's DARK / LIGHT key is pressed, seq goes up and every NoiZee ToyZ module takes that mode once; a module's own
+// "Light panel" menu item still flips it alone afterwards, and opening a patch never forces anything.
+inline int& nztPanelSeq() { static int s = 0; return s; }
+inline int& nztPanelLight() { static int l = 0; return l; }
+inline void nztFaceRead(int& i) {
+    i = 0;
+    if (FILE* f = std::fopen(nztFaceFile().c_str(), "r")) {
+        int s = 0, l = 0;
+        int n = std::fscanf(f, "%d %d %d", &i, &s, &l);
+        if (n < 1) i = 0;
+        if (n >= 3) { nztPanelSeq() = s; nztPanelLight() = l ? 1 : 0; }
+        std::fclose(f);
+    }
+}
+inline void nztFaceSave(int i) {
+    if (FILE* f = std::fopen(nztFaceFile().c_str(), "w")) { std::fprintf(f, "%d %d %d\n", i, nztPanelSeq(), nztPanelLight()); std::fclose(f); }
+}
+inline void nztFaceWrite(int i) {
+    if (nztFaceShots() >= 0) return;
+    i = clamp(i, 0, kNztFaceN - 1);
+    nztFaceSave(i);
+    nztFaceIdx() = i;
+    nztFaceTick()++;
+}
+inline void nztPanelWrite(bool light) {   // BACKDROP's DARK / LIGHT key: every module, once
+    if (nztFaceShots() >= 0) return;
+    int i = 0; nztFaceRead(i);
+    nztPanelSeq()++; nztPanelLight() = light ? 1 : 0;
+    nztFaceSave(clamp(i, 0, kNztFaceN - 1));
+}
+inline void nztFacePoll() {   // at most twice a second, whoever calls
+    static double next = 0.0;
+    double now = system::getTime();
+    if (now < next) return;
+    next = now + 0.5;
+    int i = 0;
+    if (nztFaceShots() >= 0) i = nztFaceShots();
+    else nztFaceRead(i);
+    nztFaceIdx() = clamp(i, 0, kNztFaceN - 1);
+    nztFaceTick()++;
+}
+// a face grey turned to theme fi, keeping its shade (the face colours are #2b2b2b and the #262626 / #222222 family)
+inline NVGcolor nztFaceTintIdx(NVGcolor c, int fi) {
+    if (fi <= 0 || fi >= kNztFaceN) return c;
+    float k = ((c.r + c.g + c.b) / 3.f) / (43.f / 255.f);
+    const NztFaceTheme& t = kNztFace[fi];
+    return nvgRGBAf(std::min(1.f, t.r / 255.f * k), std::min(1.f, t.g / 255.f * k), std::min(1.f, t.b / 255.f * k), c.a);
+}
+inline NVGcolor nztFaceTint(NVGcolor c) { return nztFaceTintIdx(c, nztFaceIdx()); }
+// the face colours of a panel SVG (its fills of #2b2b2b, #262626, #222222) set to theme fi, from their own colours
+inline std::map<unsigned int*, unsigned int>& nztFaceOrig() { static std::map<unsigned int*, unsigned int> m; return m; }
+inline bool nztFaceApply(NSVGimage* im, int fi) {
+    if (!im) return false;
+    bool ch = false;
+    std::map<unsigned int*, unsigned int>& orig = nztFaceOrig();
+    auto b8 = [](float v) { return (unsigned int) clamp((int) std::round(v * 255.f), 0, 255); };
+    for (NSVGshape* sh = im->shapes; sh; sh = sh->next) {
+        NSVGpaint* p = &sh->fill;
+        std::vector<unsigned int*> ps;
+        if (p->type == NSVG_PAINT_COLOR) ps.push_back(&p->color);
+        else if ((p->type == NSVG_PAINT_LINEAR_GRADIENT || p->type == NSVG_PAINT_RADIAL_GRADIENT) && p->gradient)
+            for (int i = 0; i < p->gradient->nstops; i++) ps.push_back(&p->gradient->stops[i].color);
+        for (unsigned int* q : ps) {
+            auto it = orig.find(q);
+            if (it == orig.end()) {
+                unsigned int rgb = *q & 0xffffffu;
+                if (rgb != 0x2b2b2bu && rgb != 0x262626u && rgb != 0x222222u) continue;
+                it = orig.emplace(q, *q).first;
+            }
+            unsigned int o = it->second, v = o;
+            if (fi > 0) {
+                NVGcolor c = nztFaceTintIdx(nvgRGB(o & 255, (o >> 8) & 255, (o >> 16) & 255), fi);
+                v = (o & 0xff000000u) | (b8(c.b) << 16) | (b8(c.g) << 8) | b8(c.r);
+            }
+            if (*q != v) { *q = v; ch = true; }
+        }
+    }
+    return ch;
+}
+inline NVGcolor nztFace(NVGcolor oldDark, NVGcolor newDark) { return nztLightNow() ? nztLightColor(oldDark) : nztFaceTint(newDark); }
 // a module that draws its own face in draw(): NztLightScope s(this); first thing in draw() (children reset it to this)
 inline bool& nztScopeLight() { static bool b = false; return b; }
 struct NztLightScope {
@@ -166,16 +284,90 @@ inline void nztDirtyAll(widget::Widget* w) {
     if (widget::FramebufferWidget* fb = dynamic_cast<widget::FramebufferWidget*>(w)) fb->setDirty();
     for (widget::Widget* c : w->children) nztDirtyAll(c);
 }
+// OUT PLATE LABELS ON A LIGHT FACE (Dec 17 2026, Nick picked mock A, Light_outplate_v1): the output plates stay dark on a
+// light face, so the captions on them ("L OUT R") keep their DARK-face colours. While the face is light, LightSwap moves
+// every caption whose centre sits on a plate to just after that plate, between a NztDarkOn / NztDarkOff pair (code-drawn
+// colours unmapped in between); going back to dark puts the children back in their original order.
+struct NztDarkOn : widget::Widget {
+    void draw(const DrawArgs& args) override { nztLightNow() = false; }
+    void drawLayer(const DrawArgs& args, int layer) override { nztLightNow() = false; }
+};
+struct NztDarkOff : widget::Widget {
+    void draw(const DrawArgs& args) override { nztLightNow() = nztLightOf(this); }
+    void drawLayer(const DrawArgs& args, int layer) override { nztLightNow() = nztLightOf(this); }
+};
+inline bool nztPlateCaption(widget::Widget* c) {
+    return !dynamic_cast<app::PortWidget*>(c) && !dynamic_cast<app::ParamWidget*>(c) && !dynamic_cast<app::LightWidget*>(c)
+        && !dynamic_cast<NztOutPlate*>(c) && !dynamic_cast<LightBegin*>(c) && !dynamic_cast<LightEnd*>(c)
+        && !dynamic_cast<NztDarkOn*>(c) && !dynamic_cast<NztDarkOff*>(c) && !dynamic_cast<app::SvgPanel*>(c)
+        && !dynamic_cast<app::SvgScrew*>(c) && c->visible;
+}
 struct LightSwap : widget::Widget {   // no size, draws nothing: watches its module's flag and swaps the faces
     std::shared_ptr<window::Svg> dark, light, darkFoot, lightFoot;
     LightEnd* end = NULL;
     bool shown = false;
+    int faceTick = -1, faceShown = 0;   // FACEPLATE THEMES: the last read seen, the theme shown
+    int panelSeen = -1;   // PANEL MODE: the last BACKDROP DARK / LIGHT press seen
+    std::list<widget::Widget*> darkOrder;   // the children's order before the plate captions moved (empty: not moved)
+    // (Widget::step is walking mw->children while this runs: nodes are only spliced or erased, never reallocated)
+    static std::list<widget::Widget*>::iterator nztFind(std::list<widget::Widget*>& l, widget::Widget* w) {
+        return std::find(l.begin(), l.end(), w);
+    }
+    void movePlateCaptions(app::ModuleWidget* mw, bool toLight) {
+        std::list<widget::Widget*>& ch = mw->children;
+        if (!toLight) {   // back to the original order, markers removed
+            if (darkOrder.empty()) return;
+            for (auto it = ch.begin(); it != ch.end();) {
+                if (dynamic_cast<NztDarkOn*>(*it) || dynamic_cast<NztDarkOff*>(*it)) { widget::Widget* w = *it; it = ch.erase(it); w->parent = NULL; delete w; }
+                else ++it;
+            }
+            for (widget::Widget* c : darkOrder) {   // splice each into place, in the saved order
+                auto it = nztFind(ch, c);
+                if (it != ch.end()) ch.splice(ch.end(), ch, it);
+            }
+            if (end) { auto it = nztFind(ch, end); if (it != ch.end()) ch.splice(ch.end(), ch, it); }
+            darkOrder.clear();
+            return;
+        }
+        if (!darkOrder.empty()) return;
+        darkOrder = ch;
+        std::vector<NztOutPlate*> plates;
+        for (widget::Widget* c : ch) if (NztOutPlate* p = dynamic_cast<NztOutPlate*>(c)) plates.push_back(p);
+        bool moved = false;
+        for (NztOutPlate* p : plates) {
+            std::vector<widget::Widget*> caps;
+            for (widget::Widget* c : ch) {
+                if (c == this || !nztPlateCaption(c)) continue;
+                if (c->box.size.x > p->box.size.x * 2.5f || c->box.size.y > p->box.size.y) continue;   // not a caption
+                if (p->box.contains(c->box.getCenter())) caps.push_back(c);
+            }
+            if (caps.empty()) continue;
+            auto after = nztFind(ch, p); ++after;
+            NztDarkOn* on = new NztDarkOn; on->parent = mw;
+            NztDarkOff* off = new NztDarkOff; off->parent = mw;
+            ch.insert(after, on);
+            for (widget::Widget* c : caps) ch.splice(after, ch, nztFind(ch, c));
+            ch.insert(after, off);
+            moved = true;
+        }
+        if (!moved) darkOrder.clear();
+    }
     void step() override {
         widget::Widget::step();
         app::ModuleWidget* mw = dynamic_cast<app::ModuleWidget*>(parent);
         if (!mw) return;
         if (end && !mw->children.empty() && mw->children.back() != end) { mw->removeChild(end); mw->addChild(end); }
+        {   // FACEPLATE THEMES (Dec 17 2026): follow BACKDROP's choice (the file), re-checked at each read
+            nztFacePoll();
+            if (faceTick != nztFaceTick()) {
+                faceTick = nztFaceTick();
+                bool ch = dark && dark->handle && nztFaceApply(dark->handle, nztFaceIdx());
+                if (ch || faceShown != nztFaceIdx()) { faceShown = nztFaceIdx(); nztDirtyAll(mw); }
+            }
+        }
         LightFlag* lf = mw->module ? dynamic_cast<LightFlag*>(mw->module) : NULL;
+        if (panelSeen < 0) panelSeen = nztPanelSeq();   // a module added or loaded keeps its own mode
+        else if (panelSeen != nztPanelSeq()) { panelSeen = nztPanelSeq(); if (lf) lf->lightPanel = nztPanelLight() != 0; }   // BACKDROP: DARK / LIGHT
         bool want = (lf ? lf->lightPanel : nztLightShots()) && (light || !dark);
         if (want == shown) return;
         shown = want;
@@ -189,6 +381,7 @@ struct LightSwap : widget::Widget {   // no size, draws nothing: watches its mod
             }
             if (NztOutPlate* p = dynamic_cast<NztOutPlate*>(c)) p->light = want;
         }
+        movePlateCaptions(mw, want);
         nztDirtyAll(mw);   // cached drawings redraw in the new colours
     }
 };

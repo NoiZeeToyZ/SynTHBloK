@@ -41,15 +41,27 @@ inline NVGcolor shift(NVGcolor c) {
     auto f = [&](float k) { k = k - std::floor(k); return k < 1.f / 6.f ? p + (q - p) * 6.f * k : k < 0.5f ? q : k < 2.f / 3.f ? p + (q - p) * (2.f / 3.f - k) * 6.f : p; };
     return nvgRGBAf(f(h / 360.f + 1.f / 3.f), f(h / 360.f), f(h / 360.f - 1.f / 3.f), c.a);
 }
+// PAD COLOURS (Dec 12 2026, Nick: the FX OLED in the MTX units "use these colors"): while a PadPal scope is open the OLED
+// draws in the pad palette: cream #ffcb8c text, bright orange #ff8c00 lit (FX ON too, not green), brown #774911 off segments
+inline bool& padPal() { static bool p = false; return p; }
+struct PadPal { bool was; PadPal(bool on = true) : was(padPal()) { if (on) padPal() = true; } ~PadPal() { padPal() = was; } };
+inline NVGcolor palMap(unsigned char r, unsigned char g, unsigned char b, unsigned char a) {
+    if (padPal()) {
+        if ((r == 255 && g == 180 && b == 90) || (r == 255 && g == 190 && b == 90)) return nvgRGBA(0xff, 0xcb, 0x8c, a);
+        if (r == 255 && g == 112 && b == 15) return nvgRGBA(0xff, 0x8c, 0x00, a);
+        if (r == 46 && g == 29 && b == 10) return nvgRGBA(0x3c, 0x25, 0x09, a);   // the brown at half strength (unlit meter segments)
+    }
+    return nvgRGBA(r, g, b, a);
+}
 // (BLOX THEMES on the MTX parts) colour makers that follow the BACKDROP theme
-inline NVGcolor tRGB(unsigned char r, unsigned char g, unsigned char b) { return shift(nvgRGB(r, g, b)); }
-inline NVGcolor tRGBA(unsigned char r, unsigned char g, unsigned char b, unsigned char a) { return shift(nvgRGBA(r, g, b, a)); }
-inline NVGcolor amber(int a = 255) { return shift(nvgRGBA(255, 190, 90, a)); }
-inline NVGcolor dim() { return shift(nvgRGBA(255, 190, 90, 185)); }   // polish Nov 29 2026: alpha 130 -> 185 = 3.75 -> 6.6:1 on the OLED body
-inline NVGcolor green() { return shift(nvgRGBA(120, 230, 90, 255)); }
-inline NVGcolor outline(int a = 80) { return shift(nvgRGBA(255, 180, 90, a)); }
-inline NVGcolor litFill() { return shift(nvgRGBA(255, 112, 15, 235)); }
-inline NVGcolor offFill() { return shift(nvgRGBA(40, 25, 8, 255)); }
+inline NVGcolor tRGB(unsigned char r, unsigned char g, unsigned char b) { return shift(palMap(r, g, b, 255)); }
+inline NVGcolor tRGBA(unsigned char r, unsigned char g, unsigned char b, unsigned char a) { return shift(palMap(r, g, b, a)); }
+inline NVGcolor amber(int a = 255) { return shift(palMap(255, 190, 90, a)); }
+inline NVGcolor dim() { return shift(palMap(255, 190, 90, 185)); }   // polish Nov 29 2026: alpha 130 -> 185 = 3.75 -> 6.6:1 on the OLED body
+inline NVGcolor green() { return shift(padPal() ? nvgRGBA(0xff, 0x8c, 0x00, 255) : nvgRGBA(120, 230, 90, 255)); }
+inline NVGcolor outline(int a = 80) { return shift(palMap(255, 180, 90, a)); }
+inline NVGcolor litFill() { return shift(palMap(255, 112, 15, 235)); }
+inline NVGcolor offFill() { return shift(padPal() ? nvgRGBA(0x2a, 0x1a, 0x06, 255) : nvgRGBA(40, 25, 8, 255)); }
 inline NVGcolor ink() { return nvgRGBA(20, 10, 2, 255); }
 
 // The display body.
@@ -134,6 +146,7 @@ struct Cell : app::ParamWidget, StateRedirect {
     const char* label = "";
     int setTo = -1;
     bool latch = false, green = false;
+    bool padPal = false;   // (Dec 12 2026) draw in the pad palette (the FORGE FX OLED's cells)
     int jack = -1;
     const float* flash = NULL;
     float fontSize = 6.5f;
@@ -148,6 +161,7 @@ struct Cell : app::ParamWidget, StateRedirect {
     void drawLayer(const DrawArgs& args, int layer) override {
         ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
+        PadPal pal(padPal);
         bool on = lit();
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);

@@ -11,6 +11,7 @@
 #include "plugin.hpp"
 #include "GridPort.hpp"
 #include "GridLearn.hpp"
+#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
 #include <deque>
 #include <map>
 #include <mutex>
@@ -348,16 +349,159 @@ struct SynTHBloKJamProbe : Module {
     }
 };
 
+// ---- POLISH LOOK (Dec 16 2026, Nick's approved mock-up mocks/JamProbe_polish_v1, rules mocks/POLISH_STANDARD.md): one accent
+// #ff7a00 for lit / on things and the knob value arcs, everything else neutral grey, no frames; the one-line header title.
+// Local copies of PolishTheme.hpp's parts (that header needs the MTX UI headers), so the shared headers stay as they are.
+// Jack rings keep RingPort's colouring (src/JackRings.hpp: audio out orange, audio in gold, the rest grey). ----
+namespace {
+// GrayKnob (same knob, same ring found from the panel's orange circle / tick-only ring), its value ring drawn on a NEUTRAL
+// dim track (was dim orange): grey all round, orange from the minimum up to the value.
+// The "tick-only" ring (NztGrayKnob.hpp's ringTickOnly modules: a thin ring just outside the knob) is looked up here once
+// the module widget knows its model: GrayKnob looks while the widget is still being built, before Rack sets the model.
+template <int K>
+struct PLKnob : nztgk::GrayKnob<K> {
+    bool plTickTried = false;
+    void plTickRing() {
+        if (plTickTried || this->ringR > 0.f) return;
+        app::ModuleWidget* mw = this->template getAncestorOfType<app::ModuleWidget>();
+        if (!mw || !mw->model) return;
+        plTickTried = true;
+        if (this->parent == mw && nztgk::ringTickOnly(mw->model->slug)) {
+            this->ringR = 0.5f * this->box.size.x + mm2px(0.48f);
+            this->ringW = mm2px(0.5f);
+        }
+    }
+    void drawLayer(const widget::Widget::DrawArgs& args, int layer) override {
+        rack::app::SvgKnob::drawLayer(args, layer);
+        if (layer == 1) plTickRing();
+        if (layer != 1 || this->ringR <= 0.f) return;
+        engine::ParamQuantity* pq = this->getParamQuantity();
+        float v = pq ? clamp(pq->getScaledValue(), 0.f, 1.f) : 0.5f;
+        float cx = 0.5f * this->box.size.x, cy = 0.5f * this->box.size.y;
+        float a0 = (float) M_PI * 0.75f, a1 = (float) M_PI * 2.25f;
+        nvgLineCap(args.vg, NVG_ROUND);
+        nvgStrokeWidth(args.vg, this->ringW);
+        nvgBeginPath(args.vg);
+        nvgArc(args.vg, cx, cy, this->ringR, a0, a1, NVG_CW);
+        nvgStrokeColor(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));
+        nvgStroke(args.vg);
+        if (v > 0.001f) {
+            nvgBeginPath(args.vg);
+            nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
+            nvgStrokeColor(args.vg, nvgRGB(0xff, 0x7a, 0x00));
+            nvgStroke(args.vg);
+        }
+    }
+};
+template <int K>
+struct PLSnapKnob : PLKnob<K> {
+    PLSnapKnob() { this->snap = true; }
+};
+using PLK_T = PLKnob<0>;
+using PLK_S = PLKnob<1>;
+using PLK_M = PLKnob<2>;
+using PLK_MSnap = PLSnapKnob<2>;
+
+// An RGB status LED (same light ids) in the one orange: brightness = its knob's value (paramId set) or the brightest of
+// its three channels; a neutral light-grey lens while off (and in the module browser's preview).
+struct PLValueLight : GrayModuleLightWidget {
+    int paramId = -1;
+    PLValueLight() {
+        bgColor = nvgRGB(0xd0, 0xd0, 0xd0);
+        addBaseColor(nvgRGB(0xff, 0x7a, 0x00));
+    }
+    void step() override {
+        MultiLightWidget::step();
+        float b = 0.f;
+        if (module) {
+            if (paramId >= 0 && paramId < (int) module->paramQuantities.size() && module->paramQuantities[paramId])
+                b = clamp(module->paramQuantities[paramId]->getScaledValue(), 0.f, 1.f);
+            else
+                for (int i = 0; i < 3; i++) b = std::max(b, module->lights[firstLightId + i].getBrightness());
+        }
+        setBrightnesses({b});
+    }
+};
+// A light of the given diameter, centred on posPx (a fresh widget's box is infinite, so the size is set before centring).
+template <class W>
+inline W* plLight(Vec posPx, float dMm, engine::Module* m, int firstLightId) {
+    W* l = createWidget<W>(Vec(0.f, 0.f));
+    l->box.size = mm2px(Vec(dMm, dMm));
+    l->box.pos = posPx.minus(l->box.size.div(2.f));
+    l->module = m;
+    l->firstLightId = firstLightId;
+    return l;
+}
+inline PLValueLight* plValueLight(Vec posMm, float dMm, engine::Module* m, int firstLightId, int paramId = -1) {
+    PLValueLight* l = plLight<PLValueLight>(mm2px(posMm), dMm, m, firstLightId);
+    l->paramId = paramId;
+    return l;
+}
+// A single-colour status light (was red / green / yellow): orange when lit, a dark grey lens when off.
+struct PLOrangeLight : GrayModuleLightWidget {
+    PLOrangeLight() {
+        bgColor = nvgRGB(0x3a, 0x3a, 0x3d);
+        addBaseColor(nvgRGB(0xff, 0x7a, 0x00));
+    }
+};
+
+// The house output plate: tonal lift + a SOLID orange 0.3 mm edge (Nick, Dec 16 2026 21:44). Still an NztOutPlate, so
+// the LIGHT PANEL swap keeps switching it.
+struct PLOutPlate : NztOutPlate {
+    void draw(const DrawArgs& a) override {
+        const float r = mm2px(1.f);
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nvgBeginPath(a.vg);
+        const float sw = mm2px(0.3f);
+        nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
+        nvgStrokeColor(a.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeWidth(a.vg, sw);
+        nvgStroke(a.vg);
+    }
+};
+inline PLOutPlate* plOutPlate(app::ModuleWidget* mw, float x0, float y0, float x1, float y1, int lift = 13) {
+    PLOutPlate* p = createWidget<PLOutPlate>(mm2px(Vec(x0, y0)));
+    p->lift = lift;
+    p->box.size = mm2px(Vec(x1 - x0, y1 - y0));
+    mw->addChild(p);
+    return p;
+}
+
+// The header title (approved 21:17). One line (PolishTheme.hpp's PTTitle): the name in white bold at x 11.5 mm, then a
+// small grey spaced description on the same baseline. Narrow form (`narrow`): the name centred on the panel, the
+// description centred on a small second line under it (POLISH_STANDARD TITLE rule for narrow modules).
+struct PLTitle : TransparentWidget {
+    const char* name = "";
+    const char* desc = "";
+    bool narrow = false;
+    float nameSize = 13.2f, nameLs = 2.6f, nameBase = 12.3f;   // narrow form: SVG font size, spacing, baseline (px)
+    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+        nztHeaderTitle(args.vg, this, name, desc);
+    }
+    static PLTitle* create(const char* name, const char* desc) {   // one line, at mm (11.5, 0)
+        PLTitle* t = createWidget<PLTitle>(mm2px(Vec(11.5f, 0.f)));
+        t->box.size = mm2px(Vec(130.f, 7.f));
+        t->name = name; t->desc = desc;
+        return t;
+    }
+    static PLTitle* createNarrow(float panelWmm, const char* name, const char* desc) {   // centred, two lines
+        PLTitle* t = createWidget<PLTitle>(Vec(0.f, 0.f));
+        t->box.size = Vec(mm2px(panelWmm), mm2px(7.f));
+        t->name = name; t->desc = desc; t->narrow = true;
+        return t;
+    }
+};
+} // namespace
+
+// POLISH LOOK: the screens below draw their colours as given (nvgFillColorRaw: the light face keeps them, as the
+// dark wells stay dark there): near-black, no frame; names mid grey, values light grey, sent (TX) lines white.
 struct ProbeLogDisplay : TransparentWidget {
     SynTHBloKJamProbe* module = NULL;
     void draw(const DrawArgs& args) override {
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0, 0, box.size.x, box.size.y, 3.f);
-        nvgFillColor(args.vg, nvgRGB(0x0a, 0x0a, 0x0a));
+        nvgFillColorRaw(args.vg, nvgRGB(0x0f, 0x0f, 0x10));   // POLISH LOOK: the well's colour, no outline (one screen)
         nvgFill(args.vg);
-        nvgStrokeColor(args.vg, nvgRGB(0x55, 0x33, 0x00));
-        nvgStrokeWidth(args.vg, 0.8f);
-        nvgStroke(args.vg);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         std::vector<std::string> lines;
@@ -375,13 +519,13 @@ struct ProbeLogDisplay : TransparentWidget {
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
         char hdr[64];
         snprintf(hdr, sizeof hdr, "msgs %d   controls %d", total, keys);
-        nvgFillColor(args.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgFillColorRaw(args.vg, nvgRGB(0x9a, 0x9a, 0x9a));   // POLISH LOOK: names grey (was orange)
         nvgText(args.vg, 4.f, 3.f, hdr, NULL);
         float y = 15.f;
         for (auto& s : lines) {
             bool isTx = s.compare(0, 2, "TX") == 0;
             bool isLearn = s.compare(0, 5, "LEARN") == 0 || s.compare(0, 2, "  ") == 0;   // LEARN prompts (wrapped)
-            nvgFillColor(args.vg, isLearn ? nvgRGB(0xf0, 0xf0, 0xf0) : isTx ? nvgRGB(0xff, 0x3a, 0x00) : nvgRGB(0xe8, 0xc0, 0x40));
+            nvgFillColorRaw(args.vg, isLearn ? nvgRGB(0xf0, 0xf0, 0xf0) : isTx ? nvgRGB(0xff, 0xff, 0xff) : nvgRGB(0xd6, 0xd6, 0xd6));   // POLISH LOOK: RX light grey, TX white (were gold / red)
             nvgText(args.vg, 4.f, y, s.c_str(), NULL);
             y += 10.5f;
         }
@@ -395,19 +539,10 @@ struct TinyBtn : app::ParamWidget {
         ParamQuantity* pq = getParamQuantity();
         bool on = pq && pq->getValue() > 0.5f;
         float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f;
-        nvgBeginPath(args.vg);
+        nvgBeginPath(args.vg);   // POLISH LOOK: soft filled grey, orange-filled when on, no ring
         nvgCircle(args.vg, cx, cy, mm2px(1.9f));
-        nvgFillColor(args.vg, nvgRGB(0x1a, 0x1a, 0x1a));
+        nvgFillColorRaw(args.vg, on ? nvgRGB(0xff, 0x7a, 0x00) : nvgRGB(0x2a, 0x2a, 0x2d));
         nvgFill(args.vg);
-        nvgStrokeColor(args.vg, nvgRGBA(0xff, 0x7b, 0x00, 0xe0));
-        nvgStrokeWidth(args.vg, 1.f);
-        nvgStroke(args.vg);
-        if (on) {
-            nvgBeginPath(args.vg);
-            nvgCircle(args.vg, cx, cy, mm2px(1.15f));
-            nvgFillColor(args.vg, nvgRGB(0xff, 0x7a, 0x00));
-            nvgFill(args.vg);
-        }
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
@@ -442,9 +577,9 @@ struct ProbePortDisplay : TransparentWidget {
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, 8.5f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgFillColorRaw(args.vg, nvgRGB(0x9a, 0x9a, 0x9a));   // POLISH LOOK: name grey (was orange)
         nvgText(args.vg, 5.f, box.size.y * 0.28f, drv.c_str(), NULL);
-        nvgFillColor(args.vg, nvgRGB(0xff, 0xd7, 0x14));
+        nvgFillColorRaw(args.vg, nvgRGB(0xd6, 0xd6, 0xd6));   // POLISH LOOK: value light grey (was yellow)
         nvgText(args.vg, 5.f, box.size.y * 0.74f, dev.c_str(), NULL);
         nvgResetScissor(args.vg);
     }
@@ -472,7 +607,7 @@ struct ProbeLastDisplay : TransparentWidget {
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, 12.5f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, nvgRGB(0xff, 0xd7, 0x14));
+        nvgFillColorRaw(args.vg, nvgRGB(0xd6, 0xd6, 0xd6));   // POLISH LOOK: light grey (was yellow)
         nvgText(args.vg, 5.f, box.size.y * 0.5f, t.c_str(), NULL);
         nvgResetScissor(args.vg);
     }
@@ -493,13 +628,13 @@ struct ProbeAutoDisplay : TransparentWidget {
         }
         nvgBeginPath(args.vg);
         nvgRect(args.vg, 4.f, box.size.y - 5.f, (box.size.x - 8.f) * frac, 2.f);
-        nvgFillColor(args.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgFillColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));
         nvgFill(args.vg);
         if (!font) return;
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, 8.5f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, on ? nvgRGB(0xff, 0x7a, 0x00) : nvgRGB(0x90, 0x90, 0x90));
+        nvgFillColorRaw(args.vg, on ? nvgRGB(0xff, 0x7a, 0x00) : nvgRGB(0x90, 0x90, 0x90));
         nvgText(args.vg, 5.f, box.size.y * 0.5f - 2.f, t, NULL);
     }
 };
@@ -514,6 +649,7 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
         addStdScrews(this);
         addNztFooter(this);
         addLightSwap(this, "res/SynTHBloKJamProbe.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
+        addChild(PLTitle::create("JAM PROBE", "MIDI MONITOR"));   // POLISH LOOK: the one-line header title (was in the panel SVG)
 
         ProbePortDisplay* di = createWidget<ProbePortDisplay>(mm2px(Vec(4.f, 14.f)));
         di->box.size = mm2px(Vec(43.52f, 8.f)); di->port = module ? &module->midiIn : NULL;
@@ -540,12 +676,12 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
         const float KX[4] = {9.5f, 20.5f, 31.5f, 42.5f};
         const float BX[5] = {6.5f, 16.f, 25.5f, 35.f, 44.5f};
         addParam(createParamCentered<TinyBtn<true>>(mm2px(Vec(KX[0], 60.5f)), module, SynTHBloKJamProbe::AUTO_PARAM));
-        addParam(createParamCentered<NztGK_T>(mm2px(Vec(KX[1], 60.5f)), module, SynTHBloKJamProbe::SPEED_PARAM));
+        addParam(createParamCentered<PLK_T>(mm2px(Vec(KX[1], 60.5f)), module, SynTHBloKJamProbe::SPEED_PARAM));
         addParam(createParamCentered<TinyBtn<true>>(mm2px(Vec(KX[2], 60.5f)), module, SynTHBloKJamProbe::CCTOO_PARAM));
         addParam(createParamCentered<TinyBtn<false>>(mm2px(Vec(KX[3], 60.5f)), module, SynTHBloKJamProbe::LIT_PARAM));
-        addParam(createParamCentered<NztGK_T>(mm2px(Vec(KX[0], 80.f)), module, SynTHBloKJamProbe::NUM_PARAM));
-        addParam(createParamCentered<NztGK_T>(mm2px(Vec(KX[1], 80.f)), module, SynTHBloKJamProbe::VAL_PARAM));
-        addParam(createParamCentered<NztGK_T>(mm2px(Vec(KX[2], 80.f)), module, SynTHBloKJamProbe::CH_PARAM));
+        addParam(createParamCentered<PLK_T>(mm2px(Vec(KX[0], 80.f)), module, SynTHBloKJamProbe::NUM_PARAM));
+        addParam(createParamCentered<PLK_T>(mm2px(Vec(KX[1], 80.f)), module, SynTHBloKJamProbe::VAL_PARAM));
+        addParam(createParamCentered<PLK_T>(mm2px(Vec(KX[2], 80.f)), module, SynTHBloKJamProbe::CH_PARAM));
         addParam(createParamCentered<TinyBtn<true>>(mm2px(Vec(KX[3], 80.f)), module, SynTHBloKJamProbe::TYPE_PARAM));
         addParam(createParamCentered<TinyBtn<false>>(mm2px(Vec(BX[0], 93.5f)), module, SynTHBloKJamProbe::SEND_PARAM));
         addParam(createParamCentered<TinyBtn<false>>(mm2px(Vec(BX[1], 93.5f)), module, SynTHBloKJamProbe::OFF_PARAM));

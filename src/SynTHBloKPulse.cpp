@@ -11,6 +11,151 @@
 #include "plugin.hpp"
 #include "OledUi.hpp"
 #include "Pulse_dsp.hpp"
+#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
+
+// ---- POLISH LOOK (Dec 16 2026, Nick's approved mock-up mocks/Pulse_polish_v1, rules mocks/POLISH_STANDARD.md): one accent
+// #ff7a00 for lit / on things and the knob value arcs, everything else neutral grey, no frames; the one-line header title.
+// Local copies of PolishTheme.hpp's parts (that header needs the MTX UI headers), so the shared headers stay as they are.
+// Jack rings keep RingPort's colouring (src/JackRings.hpp: audio out orange, audio in gold, the rest grey). ----
+namespace {
+// GrayKnob (same knob, same ring found from the panel's orange circle / tick-only ring), its value ring drawn on a NEUTRAL
+// dim track (was dim orange): grey all round, orange from the minimum up to the value.
+// The "tick-only" ring (NztGrayKnob.hpp's ringTickOnly modules: a thin ring just outside the knob) is looked up here once
+// the module widget knows its model: GrayKnob looks while the widget is still being built, before Rack sets the model.
+template <int K>
+struct PLKnob : nztgk::GrayKnob<K> {
+    bool plTickTried = false;
+    void plTickRing() {
+        if (plTickTried || this->ringR > 0.f) return;
+        app::ModuleWidget* mw = this->template getAncestorOfType<app::ModuleWidget>();
+        if (!mw || !mw->model) return;
+        plTickTried = true;
+        if (this->parent == mw && nztgk::ringTickOnly(mw->model->slug)) {
+            this->ringR = 0.5f * this->box.size.x + mm2px(0.48f);
+            this->ringW = mm2px(0.5f);
+        }
+    }
+    void drawLayer(const widget::Widget::DrawArgs& args, int layer) override {
+        rack::app::SvgKnob::drawLayer(args, layer);
+        if (layer == 1) plTickRing();
+        if (layer != 1 || this->ringR <= 0.f) return;
+        engine::ParamQuantity* pq = this->getParamQuantity();
+        float v = pq ? clamp(pq->getScaledValue(), 0.f, 1.f) : 0.5f;
+        float cx = 0.5f * this->box.size.x, cy = 0.5f * this->box.size.y;
+        float a0 = (float) M_PI * 0.75f, a1 = (float) M_PI * 2.25f;
+        nvgLineCap(args.vg, NVG_ROUND);
+        nvgStrokeWidth(args.vg, this->ringW);
+        nvgBeginPath(args.vg);
+        nvgArc(args.vg, cx, cy, this->ringR, a0, a1, NVG_CW);
+        nvgStrokeColor(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));
+        nvgStroke(args.vg);
+        if (v > 0.001f) {
+            nvgBeginPath(args.vg);
+            nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
+            nvgStrokeColor(args.vg, nvgRGB(0xff, 0x7a, 0x00));
+            nvgStroke(args.vg);
+        }
+    }
+};
+template <int K>
+struct PLSnapKnob : PLKnob<K> {
+    PLSnapKnob() { this->snap = true; }
+};
+using PLK_T = PLKnob<0>;
+using PLK_S = PLKnob<1>;
+using PLK_M = PLKnob<2>;
+using PLK_MSnap = PLSnapKnob<2>;
+
+// An RGB status LED (same light ids) in the one orange: brightness = its knob's value (paramId set) or the brightest of
+// its three channels; a neutral light-grey lens while off (and in the module browser's preview).
+struct PLValueLight : GrayModuleLightWidget {
+    int paramId = -1;
+    PLValueLight() {
+        bgColor = nvgRGB(0xd0, 0xd0, 0xd0);
+        addBaseColor(nvgRGB(0xff, 0x7a, 0x00));
+    }
+    void step() override {
+        MultiLightWidget::step();
+        float b = 0.f;
+        if (module) {
+            if (paramId >= 0 && paramId < (int) module->paramQuantities.size() && module->paramQuantities[paramId])
+                b = clamp(module->paramQuantities[paramId]->getScaledValue(), 0.f, 1.f);
+            else
+                for (int i = 0; i < 3; i++) b = std::max(b, module->lights[firstLightId + i].getBrightness());
+        }
+        setBrightnesses({b});
+    }
+};
+// A light of the given diameter, centred on posPx (a fresh widget's box is infinite, so the size is set before centring).
+template <class W>
+inline W* plLight(Vec posPx, float dMm, engine::Module* m, int firstLightId) {
+    W* l = createWidget<W>(Vec(0.f, 0.f));
+    l->box.size = mm2px(Vec(dMm, dMm));
+    l->box.pos = posPx.minus(l->box.size.div(2.f));
+    l->module = m;
+    l->firstLightId = firstLightId;
+    return l;
+}
+inline PLValueLight* plValueLight(Vec posMm, float dMm, engine::Module* m, int firstLightId, int paramId = -1) {
+    PLValueLight* l = plLight<PLValueLight>(mm2px(posMm), dMm, m, firstLightId);
+    l->paramId = paramId;
+    return l;
+}
+// A single-colour status light (was red / green / yellow): orange when lit, a dark grey lens when off.
+struct PLOrangeLight : GrayModuleLightWidget {
+    PLOrangeLight() {
+        bgColor = nvgRGB(0x3a, 0x3a, 0x3d);
+        addBaseColor(nvgRGB(0xff, 0x7a, 0x00));
+    }
+};
+
+// The house output plate: tonal lift + a SOLID orange 0.3 mm edge (Nick, Dec 16 2026 21:44). Still an NztOutPlate, so
+// the LIGHT PANEL swap keeps switching it.
+struct PLOutPlate : NztOutPlate {
+    void draw(const DrawArgs& a) override {
+        const float r = mm2px(1.f);
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nvgBeginPath(a.vg);
+        const float sw = mm2px(0.3f);
+        nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
+        nvgStrokeColor(a.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeWidth(a.vg, sw);
+        nvgStroke(a.vg);
+    }
+};
+inline PLOutPlate* plOutPlate(app::ModuleWidget* mw, float x0, float y0, float x1, float y1, int lift = 13) {
+    PLOutPlate* p = createWidget<PLOutPlate>(mm2px(Vec(x0, y0)));
+    p->lift = lift;
+    p->box.size = mm2px(Vec(x1 - x0, y1 - y0));
+    mw->addChild(p);
+    return p;
+}
+
+// The header title (approved 21:17). One line (PolishTheme.hpp's PTTitle): the name in white bold at x 11.5 mm, then a
+// small grey spaced description on the same baseline. Narrow form (`narrow`): the name centred on the panel, the
+// description centred on a small second line under it (POLISH_STANDARD TITLE rule for narrow modules).
+struct PLTitle : TransparentWidget {
+    const char* name = "";
+    const char* desc = "";
+    bool narrow = false;
+    float nameSize = 13.2f, nameLs = 2.6f, nameBase = 12.3f;   // narrow form: SVG font size, spacing, baseline (px)
+    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+        nztHeaderTitle(args.vg, this, name, desc);
+    }
+    static PLTitle* create(const char* name, const char* desc) {   // one line, at mm (11.5, 0)
+        PLTitle* t = createWidget<PLTitle>(mm2px(Vec(11.5f, 0.f)));
+        t->box.size = mm2px(Vec(130.f, 7.f));
+        t->name = name; t->desc = desc;
+        return t;
+    }
+    static PLTitle* createNarrow(float panelWmm, const char* name, const char* desc) {   // centred, two lines
+        PLTitle* t = createWidget<PLTitle>(Vec(0.f, 0.f));
+        t->box.size = Vec(mm2px(panelWmm), mm2px(7.f));
+        t->name = name; t->desc = desc; t->narrow = true;
+        return t;
+    }
+};
+} // namespace
 
 namespace {
 
@@ -243,6 +388,74 @@ static std::string hzText(float hz) {
     return hz < 1000.f ? string::f("%.1f Hz %s%d", hz, nn[n], oct) : string::f("%.2fk %s%d", hz / 1000.f, nn[n], oct);
 }
 
+// POLISH LOOK: the screens and display keys in the neutral look (PolishTheme.hpp's local `oled`, copied: that header needs
+// the MTX UI headers). This `oled` hides ::oled for the code after it in this file only; the shared OledUi.hpp stays as
+// it is. Like MTX-DRUM, the code below draws its colours as given (no light-panel remap: the macros are switched off here
+// and back on after the screens).
+#undef nvgFillColor
+#undef nvgStrokeColor
+namespace oled {
+using namespace ::oled;
+inline NVGcolor grey(int v, int a = 255) { return nvgRGBA(v, v, v, a); }
+inline NVGcolor acc(int a = 255) { return ::oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }   // the one accent (BACKDROP themes still turn it)
+inline NVGcolor amber(int a = 255) { return grey(0xd6, a); }   // values: light grey
+inline NVGcolor dim() { return grey(0x9a); }                   // names: mid grey
+inline NVGcolor green() { return acc(); }
+inline NVGcolor outline(int a = 80) { return grey(0, 0); }    // no outlines
+inline NVGcolor litFill() { return acc(235); }
+inline NVGcolor offFill() { return nvgRGB(0x2c, 0x2c, 0x2e); }
+inline NVGcolor idle() { return nvgRGB(0x2a, 0x2a, 0x2d); }
+inline NVGcolor ink() { return nvgRGBA(20, 10, 2, 255); }
+inline void box(const widget::Widget::DrawArgs& args, float W, float H, NVGcolor stroke = outline(), float strokeW = 0.8f) {
+    nvgBeginPath(args.vg);
+    nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.f);
+    nvgFillColor(args.vg, nvgRGB(0x0f, 0x0f, 0x10));   // near-black neutral, no frame
+    nvgFill(args.vg);
+}
+inline void dividerStroke(const widget::Widget::DrawArgs& args) {
+    nvgStrokeColor(args.vg, grey(0xb4, 40));
+    nvgStrokeWidth(args.vg, 0.6f);
+    nvgStroke(args.vg);
+}
+// the display key, filled (lit: orange, dark ink; unlit: grey, light text), no outline
+struct Cell : ::oled::Cell {
+    void drawLayer(const DrawArgs& args, int layer) override {
+        app::ParamWidget::drawLayer(args, layer);
+        if (layer != 1) return;
+        bool on = lit();
+        float W = box.size.x, H = box.size.y;
+        nvgBeginPath(args.vg);
+        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
+        nvgFillColor(args.vg, on ? acc() : offFill());
+        nvgFill(args.vg);
+        if (module && jack >= 0 && module->inputs[jack].isConnected()) {
+            nvgBeginPath(args.vg);
+            nvgCircle(args.vg, W - 2.4f, 2.4f, 1.1f);
+            nvgFillColor(args.vg, on ? ink() : amber());
+            nvgFill(args.vg);
+        }
+        std::shared_ptr<window::Font> font = APP->window->uiFont;
+        if (!font) return;
+        nvgFontFaceId(args.vg, font->handle);
+        nvgFontSize(args.vg, fontSize);
+        nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        nvgFillColor(args.vg, on ? ink() : amber());
+        nvgText(args.vg, W * 0.5f, H * 0.5f, label, NULL);
+    }
+};
+} // namespace oled
+// the screen's text, drawn as given (POLISH LOOK)
+inline void plText(NVGcontext* vg, float x, float y, float size, NVGcolor c, int align, const std::string& t, float spacing = 0.f) {
+    std::shared_ptr<window::Font> font = APP->window->uiFont;
+    if (!font) return;
+    nvgFontFaceId(vg, font->handle);
+    nvgFontSize(vg, size);
+    nvgTextLetterSpacing(vg, spacing);
+    nvgTextAlign(vg, align);
+    nvgFillColor(vg, c);
+    nvgText(vg, x, y, t.c_str(), NULL);
+}
+
 // the OLED: mode (big) + the sweep / flutter line, Hz + note of voice 1 (right), one cycle of the wave (left, a dot riding
 // voice 1's oscillator; idle: where a restart starts it) and the envelope shape (right, a dot riding it; segment widths follow the log of their times)
 struct PulseDisplay : TransparentWidget {
@@ -254,13 +467,13 @@ struct PulseDisplay : TransparentWidget {
         oled::box(args, W, H);
         pulse::Params P = m ? m->P : pulse::Params();
         float hz = m ? m->shownHz : 38.f;
-        gText(vg, 4.f, 8.5f, 10.f, oled::amber(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, kModeNames[clamp(P.mode, 0, 2)]);
-        gText(vg, W - 4.f, 8.5f, 8.f, oled::amber(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, hzText(hz));
+        plText(vg, 4.f, 8.5f, 10.f, oled::amber(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, kModeNames[clamp(P.mode, 0, 2)]);
+        plText(vg, W - 4.f, 8.5f, 8.f, oled::amber(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, hzText(hz));
         std::string sub = string::f("SWEEP %+.1f st", P.sweepSt);
         if (P.flutter > 0.f) sub += string::f("  FLUTTER %d%%", (int) std::round(P.flutter * 100.f));
         if (m && m->channels > 1) sub += string::f("  %d VOICES", m->channels);
         if (m && m->preset >= 0) sub = std::string(pulse::presetName(m->preset)) + "  " + sub;
-        gText(vg, 4.f, 17.5f, 5.5f, oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, sub);
+        plText(vg, 4.f, 17.5f, 5.5f, oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, sub);
         nvgBeginPath(vg);
         oled::divider(args, 3.f, 22.f, W - 3.f, 22.f);
         oled::divider(args, W * 0.42f, 25.f, W * 0.42f, H - 3.f);
@@ -309,7 +522,7 @@ struct PulseDisplay : TransparentWidget {
                 nvgFillColor(vg, oled::litFill()); nvgFill(vg);
             }
         }
-        if (P.mode == pulse::LOOP) gText(vg, e1, eTop + 2.f, 5.f, oled::dim(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, "LOOP");
+        if (P.mode == pulse::LOOP) plText(vg, e1, eTop + 2.f, 5.f, oled::dim(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, "LOOP");
     }
 };
 
@@ -317,7 +530,7 @@ static const float PW = 71.12f;   // 14 HP
 static const float KX[4] = {9.5f, 26.87f, 44.25f, 61.62f};                 // knob columns
 static const float JX[6] = {7.f, 18.42f, 29.85f, 41.27f, 52.7f, 64.12f};   // jack columns
 static const float KY[4] = {44.5f, 57.f, 69.5f, 82.f};                     // knob rows
-static const float JY[2] = {103.3f, 116.f};
+static const float JY[2] = {103.3f, 115.6f};   // ALIGN (Dec 17 2026): bottom row on DELAY's line (was 116)
 static const char* KN[4][4] = {{"TUNE", "WAVE", "PHASE", "DRIVE/VCA"},
                                {"P.SWEEP", "S.TIME", "FLUTTER", "TIGHT"},
                                {"CUTOFF", "RES", "LP>BP", ""},
@@ -336,18 +549,22 @@ struct PulseRing : TransparentWidget {
         float a0 = M_PI * 0.75f, a1 = M_PI * 2.25f;
         nvgBeginPath(args.vg);
         nvgArc(args.vg, cx, cy, rr, a0, a1, NVG_CW);
-        nvgStrokeColor(args.vg, nvgRGBA(255, 180, 90, 40));
+        nvgStrokeColor(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));   // POLISH LOOK: neutral track
         nvgStrokeWidth(args.vg, width);
         nvgStroke(args.vg);
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, rr, a0, a0 + (a1 - a0) * v, NVG_CW);
-            nvgStrokeColor(args.vg, nvgRGBA(255, 112, 15, 235));
+            nvgStrokeColor(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // POLISH LOOK: the one orange
             nvgStrokeWidth(args.vg, width);
             nvgStroke(args.vg);
         }
     }
 };
+
+// (POLISH LOOK: the face below follows the light panel again)
+#define nvgFillColor(vg, c) nztFillColorMapped(vg, c)
+#define nvgStrokeColor(vg, c) nztStrokeColorMapped(vg, c)
 
 struct PulseWidget : ModuleWidget {
     oled::Cell* cell(Pulse* module, int param, float x, float y, float w, const char* label, int setTo, bool latch) {
@@ -364,6 +581,7 @@ struct PulseWidget : ModuleWidget {
         addStdScrews(this);
         addNztFooter(this);
         addLightSwap(this, "");   // LIGHT PANEL (Dec 5 2026)
+        addChild(PLTitle::create("PULSE", "LFO / VCA"));   // POLISH LOOK: the one-line header title (was oled::mtxTitle)
         PulseDisplay* d = new PulseDisplay;
         d->m = module;
         d->box.pos = mm2px(Vec(5.f, 10.5f));
@@ -425,24 +643,21 @@ struct PulseWidget : ModuleWidget {
         float w = box.size.x, h = box.size.y;
         nvgBeginPath(vg); nvgRect(vg, 0, 0, w, h); nvgFillColorRaw(vg, nztFace(nvgRGB(0x0e, 0x0e, 0x0e), nvgRGB(0x26, 0x26, 0x26))); nvgFill(vg);   // DARK FACE (Dec 12 2026): flat, the shaded #2b2b2b faces' mid tone   // same face as the SVG panels
         // (Nick, Nov 29 2026) flat face, no gradient
-        nvgBeginPath(vg); nvgRect(vg, 0, 0, w, mm2px(7.f)); nvgFillColor(vg, nvgRGB(8, 8, 8)); nvgFill(vg);
         nvgBeginPath(vg); nvgRect(vg, 0, mm2px(7.f) - 0.45f, w, 0.9f); nvgFillColor(vg, nvgRGBA(255, 122, 0, 190)); nvgFill(vg);
         float ci = mm2px(2.5f);
         nvgBeginPath(vg); nvgRoundedRect(vg, ci, mm2px(9.f), w - 2.f * ci, mm2px(113.f), mm2px(1.2f));
-        nvgFillColor(vg, nvgRGB(0x14, 0x14, 0x14)); nvgFill(vg);   // same card as the SVG panels
-        nvgStrokeColor(vg, nvgRGB(0x2c, 0x2c, 0x2c)); nvgStrokeWidth(vg, mm2px(0.25f)); nvgStroke(vg);
+        nvgFillColor(vg, nvgRGB(0x14, 0x14, 0x14)); nvgFill(vg);   // same card as the SVG panels (POLISH LOOK: no frame)
         // the outputs' plate
         nvgBeginPath(vg);
         nvgRoundedRect(vg, mm2px(JX[2] - 3.9f), mm2px(JY[1] - 7.8f), mm2px(JX[5] - JX[2] + 7.8f), mm2px(12.f), mm2px(1.f));   // polish Nov 29 2026: even margins, inside the frame (was 0.7 mm through it)
         nvgFillColor(vg, nvgRGB(0x21, 0x21, 0x21)); nvgFill(vg);   // house output plate (Nov 29 2026): #212121, orange edge
-        nvgStrokeColor(vg, nvgRGBA(255, 122, 0, 150)); nvgStrokeWidth(vg, mm2px(0.3f)); nvgStroke(vg);
-        const NVGcolor lab = nvgRGB(0xbb, 0xbb, 0xbb), org = nvgRGB(0xff, 0x8a, 0x1e);
-        oled::mtxTitle(vg, "PULSE");
+        nvgStrokeColor(vg, nvgRGB(0xff, 0x7a, 0x00)); nvgStrokeWidth(vg, mm2px(0.3f)); nvgStroke(vg);   // POLISH LOOK: solid orange edge
+        const NVGcolor lab = nvgRGB(0xbb, 0xbb, 0xbb);   // POLISH LOOK: TUNE in the label grey too (was orange)
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 4; c++) {
                 if (!KN[r][c][0]) continue;
                 float ly = KY[r] - (r == 0 && c == 0 ? 7.6f : 6.6f);
-                gText(vg, mm2px(KX[c]), mm2px(ly), 7.f, r == 0 && c == 0 ? org : lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, KN[r][c], 0.6f);
+                gText(vg, mm2px(KX[c]), mm2px(ly), 7.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, KN[r][c], 0.6f);
             }
         nvgBeginPath(vg); nvgRect(vg, mm2px(4.f), mm2px(94.6f), w - mm2px(8.f), 0.6f); nvgFillColor(vg, nvgRGB(0x2c, 0x2c, 0x2c)); nvgFill(vg);
         const char* J1[6] = {"TRIG", "GATE", "V/OCT", "RATE", "FLUT", "CUT"};

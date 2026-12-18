@@ -1,4 +1,5 @@
 #include "plugin.hpp"
+#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
 #include "SynTHBloK.hpp"
 #include "SynTHBloKStereo.hpp"
 #include "SynTHBloKMix24.hpp"
@@ -946,6 +947,86 @@ struct HaloLight : app::ModuleLightWidget {
 // -----------------------------------------------------------------------------
 // Widget
 // -----------------------------------------------------------------------------
+namespace {   // POLISH LOOK (Dec 16 2026, approved mock-up; mocks/POLISH_STANDARD.md)
+
+// ---- POLISH LOOK parts (local copies of PolishTheme.hpp's PTOutPlate / PTTitle and the knob value ring) ----
+// Knob value ring (NztGrayKnob's ring: same radius, width and panel-ring lookup), grey track, orange value.
+template <int K>
+struct PolGK : nztgk::GrayKnob<K> {
+    // tick-only panels (nztgk::ringTickOnly): GrayKnob's scan runs in onAdd, before the widget knows its model, so a knob
+    // without a panel ring (MORPH FILTER's MIX trimpot) never got its ring; look again once the model is known.
+    bool polTickChecked = false;
+    void draw(const widget::Widget::DrawArgs& args) override {
+        nztgk::GrayKnob<K>::draw(args);
+        if (polTickChecked || this->ringR > 0.f) return;
+        rack::app::ModuleWidget* mw = this->template getAncestorOfType<rack::app::ModuleWidget>();
+        if (!mw || !mw->model) return;
+        polTickChecked = true;
+        if (this->parent == mw && nztgk::ringTickOnly(mw->model->slug)) {
+            this->ringR = 0.5f * this->box.size.x + rack::mm2px(0.48f);
+            this->ringW = rack::mm2px(0.5f);
+        }
+    }
+    void drawLayer(const widget::Widget::DrawArgs& args, int layer) override {
+        rack::app::SvgKnob::drawLayer(args, layer);
+        if (layer != 1 || this->ringR <= 0.f) return;
+        rack::engine::ParamQuantity* pq = this->getParamQuantity();
+        float v = pq ? rack::math::clamp(pq->getScaledValue(), 0.f, 1.f) : 0.5f;
+        float cx = 0.5f * this->box.size.x, cy = 0.5f * this->box.size.y;
+        float a0 = (float) M_PI * 0.75f, a1 = (float) M_PI * 2.25f;
+        nvgLineCap(args.vg, NVG_ROUND);
+        nvgStrokeWidth(args.vg, this->ringW);
+        nvgBeginPath(args.vg);
+        nvgArc(args.vg, cx, cy, this->ringR, a0, a1, NVG_CW);
+        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));   // neutral track
+        nvgStroke(args.vg);
+        if (v > 0.001f) {
+            nvgBeginPath(args.vg);
+            nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
+            (nvgStrokeColor)(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStroke(args.vg);
+        }
+    }
+};
+// The house output plate: tonal lift + a SOLID orange edge (JACK RINGS + OUT PLATE rule, Dec 16 2026 21:44).
+struct PolOutPlate : NztOutPlate {
+    void draw(const DrawArgs& a) override {
+        const float r = mm2px(1.f);
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nvgBeginPath(a.vg);
+        const float sw = mm2px(0.3f);
+        nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
+        (nvgStrokeColor)(a.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeWidth(a.vg, sw);
+        nvgStroke(a.vg);
+    }
+};
+inline NztOutPlate* polOutPlate(app::ModuleWidget* mw, float x0, float y0, float x1, float y1, int lift = 13) {
+    PolOutPlate* p = createWidget<PolOutPlate>(mm2px(Vec(x0, y0)));
+    p->lift = lift;
+    p->box.size = mm2px(Vec(x1 - x0, y1 - y0));
+    mw->addChild(p);
+    return p;
+}
+
+// The header title, narrow-module form (POLISH_STANDARD TITLE rule): the name in white bold centred (shrunk only if it would
+// crowd a screw spot: 38 px each side), the description small and grey, centred on a second line under it.
+struct PolTitleN : TransparentWidget {
+    const char* name = "";
+    const char* desc = "";
+    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+        nztHeaderTitle(args.vg, this, name, desc);
+    }
+    static PolTitleN* create(app::ModuleWidget* mw, const char* name, const char* desc) {
+        PolTitleN* t = createWidget<PolTitleN>(Vec(0.f, 0.f));
+        t->box.size = Vec(mw->box.size.x, mm2px(7.f));
+        t->name = name; t->desc = desc;
+        mw->addChild(t);
+        return t;
+    }
+};
+} // namespace
+
 struct SynTHBloKStereoWidget : ModuleWidget {
     SynTHBloKStereoWidget(SynTHBloKStereo* module) {
         setModule(module);
@@ -957,30 +1038,31 @@ struct SynTHBloKStereoWidget : ModuleWidget {
         addStdScrews(this);
         addNztFooter(this);
         addLightSwap(this, "res/SynTHBloKStereo.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
-        addOutPlate(this, 36.4f, 108.9f, 57.6f, 122.3f);   // audio outs L / R (polish Nov 29 2026)
+        PolTitleN::create(this, "STEREO PHASER", "WIDTH \xC2\xB7 TILT \xC2\xB7 GLUE \xC2\xB7 CLIP");   // POLISH LOOK: the header title (narrow form; was baked into the SVG)
+        polOutPlate(this, 36.4f, 108.9f, 57.6f, 122.3f);   // audio outs L / R (polish Nov 29 2026)
 
-addParam(createParamCentered<NztGK_T>(mm2px(Vec(47.f, 99.0f)), module, SynTHBloKStereo::MIX_PARAM));
+addParam(createParamCentered<PolGK<0>>(mm2px(Vec(47.f, 99.0f)), module, SynTHBloKStereo::MIX_PARAM));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(9.004f, 18.770f)), module, SynTHBloKStereo::MAIN_IN_INPUT));
 
-addParam(createParamCentered<NztGK_M>(mm2px(Vec(30.48f, 38.949f)), module, SynTHBloKStereo::WIDTH_PARAM));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(30.48f, 38.949f)), module, SynTHBloKStereo::WIDTH_PARAM));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(30.48f, 53.0f)), module, SynTHBloKStereo::WIDTH_CV_INPUT));
 
-addParam(createParamCentered<NztGK_M>(mm2px(Vec(9.004f, 35.666f)), module, SynTHBloKStereo::TILT_PARAM));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(9.004f, 35.666f)), module, SynTHBloKStereo::TILT_PARAM));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(9.004f, 51.8f)), module, SynTHBloKStereo::TILT_CV_INPUT));
 
-addParam(createParamCentered<NztGK_M>(mm2px(Vec(51.426f, 35.666f)), module, SynTHBloKStereo::AIR_PARAM));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(51.426f, 35.666f)), module, SynTHBloKStereo::AIR_PARAM));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(51.426f, 51.8f)), module, SynTHBloKStereo::AIR_CV_INPUT));
 
-addParam(createParamCentered<NztGK_M>(mm2px(Vec(14.f, 67.5f)), module, SynTHBloKStereo::GLUE_PARAM));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(14.f, 67.5f)), module, SynTHBloKStereo::GLUE_PARAM));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(14.f, 81.7f)), module, SynTHBloKStereo::GLUE_CV_INPUT));
 
-addParam(createParamCentered<NztGK_M>(mm2px(Vec(30.48f, 67.5f)), module, SynTHBloKStereo::PUNCH_PARAM));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(30.48f, 67.5f)), module, SynTHBloKStereo::PUNCH_PARAM));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(30.48f, 81.7f)), module, SynTHBloKStereo::PUNCH_CV_INPUT));
 
-addParam(createParamCentered<NztGK_M>(mm2px(Vec(47.f, 67.5f)), module, SynTHBloKStereo::CLIP_PARAM));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(47.f, 67.5f)), module, SynTHBloKStereo::CLIP_PARAM));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(47.f, 81.7f)), module, SynTHBloKStereo::CLIP_CV_INPUT));
 
-addParam(createParamCentered<NztGK_M>(mm2px(Vec(30.48f, 99.0f)), module, SynTHBloKStereo::OUT_LEVEL_PARAM));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(30.48f, 99.0f)), module, SynTHBloKStereo::OUT_LEVEL_PARAM));
 
 addOutput(createOutputCentered<BlackJack>(mm2px(Vec(42.f, 113.6f)), module, SynTHBloKStereo::L_OUT_OUTPUT));
 addOutput(createOutputCentered<BlackJack>(mm2px(Vec(52.f, 113.6f)), module, SynTHBloKStereo::R_OUT_OUTPUT));
