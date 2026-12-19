@@ -106,9 +106,10 @@ struct Shuffle {
 //   STOP     a tape-stop: playback slows to a halt over the step
 // then CRUSH (bit depth + sample-rate reduction) on everything.
 // ROLL slice lengths in clock steps (16ths); T = triplet. Rolls start on the beat and last a beat.
-static const int kRollCount = 7;
-static const float kRollSteps[kRollCount] = {4.f, 2.f, 4.f / 3.f, 1.f, 2.f / 3.f, 0.5f, 0.25f};
-static const char* kRollName[kRollCount] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64"};
+// Dec 18 2026 (Nick: fill the GLITCH keys to 8): 1/32T added AT THE END, so saved patches keep their slot.
+static const int kRollCount = 8;
+static const float kRollSteps[kRollCount] = {4.f, 2.f, 4.f / 3.f, 1.f, 2.f / 3.f, 0.5f, 0.25f, 1.f / 3.f};
+static const char* kRollName[kRollCount] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64", "1/32T"};
 static const int kRollV1Index[5] = {3, 5, 6, 6, 3};                    // the first 5-zone ROLL knob -> this list
 static const int kRollV2Index[11] = {1, 2, 3, 4, 5, 5, 6, 6, 6, 6, 3}; // the 11-slot ROLL switch -> this list
 
@@ -439,9 +440,10 @@ struct PitchShift {   // two crossfaded taps sweeping a 60 ms window
 };
 
 // in clock steps (16ths); T = triplet, D = dotted
-static const int kDelayCount = 13;
-static const float kDelaySteps[kDelayCount] = {0.25f, 0.5f, 2.f / 3.f, 1.f, 4.f / 3.f, 1.5f, 2.f, 8.f / 3.f, 3.f, 4.f, 6.f, 8.f, 16.f};
-static const char* kDelayName[kDelayCount] = {"1/64", "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/4D", "1/2", "1 BAR"};
+// Dec 18 2026 (Nick: fill WARP DLY to 16): 1/2T, 1/2D, 2 BAR added AT THE END (saved patches keep their slot); memory 8 s.
+static const int kDelayCount = 16;
+static const float kDelaySteps[kDelayCount] = {0.25f, 0.5f, 2.f / 3.f, 1.f, 4.f / 3.f, 1.5f, 2.f, 8.f / 3.f, 3.f, 4.f, 6.f, 8.f, 16.f, 16.f / 3.f, 12.f, 32.f};
+static const char* kDelayName[kDelayCount] = {"1/64", "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/4D", "1/2", "1 BAR", "1/2T", "1/2D", "2 BAR"};
 static const int kDelayOldIndex[7] = {3, 6, 8, 9, 10, 11, 12};   // the old 7-slot TIME switch -> this list
 
 struct WarpDelay {
@@ -454,8 +456,8 @@ struct WarpDelay {
     // away: feedback tops out at 85%, a low cut stops bass building up, and a level limiter rides
     // the feedback down whenever the repeats get loud (e.g. when looped through ROBOT/PULSE).
     void read(float sr, float targetTime, float fdbk, float warpSemis, float tone, float& fbL, float& fbR) {
-        if (buf.n == 0) buf.init((int)(sr * 4.1f));
-        time += (clampf(targetTime, 0.01f, 4.f) - time) * 0.0002f;   // slow glide: no pitchy zips on time changes
+        if (buf.n == 0) buf.init((int)(sr * 8.2f));
+        time += (clampf(targetTime, 0.01f, 8.f) - time) * 0.0002f;   // slow glide: no pitchy zips on time changes
         double p = buf.w - (double)time * sr;
         wetL = buf.rd(buf.l, p); wetR = buf.rd(buf.r, p);
         float ratio = std::pow(2.f, warpSemis / 12.f);

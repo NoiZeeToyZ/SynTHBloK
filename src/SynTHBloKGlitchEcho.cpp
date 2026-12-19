@@ -32,13 +32,13 @@ struct GlitchEcho : Module, songlink::Member {
         NUM_PARAMS
     };
     enum InputId { IN_L_INPUT, IN_R_INPUT, CLOCK_INPUT, RESET_INPUT, ENUMS(PAD_INPUT, 8), FREEZE_INPUT, AUTO_INPUT, NUM_INPUTS };
-    enum OutputId { OUT_L_OUTPUT, OUT_R_OUTPUT, GLITCH_OUTPUT, NUM_OUTPUTS };
+    enum OutputId { OUT_L_OUTPUT, OUT_R_OUTPUT, GLITCH_OUTPUT, CLOCK_OUTPUT, NUM_OUTPUTS };   // CLOCK_OUTPUT (Dec 18 2026): CLK OUT
 
     ge::Engine eng;
     ge::Params P;
     float lastSr = 0.f;
     dsp::SchmittTrigger clkTrig, rstTrig;
-    dsp::PulseGenerator glitchPulse;
+    dsp::PulseGenerator glitchPulse, clkPulse;   // clkPulse: CLK OUT, one per 16th (Dec 18 2026)
     int step = -1;                       // 16ths since RESET
     float since = 0.f, period = 0.125f;  // seconds since the last tick, seconds per 16th
     bool clockSeen = false;
@@ -107,6 +107,7 @@ struct GlitchEcho : Module, songlink::Member {
         configOutput(OUT_L_OUTPUT, "Left");
         configOutput(OUT_R_OUTPUT, "Right");
         configOutput(GLITCH_OUTPUT, "Glitch (a trigger when a move starts)");
+        configOutput(CLOCK_OUTPUT, "Clock out (16th notes: the clock it is following, or its own TEMPO)");
         configBypass(IN_L_INPUT, OUT_L_OUTPUT);
         configBypass(IN_R_INPUT, OUT_R_OUTPUT);
         for (int i = 0; i < 16; i++) lastLed[i] = -1;
@@ -169,7 +170,7 @@ struct GlitchEcho : Module, songlink::Member {
             period = 15.f / params[BPM_PARAM].getValue();
             if (since >= period) { since -= period; tick = true; }
         }
-        if (tick) { step++; onStep(); }
+        if (tick) { step++; onStep(); clkPulse.trigger(1e-3f); }
         float frac = clamp(since / std::max(1e-3f, period), 0.f, 0.999f);
         float pos16 = (float) std::max(0, step) + frac;
 
@@ -208,6 +209,7 @@ struct GlitchEcho : Module, songlink::Member {
         outputs[OUT_L_OUTPUT].setVoltage(clamp(oL * songG, -12.f, 12.f));
         outputs[OUT_R_OUTPUT].setVoltage(clamp(oR * songG, -12.f, 12.f));
         outputs[GLITCH_OUTPUT].setVoltage(glitchPulse.process(dt) ? 10.f : 0.f);
+        outputs[CLOCK_OUTPUT].setVoltage(clkPulse.process(dt) ? 10.f : 0.f);
         songMeter(oL * songG, oR * songG);
         moveNow.store(eng.cur, std::memory_order_relaxed);
         {   // the feed: one slice every 1/72 s (about 3.3 s across the screen)
@@ -302,6 +304,7 @@ inline void geText(NVGcontext* vg, float x, float y, float size, NVGcolor c, int
 // the display: the move playing (big), the 16-step bar with the playhead and AUTO's 16ths, the echo, the slice waveform
 struct GeDisplay : TransparentWidget {
     GlitchEcho* m = NULL;
+    float liveH = 0.f;   // px: the live part's height (the rest of the screen is the menu)
     // (Nov 17 2026, Nick: "add more data to GLITCH OLED, big and boring") left: the move playing and where the song is (bar in
     // the phrase, tempo, whose clock); middle: the 8 moves as small pads in their row colours (lit = playing, bright edge =
     // AUTO may play it); right: the echo (time, type, feedback / mix / tone) and AUTO; foot: the bars of the phrase and the
@@ -312,6 +315,7 @@ struct GeDisplay : TransparentWidget {
         NVGcontext* vg = args.vg;
         float W = box.size.x, H = box.size.y;
         oled::box(args, W, H);
+        if (liveH > 0.f) H = liveH;   // BIG SCREEN (Dec 18 2026): the live view keeps its 24 mm; GeMenu draws under it
         int mv = m ? m->moveNow.load() : ge::MV_ROLL16;
         bool fz = m && m->P.freeze;
         std::string big = mv != ge::MV_NONE ? ge::kMoveName[mv] : fz ? std::string("FREEZE") : std::string("READY");
@@ -332,9 +336,11 @@ struct GeDisplay : TransparentWidget {
             bool on = m ? m->padHeld(i) : i == 0;
             float x = px + (i % 4) * (pw + 2.f), y = py + (i / 4) * (ph + 2.f);
             // POLISH LOOK: held = filled orange, else filled grey (no row colours, no edges); AUTO's moves a light-grey name
+            NztAccentOff bankOff;   // BANK COLOURS (Dec 18 2026): the tags in their glitch's colour
+            NVGcolor tc = nztBankCol(i);
             nvgBeginPath(vg); nvgRoundedRect(vg, x, y, pw, ph, 1.2f);
-            nvgFillColor(vg, on ? oled::acc() : oled::offFill()); nvgFill(vg);
-            geText(vg, x + pw * 0.5f, y + ph * 0.5f, 5.f, on ? oled::ink() : am >> i & 1 ? oled::amber() : oled::dim(),
+            nvgFillColorRaw(vg, on ? nvgLerpRGBA(tc, nvgRGB(0xff, 0xff, 0xff), 0.18f) : nvgLerpRGBA(oled::offFill(), tc, 0.25f)); nvgFill(vg);
+            geText(vg, x + pw * 0.5f, y + ph * 0.5f, 5.f, on ? (i < 5 ? nvgRGB(0x10, 0x10, 0x10) : nvgRGB(0xff, 0xf4, 0xe8)) : am >> i & 1 ? nztBankInk(i) : nvgTransRGBA(nztBankInk(i), 130),
                    NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, SH[i]);
             if (m && on && m->autoPad == i && m->autoLeft > 0) {   // AUTO is the one playing it (UX review: Gemini): a corner (POLISH LOOK: dark ink on the orange pad)
                 nvgBeginPath(vg); nvgMoveTo(vg, x + pw - 5.f, y); nvgLineTo(vg, x + pw, y); nvgLineTo(vg, x + pw, y + 5.f); nvgClosePath(vg);
@@ -387,7 +393,8 @@ struct GeDisplay : TransparentWidget {
                 float ai = clamp(in / 8.f, 0.f, 1.f) * fh, ao = clamp(out / 8.f, 0.f, 1.f) * fh;
                 if (ai > 0.3f) { nvgBeginPath(vg); nvgRect(vg, x, fc - ai, cwf + 0.2f, 2.f * ai); nvgFillColor(vg, oled::grey(0x9a, 77)); nvgFill(vg); }
                 if (ao > 0.3f) {
-                    NVGcolor c = pad < 8 ? oled::acc() : oled::amber(210);   // POLISH LOOK: a move's slices orange (were its row colour)
+                    NztAccentOff bankOff;   // BANK COLOURS (Dec 18 2026): a move's slices in its glitch's colour
+                    NVGcolor c = pad < 8 ? nztBankCol(pad) : oled::amber(210);
                     nvgBeginPath(vg); nvgRect(vg, x, fc - ao, cwf + 0.2f, 2.f * ao); nvgFillColor(vg, c); nvgFill(vg);
                 }
                 if (pad < 8 && pad != prevPad) {   // the move starts here
@@ -416,6 +423,183 @@ struct GeDisplay : TransparentWidget {
     }
 };
 
+// THE MENU (Dec 18 2026, Nick: "a bigger OLED ... a click-through menu ... user-friendly and non-cluttered"): under the live
+// view, three tabs (GLITCH | AUTO | ECHO, as the keys under the pads) and one line per setting: its name, then < value >.
+// Click the arrows (or scroll on a line) to step it; right-click a line for the exact value. The GLITCH lines follow the pads.
+namespace gem {
+enum Kind { SW, LIST, INT, FILLS, PHRASE, PADS };
+struct Row { const char* name; int param; Kind kind; std::vector<float> steps; };
+static const std::vector<Row>& page(int p) {
+    typedef GlitchEcho G;
+    static const std::vector<Row> glitch = {
+        {"AMOUNT", G::AMOUNT_PARAM, LIST, {0.f, 0.1f, 0.25f, 0.4f, 0.5f, 0.6f, 0.75f, 0.85f, 1.f}},
+        {"PITCH DN", G::PITCH_PARAM, LIST, {-24.f, -19.f, -17.f, -12.f, -7.f, -5.f, -3.f, -2.f, -1.f, 1.f, 2.f, 3.f, 5.f, 7.f, 12.f, 19.f, 24.f}},
+        {"GATE", G::GATE_PARAM, SW, {}},
+        {"CRUSH BITS", G::BITS_PARAM, LIST, {0.f, 2.f / 12.f, 4.f / 12.f, 6.f / 12.f, 8.f / 12.f, 10.f / 12.f, 11.f / 12.f, 1.f}},
+        {"CRUSH RATE", G::RATE_PARAM, LIST, {0.f, 0.2f, 0.4f, 0.6f, 0.8f, 1.f}},
+        {"SWEEP", G::SWEEP_PARAM, LIST, {0.f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1.f}}};
+    static const std::vector<Row> autoP = {
+        {"AUTO", G::AUTO_PARAM, SW, {}},
+        {"CHANCE", G::CHANCE_PARAM, LIST, {0.f, 0.02f, 0.04f, 0.06f, 0.1f, 0.15f, 0.2f, 0.3f, 0.4f, 0.5f}},
+        {"AUTO PADS", -1, PADS, {}},
+        {"FILLS ONLY", -1, FILLS, {}},
+        {"PHRASE", -1, PHRASE, {}},
+        {"JAM MIDI", G::MIDI_ON_PARAM, SW, {}}};
+    static const std::vector<Row> echo = {
+        {"TIME", G::ETIME_PARAM, SW, {}},
+        {"TYPE", G::ETYPE_PARAM, SW, {}},
+        {"FEEDBACK", G::FDBK_PARAM, LIST, {0.f, 0.15f, 0.3f, 0.4f, 0.48f, 0.6f, 0.7f, 0.8f, 0.9f, 0.95f}},
+        {"TONE", G::TONE_PARAM, LIST, {0.f, 0.15f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.85f, 1.f}},
+        {"MIX", G::EMIX_PARAM, LIST, {0.f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.75f, 0.9f, 1.f}},
+        {"TEMPO", G::BPM_PARAM, INT, {}}};
+    return p == 0 ? glitch : p == 1 ? autoP : echo;
+}
+inline std::string upper(std::string s) { for (char& ch : s) ch = (char) std::toupper((unsigned char) ch); return s; }
+static std::string show(GlitchEcho* m, const Row& r) {
+    typedef GlitchEcho G;
+    if (r.kind == PADS) return "";
+    if (r.kind == FILLS) return m ? (m->fillsOnly ? "ON" : "OFF") : "OFF";
+    if (r.kind == PHRASE) return string::f("%d BARS", m ? m->phrase : 8);
+    if (!m) {   // the browser's picture
+        static const char* pv[3][6] = {{"85 %", "-12 st", "1/16", "10 bit", "4x", "LP 50"}, {"ON", "6 % / BAR", "OFF", "8 BARS", "OFF", "ON"},
+                                       {"1/8 DOTTED", "PING-PONG", "48 %", "50 %", "30 %", "128 BPM"}};
+        (void) pv;
+        return "";
+    }
+    ParamQuantity* q = m->paramQuantities[r.param];
+    float v = q->getValue();
+    switch (r.param) {
+        case G::AMOUNT_PARAM: case G::FDBK_PARAM: case G::TONE_PARAM: case G::EMIX_PARAM:
+            return string::f("%d %%", (int) std::round(v * 100.f));
+        case G::PITCH_PARAM: return string::f("%+d st", (int) std::round(v));
+        case G::BITS_PARAM: return string::f("%d bit", (int) std::round(16.f - 12.f * v));
+        case G::RATE_PARAM: return string::f("%dx", (int) std::round(std::pow(2.f, 5.f * v)));
+        case G::SWEEP_PARAM: {
+            int a = (int) std::round(std::fabs(v - 0.5f) * 200.f);
+            return a == 0 ? std::string("OPEN") : string::f(v < 0.5f ? "LP %d" : "HP %d", a);
+        }
+        case G::CHANCE_PARAM: return string::f("%d %% / BAR", (int) std::round(v * 100.f));
+        case G::BPM_PARAM: return string::f("%d BPM", (int) std::round(v));
+        default: return upper(q->getDisplayValueString());
+    }
+}
+static void step(GlitchEcho* m, const Row& r, int dir) {
+    if (!m) return;
+    if (r.kind == PADS) return;
+    if (r.kind == FILLS) { m->fillsOnly = !m->fillsOnly; return; }
+    if (r.kind == PHRASE) {
+        static const int ph[4] = {4, 8, 16, 32};
+        int i = 0;
+        while (i < 3 && ph[i] < m->phrase) i++;
+        m->phrase = ph[clamp(i + dir, 0, 3)];
+        return;
+    }
+    ParamQuantity* q = m->paramQuantities[r.param];
+    float v = q->getValue();
+    if (r.kind == SW || r.kind == INT) { q->setValue(clamp(std::round(v) + dir, q->getMinValue(), q->getMaxValue())); return; }
+    const std::vector<float>& s = r.steps;
+    float nv = v;
+    if (dir > 0) { for (float x : s) if (x > v + 1e-4f) { nv = x; break; } }
+    else { for (int i = (int) s.size() - 1; i >= 0; i--) if (s[i] < v - 1e-4f) { nv = s[i]; break; } }
+    q->setValue(clamp(nv, q->getMinValue(), q->getMaxValue()));
+}
+}  // namespace gem
+
+struct GeMenu : OpaqueWidget {
+    GlitchEcho* m = NULL;
+    int page = 0, sel[3] = {1, 1, 1};
+    static constexpr float kTabH = 3.8f, kTop = 5.4f, kRowH = 3.8f, kPadsX0 = 36.f, kPadsDX = 4.f;
+    void draw(const DrawArgs& args) override {}
+    void drawLayer(const DrawArgs& args, int layer) override {
+        OpaqueWidget::drawLayer(args, layer);
+        if (layer != 1) return;
+        NztKeepDark nztKeepDark;
+        NVGcontext* vg = args.vg;
+        float W = box.size.x;
+        nvgBeginPath(vg); nvgRect(vg, mm2px(1.f), 0.f, W - mm2px(2.f), 0.6f); nvgFillColor(vg, oled::grey(0xb4, 40)); nvgFill(vg);
+        static const char* const TN[3] = {"GLITCH", "AUTO", "ECHO"};
+        float tw = (W - mm2px(4.f)) / 3.f;
+        for (int i = 0; i < 3; i++) {
+            float x = mm2px(2.f) + i * tw;
+            bool on = i == page;
+            NVGcolor col = i == 1 ? oled::green() : oled::acc();
+            nvgBeginPath(vg); nvgRoundedRect(vg, x + 1.f, mm2px(1.f), tw - 2.f, mm2px(kTabH - 0.6f), 1.5f);
+            nvgFillColorRaw(vg, on ? col : oled::offFill()); nvgFill(vg);
+            geText(vg, x + tw * 0.5f, mm2px(1.f + (kTabH - 0.6f) * 0.5f), 6.f, on ? oled::ink() : oled::grey(0x9a), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, TN[i]);
+        }
+        const std::vector<gem::Row>& rows = gem::page(page);
+        for (int i = 0; i < (int) rows.size(); i++) {
+            float y = mm2px(kTop + i * kRowH), h = mm2px(kRowH), yc = y + h * 0.5f;
+            bool s = i == sel[page];
+            if (s) { nvgBeginPath(vg); nvgRoundedRect(vg, mm2px(1.f), y + 0.5f, W - mm2px(2.f), h - 1.f, 1.5f); nvgFillColorRaw(vg, nvgRGB(0x2a, 0x1c, 0x0e)); nvgFill(vg); }
+            geText(vg, mm2px(3.f), yc, 6.f, s ? oled::grey(0xe6) : oled::grey(0x96), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, rows[i].name);
+            if (rows[i].kind == gem::PADS) {   // AUTO PADS (Dec 18 2026, Nick: the mute belongs in the list): lit = AUTO plays it
+                for (int k = 0; k < 8; k++) {
+                    bool am = m ? (m->autoMoves >> k & 1) != 0 : (k != 3 && k != 6);
+                    float bx = W - mm2px(kPadsX0) + k * mm2px(kPadsDX);
+                    nvgBeginPath(vg); nvgRoundedRect(vg, bx, y + mm2px(0.6f), mm2px(kPadsDX - 0.5f), h - mm2px(1.2f), 1.5f);
+                    nvgFillColorRaw(vg, am ? nztBankCol(k) : nztBankCol(k, 50)); nvgFill(vg);
+                    geText(vg, bx + mm2px(kPadsDX - 0.5f) * 0.5f, yc, 5.5f, am ? nvgRGB(0x14, 0x14, 0x14) : oled::grey(0x70), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, string::f("%d", k + 1).c_str());
+                }
+                nvgBeginPath(vg); nvgRect(vg, mm2px(2.f), y + h - 0.5f, W - mm2px(4.f), 0.5f); nvgFillColor(vg, oled::grey(0xb4, 18)); nvgFill(vg);
+                continue;
+            }
+            std::string v = gem::show(m, rows[i]);
+            if (!m) {
+                static const char* pv[3][6] = {{"85 %", "-12 st", "1/16", "10 bit", "4x", "LP 50"}, {"ON", "6 % / BAR", "", "OFF", "8 BARS", "ON"},
+                                               {"1/8 DOTTED", "PING-PONG", "48 %", "50 %", "30 %", "128 BPM"}};
+                v = pv[page][i];
+            }
+            geText(vg, W - mm2px(13.f), yc, 6.5f, oled::amber(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, v);
+            NVGcolor ar = s ? oled::acc() : oled::grey(0x5a);
+            geText(vg, W - mm2px(31.f), yc, 6.f, ar, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "\xe2\x97\x80");
+            geText(vg, W - mm2px(8.5f), yc, 6.f, ar, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "\xe2\x96\xb6");
+            nvgBeginPath(vg); nvgRect(vg, mm2px(2.f), y + h - 0.5f, W - mm2px(4.f), 0.5f); nvgFillColor(vg, oled::grey(0xb4, 18)); nvgFill(vg);
+        }
+    }
+    int rowAt(Vec p) {
+        float y = p.y / mm2px(1.f) - kTop;
+        if (y < 0.f) return -1;
+        int i = (int) (y / kRowH);
+        return i < (int) gem::page(page).size() ? i : -1;
+    }
+    void onButton(const ButtonEvent& e) override {
+        if (e.action != GLFW_PRESS) return;
+        float W = box.size.x, xm = e.pos.x / mm2px(1.f), Wm = W / mm2px(1.f);
+        if (e.pos.y < mm2px(kTop - 0.4f)) {   // a tab
+            if (e.button == GLFW_MOUSE_BUTTON_LEFT) page = clamp((int) ((e.pos.x - mm2px(2.f)) / ((W - mm2px(4.f)) / 3.f)), 0, 2);
+            e.consume(this);
+            return;
+        }
+        int r = rowAt(e.pos);
+        if (r < 0) return;
+        sel[page] = r;
+        const gem::Row& row = gem::page(page)[r];
+        if (e.button == GLFW_MOUSE_BUTTON_LEFT && row.kind == gem::PADS) {
+            int k = (int) std::floor((xm - (Wm - kPadsX0)) / kPadsDX);
+            if (m && k >= 0 && k < 8) m->autoMoves ^= 1 << k;
+        } else if (e.button == GLFW_MOUSE_BUTTON_LEFT) {
+            if (xm >= Wm - 35.f && xm < Wm - 26.f) gem::step(m, row, -1);
+            else if (xm >= Wm - 26.f) gem::step(m, row, +1);
+        } else if (e.button == GLFW_MOUSE_BUTTON_RIGHT && m && row.param >= 0) {   // the exact value
+            ui::Menu* menu = createMenu();
+            menu->addChild(createMenuLabel(row.name));
+            ui::Slider* sl = new ui::Slider;
+            sl->quantity = m->paramQuantities[row.param];
+            sl->box.size.x = 220.f;
+            menu->addChild(sl);
+        }
+        e.consume(this);
+    }
+    void onHoverScroll(const HoverScrollEvent& e) override {
+        int r = rowAt(e.pos);
+        if (r < 0 || e.scrollDelta.y == 0.f) { OpaqueWidget::onHoverScroll(e); return; }
+        sel[page] = r;
+        gem::step(m, gem::page(page)[r], e.scrollDelta.y > 0.f ? 1 : -1);
+        e.consume(this);
+    }
+};
+
 // a hold pad in its row colour (yellow -> red), lit while held (pad, gate, JAM or AUTO)
 struct GePad : app::ParamWidget {
     GlitchEcho* m = NULL;
@@ -428,12 +612,17 @@ struct GePad : app::ParamWidget {
         float W = box.size.x, H = box.size.y;
         // POLISH LOOK: idle = filled soft grey with a light-grey name, held = filled orange with dark ink (no row colours,
         // edges or glow)
+        // BANK COLOURS (Dec 18 2026, Nick): each glitch its own colour (yellow .. deep red), softly lit, held bright with a glow
+        NztAccentOff bankOff;
+        NVGcolor col = nztBankCol(idx);
+        if (on) nztPadGlow(args.vg, box.size, col);
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.6f);
-        nvgFillColor(args.vg, on ? oled::acc() : oled::idle());
+        nvgFillColorRaw(args.vg, on ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.18f) : nvgLerpRGBA(oled::idle(), col, 0.28f));
         nvgFill(args.vg);
-        geText(args.vg, W * 0.5f, H * 0.5f, 7.f, on ? oled::ink() : nvgRGB(0xbb, 0xbb, 0xbb), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, kPadName[idx]);
+        geText(args.vg, W * 0.5f, H * 0.5f, 7.f, on ? (idx < 5 ? nvgRGB(0x10, 0x10, 0x10) : nvgRGB(0xff, 0xf4, 0xe8)) : nztBankInk(idx), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, kPadName[idx]);
     }
+
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
             if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
@@ -490,7 +679,10 @@ static void gePlate(NVGcontext* vg, float x, float y, float w, float h) {
 static const float PW = 101.6f;   // 20 HP (Dec 12 2026, Nick: "GLITCH ECHO narrower"; was 28 HP = 142.24 mm)
 static const float KX0 = 13.f, KDX = 15.1f;          // knob columns (were 14 / 22.8)
 static const float JX0 = 7.5f, JDX = 11.f;            // jack columns (were 9 / 15.5)
-static const float OX[3] = {PW - 9.24f - 10.f, PW - 9.24f, PW - 9.24f - 20.f};   // OUT L, OUT R, GLITCH: 10 mm apart (Dec 12 2026, Nick: GLITCH to the left of the audio outs)
+static const float OX[3] = {PW - 9.24f - 10.f, PW - 9.24f, PW - 9.24f - 20.f};
+// BIG SCREEN LAYOUT (Dec 18 2026): the screen 52.5 mm tall, the pads + keys under it, two rows of 9 jacks on one grid
+static const float kGeScreenH = 52.5f, kGePadY = 65.2f, kGeJY1 = 100.4f, kGeJY2 = 116.f;
+inline float geGX(int i) { return 8.8f + i * (PW - 17.6f) / 8.f; }   // OUT L, OUT R, GLITCH: 10 mm apart (Dec 12 2026, Nick: GLITCH to the left of the audio outs)
 
 struct GlitchEchoWidget : ModuleWidget {
     GlitchEchoWidget(GlitchEcho* module) {
@@ -500,49 +692,46 @@ struct GlitchEchoWidget : ModuleWidget {
         addStdScrews(this);   // polish Nov 29 2026: VCV's screw spots (were 3.5 mm in from each corner)
         addNztFooter(this);
         addChild(PTTitle::create("GLITCH-ECHO", "GLITCH \xc2\xb7 ECHO"));   // POLISH LOOK: the one-line header title
+        // BIG SCREEN (Dec 18 2026, Nick): the live view (24 mm, as before) with the menu under it, 52.5 mm in all
         GeDisplay* d = new GeDisplay;
         d->m = module;
         d->box.pos = mm2px(Vec(5.f, 10.5f));
-        d->box.size = mm2px(Vec(PW - 10.f, 24.f));   // (taller since the feed, Nov 17 2026; the pads slimmer)
+        d->box.size = mm2px(Vec(PW - 10.f, kGeScreenH));
+        d->liveH = mm2px(24.f);
         addChild(d);
-        // 8 hold pads, 2 rows of 4
+        GeMenu* gm = createWidget<GeMenu>(mm2px(Vec(5.f, 10.5f + 24.f)));
+        gm->box.size = mm2px(Vec(PW - 10.f, kGeScreenH - 24.f));
+        gm->m = module;
+        addChild(gm);
+        // 8 hold pads, 2 rows of 4 (the corner light: AUTO may play it)
         float pw = (PW - 10.f - 3.f * 2.f) / 4.f;
         for (int i = 0; i < 8; i++) {
-            GePad* p = createParam<GePad>(mm2px(Vec(5.f + (i % 4) * (pw + 2.f), 37.6f + (i / 4) * 7.8f)), module, GlitchEcho::PAD_PARAM + i);
-            p->box.size = mm2px(Vec(pw, 6.4f));
+            GePad* p = createParam<GePad>(mm2px(Vec(5.f + (i % 4) * (pw + 2.f), kGePadY + (i / 4) * 7.f)), module, GlitchEcho::PAD_PARAM + i);
+            p->box.size = mm2px(Vec(pw, 6.f));
             p->m = module; p->idx = i;
             addParam(p);
         }
-        // latches: FREEZE, AUTO, MIDI
+        // latches: FREEZE, AUTO, MIDI (under the AUTO tab's column: AUTO in the middle)
         const int LP[3] = {GlitchEcho::FREEZE_PARAM, GlitchEcho::AUTO_PARAM, GlitchEcho::MIDI_ON_PARAM};
         const char* LN[3] = {"FREEZE", "AUTO", "JAM"};
+        const float lw = (PW - 10.f - 2.f * 2.f) / 3.f;
         for (int i = 0; i < 3; i++) {
-            oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(5.f + i * 22.f, 54.f)), module, LP[i]);
-            c->box.size = mm2px(Vec(20.f, oled::kCellH + 0.6f));
+            oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(5.f + i * (lw + 2.f), kGePadY + 14.4f)), module, LP[i]);
+            c->box.size = mm2px(Vec(lw, oled::kCellH));
             c->module = module; c->latch = true; c->label = LN[i]; c->fontSize = 6.5f;
             if (i == 0) c->jack = GlitchEcho::FREEZE_INPUT;
             addParam(c);
         }
-        // knobs: glitch row, echo row
-        const int K1[6] = {GlitchEcho::AMOUNT_PARAM, GlitchEcho::PITCH_PARAM, GlitchEcho::BITS_PARAM, GlitchEcho::RATE_PARAM, GlitchEcho::SWEEP_PARAM, GlitchEcho::GATE_PARAM};
-        const int K2[6] = {GlitchEcho::ETIME_PARAM, GlitchEcho::FDBK_PARAM, GlitchEcho::TONE_PARAM, GlitchEcho::ETYPE_PARAM, GlitchEcho::EMIX_PARAM, GlitchEcho::CHANCE_PARAM};
-        for (int i = 0; i < 6; i++) {
-            for (int row = 0; row < 2; row++) {   // the knobs wear the MTX ring
-                GeRing* r = createWidget<GeRing>(mm2px(Vec(KX0 + i * KDX - 5.5f, (row ? 86.f : 70.f) - 5.5f)));
-                r->box.size = mm2px(Vec(11.f, 11.f)); r->module = module; r->param = row ? K2[i] : K1[i];
-                addChild(r);
-            }
-            addParam(createParamCentered<NztGK_S>(mm2px(Vec(KX0 + i * KDX, 70.f)), module, K1[i]));
-            addParam(createParamCentered<NztGK_S>(mm2px(Vec(KX0 + i * KDX, 86.f)), module, K2[i]));
-        }
-        addParam(createParamCentered<NztGK_T>(mm2px(Vec(PW - 12.f, 56.2f)), module, GlitchEcho::BPM_PARAM));
-        // jacks: IN L, IN R, CLOCK, RESET, FREEZE, AUTO | OUT L, OUT R, GLITCH; then the 8 pad gates
+        // JACKS (Dec 18 2026, Nick: two rows, the same number of jacks, spaced equally): one grid of 9 columns.
+        // Top: the 8 pad gates + CLK OUT. Bottom: IN L, IN R, CLOCK, RESET, FREEZE, AUTO | GLITCH, OUT L, OUT R.
+        ptLiftPlate(this, geGX(8) - 4.775f, kGeJY1 - 7.6f, geGX(8) + 4.775f, kGeJY1 + 4.8f, 0x21 - 0x0e);
+        ptLiftPlate(this, geGX(6) - 4.775f, kGeJY2 - 7.6f, geGX(8) + 4.775f, kGeJY2 + 4.8f, 0x21 - 0x0e);
+        for (int i = 0; i < 8; i++) addInput(createInputCentered<SmallJack>(mm2px(Vec(geGX(i), kGeJY1)), module, GlitchEcho::PAD_INPUT + i));
+        addOutput(createOutputCentered<SmallJack>(mm2px(Vec(geGX(8), kGeJY1)), module, GlitchEcho::CLOCK_OUTPUT));
         const int J1[6] = {GlitchEcho::IN_L_INPUT, GlitchEcho::IN_R_INPUT, GlitchEcho::CLOCK_INPUT, GlitchEcho::RESET_INPUT, GlitchEcho::FREEZE_INPUT, GlitchEcho::AUTO_INPUT};
-        for (int i = 0; i < 6; i++) addInput(createInputCentered<SmallJack>(mm2px(Vec(JX0 + i * JDX, 102.f)), module, J1[i]));
-        const int O1[3] = {GlitchEcho::OUT_L_OUTPUT, GlitchEcho::OUT_R_OUTPUT, GlitchEcho::GLITCH_OUTPUT};
-        ptLiftPlate(this, OX[2] - 4.775f, 94.4f, OX[1] + 4.775f, 106.8f, 0x21 - 0x0e);   // POLISH LOOK: solid orange edge   // (Nov 29 2026) house output plate: L OUT R + GLITCH at 10 mm
-        for (int i = 0; i < 3; i++) addOutput(createOutputCentered<SmallJack>(mm2px(Vec(OX[i], 102.f)), module, O1[i]));
-        for (int i = 0; i < 8; i++) addInput(createInputCentered<SmallJack>(mm2px(Vec(JX0 + i * JDX, 116.f)), module, GlitchEcho::PAD_INPUT + i));
+        for (int i = 0; i < 6; i++) addInput(createInputCentered<SmallJack>(mm2px(Vec(geGX(i), kGeJY2)), module, J1[i]));
+        const int O1[3] = {GlitchEcho::GLITCH_OUTPUT, GlitchEcho::OUT_L_OUTPUT, GlitchEcho::OUT_R_OUTPUT};
+        for (int i = 0; i < 3; i++) addOutput(createOutputCentered<SmallJack>(mm2px(Vec(geGX(6 + i), kGeJY2)), module, O1[i]));
         if (module) addChild(songlink::RowBadge::create(box.size, module));
     }
     void onButton(const ButtonEvent& e) override {   // a click on the module takes the JAM (as on the other MTX modules)
@@ -585,24 +774,14 @@ struct GlitchEchoWidget : ModuleWidget {
         nvgFillColor(vg, nvgRGB(0x14, 0x14, 0x14)); nvgFill(vg);   // POLISH LOOK: the card's frame dropped
         const NVGcolor lab = nvgRGB(0xb0, 0xb0, 0xb0), dim = nvgRGB(0x80, 0x80, 0x80);
         // (POLISH LOOK: the title is PTTitle, a child)
-        // section plates (as MTX-ECHO): the pads, the GLITCH knobs, the ECHO knobs, the jacks
-        gePlate(vg, mm2px(3.6f), mm2px(36.2f), w - mm2px(7.2f), mm2px(24.8f));
-        gePlate(vg, mm2px(3.6f), mm2px(61.6f), w - mm2px(7.2f), mm2px(14.6f));
-        gePlate(vg, mm2px(3.6f), mm2px(77.2f), w - mm2px(7.2f), mm2px(15.f));
-        gePlate(vg, mm2px(3.6f), mm2px(93.4f), w - mm2px(7.2f), mm2px(27.6f));
-        geText(vg, mm2px(5.2f), mm2px(74.6f), 5.f, lab, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, "GLITCH");   // (bottom left of each plate, clear of the knob names)
-        geText(vg, mm2px(5.2f), mm2px(90.6f), 5.f, lab, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, "ECHO");
-        const char* N1[6] = {"AMOUNT", "PITCH", "BITS", "RATE", "SWEEP", "GATE"};
-        const char* N2[6] = {"ECHO TIME", "FDBK", "TONE", "TYPE", "ECHO MIX", "CHANCE"};
-        for (int i = 0; i < 6; i++) {
-            geText(vg, mm2px(KX0 + i * KDX), mm2px(63.6f), 6.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, N1[i]);
-            geText(vg, mm2px(KX0 + i * KDX), mm2px(79.6f), 6.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, N2[i]);
-        }
-        geText(vg, mm2px(PW - 12.f), mm2px(52.6f), 5.f, dim, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "BPM");
-        const char* J1[9] = {"IN L", "IN R", "CLOCK", "RESET", "FREEZE", "AUTO", "L", "R", "GLITCH"};
-        for (int i = 0; i < 9; i++) geText(vg, mm2px(i >= 6 ? OX[i - 6] : JX0 + i * JDX), mm2px(96.6f), 6.6f, i >= 6 ? nvgRGB(255, 255, 255) : lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, J1[i]);   // (Nov 29 2026) outs white on the plate
-        geText(vg, mm2px((OX[0] + OX[1]) * 0.5f), mm2px(96.6f), 6.6f, nvgRGB(255, 255, 255), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "OUT");
-        for (int i = 0; i < 8; i++) geText(vg, mm2px(JX0 + i * JDX), mm2px(110.6f), 5.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, kPadName[i]);   // POLISH LOOK: label grey (were the row colours)
+        // section plates: the pads + keys, the jacks (BIG SCREEN, Dec 18 2026: no knob plates)
+        gePlate(vg, mm2px(3.6f), mm2px(kGePadY - 1.4f), w - mm2px(7.2f), mm2px(14.4f + oled::kCellH + 2.8f));
+        gePlate(vg, mm2px(3.6f), mm2px(kGeJY1 - 8.6f), w - mm2px(7.2f), mm2px(kGeJY2 - kGeJY1 + 14.2f));
+        for (int i = 0; i < 8; i++) geText(vg, mm2px(geGX(i)), mm2px(kGeJY1 - 4.8f), 5.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, kPadName[i]);
+        geText(vg, mm2px(geGX(8)), mm2px(kGeJY1 - 4.8f), 5.5f, nvgRGB(255, 255, 255), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "CLK OUT");
+        const char* J2[9] = {"IN L", "IN R", "CLOCK", "RESET", "FREEZE", "AUTO", "GLITCH", "L OUT", "R OUT"};
+        for (int i = 0; i < 9; i++) geText(vg, mm2px(geGX(i)), mm2px(kGeJY2 - 4.8f), 6.f, i >= 6 ? nvgRGB(255, 255, 255) : lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, J2[i]);
+        (void) dim;
         // (Dec 7 2026, Nick: "remove label") the "PAD GATES" caption right of the pad-gate jacks is gone
         ModuleWidget::draw(args);
     }

@@ -639,6 +639,7 @@ struct PtTintCell : oled::Cell {
         ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
+        if (nztTransportKey(args, box.size, label, on, fontSize, module && jack >= 0 && module->inputs[jack].isConnected())) return;   // TRANSPORT KEYS (Dec 18 2026)
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
@@ -1067,6 +1068,7 @@ struct SynTHBloKEchoWidget : ModuleWidget {
             addParam(t);
         }
         oled::Cell* on = cell(es::kPad, yOM, tw, EC::ON_PARAM, "ON");
+        on->keyTint = true; on->keyCol = nvgRGB(0x40, 0xd9, 0x66);   // ON green (Dec 18 2026)
         on->box.size = mm2px(Vec(tw, es::kTransH));
         on->latch = true; on->green = true; on->jack = EC::BYPASS_INPUT; on->fontSize = 7.f;
         EchoModeCell* mode = createParam<EchoModeCell>(mm2px(Vec(OX + es::kPad + tw + CG, OY + yOM)), module, EC::PAGE_PARAM);
@@ -1079,6 +1081,7 @@ struct SynTHBloKEchoWidget : ModuleWidget {
         for (int k = 0; k < ET_NUM; k++) {
             oled::Cell* tc = cell(px0 + (k % 4) * (tcw + CG), es::yBlk + (k / 4) * (CH + es::kGap), tcw, EC::TYPE_PARAM, kEchoTypeName[k]);
             tc->setTo = k; tc->fontSize = 6.f;
+            tc->keyTint = true; tc->keyCol = nztRampCol(k / (float)(ET_NUM - 1));   // yellow > red (Dec 18 2026)
             typeCell[k] = tc;
         }
         // a bank: its presets on the CLASSICS grid (4 x 3: USER 11, a factory bank 8), STORE in the last cell
@@ -1104,6 +1107,7 @@ struct SynTHBloKEchoWidget : ModuleWidget {
         for (int i = 0; i < 9; i++) {
             oled::Cell* c = cell(lenX + (i % 3) * (lw + CG), es::yGrid + (i / 3) * (CH + es::kGap), lw, EC::LEN_PARAM, echoloop::kLenName[i]);
             c->setTo = echoloop::kLenBeats[i]; c->fontSize = 5.5f;
+            c->keyTint = true; c->keyCol = nztRampCol(i / 8.f);   // FREE yellow > 4 BAR red (Dec 18 2026)
         }
 
         // REC | PLAY | ONCE | UNDO | CLEAR: tall, near-square cells along the bottom. REC red and PLAY green

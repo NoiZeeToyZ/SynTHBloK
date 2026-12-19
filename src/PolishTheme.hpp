@@ -73,6 +73,10 @@ struct Cell : ::oled::Cell {
         app::ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
+        // COLOUR KEYS (Dec 18 2026): a cell given a colour draws as a colour key (soft wash off, bright + glow on)
+        if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize, module && jack >= 0 && module->inputs[jack].isConnected()); return; }
+        // TRANSPORT KEYS (Dec 18 2026): RUN / PLAY green, RESET / REC red, as on every other module
+        if (nztTransportKey(args, box.size, label, on, fontSize, module && jack >= 0 && module->inputs[jack].isConnected())) return;
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
@@ -147,7 +151,14 @@ struct PTJack : SmallJack {};
 struct PTOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nvgSave(a.vg);
+        if (light) nvgGlobalCompositeBlendFuncSeparate(a.vg, NVG_ZERO, NVG_ONE_MINUS_SRC_COLOR, NVG_ZERO, NVG_ONE);
+        else nvgGlobalCompositeOperation(a.vg, NVG_LIGHTER);
+        nvgBeginPath(a.vg);
+        nvgRoundedRect(a.vg, 0.f, 0.f, box.size.x, box.size.y, r);
+        nztFillColorMapped(a.vg, nvgRGB(lift, lift, lift));
+        nvgFill(a.vg);
+        nvgRestore(a.vg);
         nvgBeginPath(a.vg);   // the orange edge stays (Nick, Dec 16 2026 21:44)
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -268,7 +279,8 @@ struct PTKnobRing : TransparentWidget {
     PTKnobRing() { box.size = mm2px(Vec(19.f, 19.f)); }
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
-        float v = module ? module->params[param].getValue() : 0.6f;
+        float v = 0.6f;   // (Dec 18 2026) the ring follows the knob's own range (FORGE FX's CYCLE is a 6-step switch, not 0..1)
+        if (module) { ParamQuantity* pq = module->paramQuantities[param]; v = pq ? clamp(pq->getScaledValue(), 0.f, 1.f) : module->params[param].getValue(); }
         float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f, rr = box.size.x * 0.5f - 2.f;
         float a0 = M_PI * 0.75f, a1 = M_PI * 2.25f;
         nvgBeginPath(args.vg);
@@ -292,6 +304,7 @@ struct PTAmberBtn : JAmberBtn<M> {
     void draw(const widget::Widget::DrawArgs& args) override {
         float W = this->box.size.x, H = this->box.size.y;
         bool on = this->lit();
+        if (nztTransportKey(args, this->box.size, this->label, on, this->fontSize, this->jackPatched())) return;   // TRANSPORT KEYS (Dec 18 2026)
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.4f);
         nvgFillColor(args.vg, on ? oled::litFill() : oled::offFill());
@@ -416,6 +429,7 @@ struct PTFXThrowCell : oled::Cell {
 };
 // THROW's RND (GRAIN-FORGE's random-pattern button), filled, no outline.
 struct PTFXThrowRoll : GFThrowRoll {
+    const char* lab = "RND";   // (Dec 18 2026) "ROLL" in the FX TYPES section
     void draw(const DrawArgs& args) override {}
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
@@ -429,7 +443,7 @@ struct PTFXThrowRoll : GFThrowRoll {
             nvgFontSize(args.vg, 5.5f);
             nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgFillColor(args.vg, flash > 0.5f ? oled::ink() : oled::amber());
-            nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, "RND", NULL);
+            nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, lab, NULL);
         }
         flash = std::max(0.f, flash - 0.08f);
     }
@@ -470,4 +484,5 @@ static void ptFxAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* fm, Module* onMo
         fd->edit = fesAddScreen(mw, fm, onMod, onParam, FOX, EY, kFxW, 118.9f - EY);
 }
 
+#include "FxTypes.hpp"   // FX TYPES (Dec 18 2026): the 6 HP FX section (ftxAddPanel), as on MTX-DRUM
 #endif // POLISH_FORGE_FX

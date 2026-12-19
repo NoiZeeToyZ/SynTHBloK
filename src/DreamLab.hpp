@@ -124,13 +124,27 @@ struct DreamLab : widget::Widget {   // not opaque: a click off the controls dra
     float ceilNow() { return 110.f + 150.f * eff(brightNow(), 0); }   // the brightest a background may get (BRIGHT, with its CV)
 
     DreamLab() { gDreamLab = this; std::mt19937 rng((uint32_t) (system::getTime() * 1000.0)); makeUp(rng); rollPalette(false); }
-    ~DreamLab() override {
-        if (gDreamLab == this) gDreamLab = NULL;
-        if (vgUsed) {   // the picture's thumbnail and the dream go with the panel (they stayed in video memory before Nov 11 2026)
+    // free the picture's thumbnail, the dream and the background image (they stayed in video memory before Nov 11 2026)
+    void freeImages() {
+        if (vgUsed) {
             for (Pic& p : pics) if (p.nvg >= 0) nvgDeleteImage(vgUsed, p.nvg);
             if (dreamImg >= 0) nvgDeleteImage(vgUsed, dreamImg);
         }
         if (bgVg && bgImg >= 0) nvgDeleteImage(bgVg, bgImg);
+        for (Pic& p : pics) p.nvg = -1;
+        dreamImg = -1; bgImg = -1; bgFor.clear();
+        vgUsed = NULL; bgVg = NULL;
+    }
+    // CRASH ON QUIT (Dec 18 2026, Rack's log: nvgDeleteImage inside ~DreamLab while Rack closed): when Rack closes, its drawing
+    // context goes before the panel, so the images are freed here, while it still exists; the destructor then has nothing to do.
+    // (They are made again on the next draw if the context comes back, e.g. after a window / screen change.)
+    void onContextDestroy(const ContextDestroyEvent& e) override {
+        freeImages();
+        widget::Widget::onContextDestroy(e);
+    }
+    ~DreamLab() override {
+        if (gDreamLab == this) gDreamLab = NULL;
+        if (APP && APP->window) freeImages();   // removed from a running Rack: free them; Rack closing: already freed (or the context is gone)
     }
 
     SynTHBloKBackdrop* mod() { return APP->engine ? dynamic_cast<SynTHBloKBackdrop*>(APP->engine->getModule(moduleId)) : NULL; }
@@ -328,6 +342,7 @@ struct DreamLab : widget::Widget {   // not opaque: a click off the controls dra
     }
 
     void draw(const DrawArgs& args) override {
+        NztAccentOff accentOff;   // COLOUR THEME: the pictures keep their own colours
         NVGcontext* vg = args.vg;
         if (vgUsed && vgUsed != vg) { for (Pic& p : pics) p.nvg = -1; dreamImg = -1; }   // a new window: images go
         vgUsed = vg;

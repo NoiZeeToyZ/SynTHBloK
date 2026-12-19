@@ -180,6 +180,24 @@ struct SynTHBloKGrainForge : Module {
     Rng rng{0x5eedu};
     float rnd(float lo, float hi) { return lo + (hi - lo) * rng.next(); }
     int pick(const int* v, int n) { return v[std::min((int)(rng.next() * n), n - 1)]; }
+    // TYPE POOLS (Dec 18 2026, MTX-DRUM's key-per-type FX): bit k of pool[s] = stage s's re-roll may pick type k.
+    // 0 = no pool (the built-in picks below, as before). Saved in the patch's data.
+    uint32_t pool[5] = {0, 0, 0, 0, 0};
+    // FX TYPES CYCLING (Dec 18 2026, Nick: "the forge fx and the fx sections aren't cycling"): in the FX TYPES section
+    // (MTX FORGE / DUO / DRUM / FORGE FX) a lit effect bar IS its re-roll, whatever its own RND param says (patches and
+    // presets turn effects on without it). Set by ftxAddPanel(); GRAIN-FORGE keeps its separate RND keys.
+    bool rndFollowsOn = false;
+    bool rndOn(int i) {
+        static const int onId[5] = {SH_ON_PARAM, GL_ON_PARAM, RB_ON_PARAM, PU_ON_PARAM, DL_ON_PARAM};
+        return on(RND_PARAM + i) || (rndFollowsOn && on(onId[clamp(i, 0, 4)]));
+    }
+    int fromPool(int s, int n, int orig) {
+        uint32_t m = pool[s] & ((n >= 32) ? 0xffffffffu : ((1u << n) - 1u));
+        if (!m) return orig;
+        int c = 0, list[32];
+        for (int k = 0; k < n; k++) if (m & (1u << k)) list[c++] = k;
+        return list[std::min((int)(rng.next() * c), c - 1)];
+    }
     void aim(int id, float lo, float hi) { rndTgt[id] = rnd(lo, hi); rndGlide[id] = true; }
     void jump(int id, int v) { params[id].setValue((float)v); rndGlide[id] = false; }
 
@@ -217,14 +235,14 @@ struct SynTHBloKGrainForge : Module {
         // one shared feel per bar, so PULSE and the delay land on the same grid
         bool dotted = rng.next() < 0.3f;
         if (want(R_SH)) {
-            jump(SH_PATTERN_PARAM, (int)(rng.next() * kShufCount) % kShufCount);
+            jump(SH_PATTERN_PARAM, fromPool(R_SH, kShufCount, (int)(rng.next() * kShufCount) % kShufCount));
             static const int len[4] = {0, 1, 2, 2};
             jump(SH_LEN_PARAM, pick(len, 4));
             aim(SH_AMOUNT_PARAM, 0.15f, 0.6f); aim(SH_REV_PARAM, 0.f, 0.35f); aim(SH_PITCH_PARAM, 0.f, 0.25f);
         }
         if (want(R_GL)) {
             static const int roll[5] = {0, 1, 1, 3, 5};   // 1/4 1/8 1/16 1/32: straight only, no triplets
-            jump(GL_ROLL_PARAM, pick(roll, 5));
+            jump(GL_ROLL_PARAM, fromPool(R_GL, kRollCount, pick(roll, 5)));
             aim(GL_CHANCE_PARAM, 0.1f, 0.45f); aim(GL_REV_PARAM, 0.f, 0.4f);
             aim(GL_STOP_PARAM, 0.f, 0.3f);     aim(GL_CRUSH_PARAM, 0.f, 0.3f);
         }
@@ -242,12 +260,12 @@ struct SynTHBloKGrainForge : Module {
             int r = homeRoot + g.off;
             if (r > 24) r -= 12;
             jump(RB_ROOT_PARAM, r);
-            jump(RB_CHORD_PARAM, rng.next() < 0.5f ? g.c1 : g.c2);
+            jump(RB_CHORD_PARAM, fromPool(R_RB, 8, rng.next() < 0.5f ? g.c1 : g.c2));
             aim(RB_VOWEL_PARAM, 0.1f, 0.9f); aim(RB_RING_PARAM, 0.f, 0.15f); aim(RB_Q_PARAM, 0.3f, 0.7f);
         }
         if (want(R_PU)) {
             static const int straight[6] = {0, 1, 2, 3, 6, 7}, dot[2] = {4, 5};
-            jump(PU_PATTERN_PARAM, dotted ? pick(dot, 2) : pick(straight, 6));
+            jump(PU_PATTERN_PARAM, fromPool(R_PU, kPulseCount, dotted ? pick(dot, 2) : pick(straight, 6)));
             static const int mode[4] = {0, 0, 1, 2};
             jump(PU_MODE_PARAM, pick(mode, 4));
             aim(PU_CUTOFF_PARAM, 0.35f, 0.8f); aim(PU_RES_PARAM, 0.15f, 0.55f);
@@ -256,7 +274,7 @@ struct SynTHBloKGrainForge : Module {
         if (want(R_DL)) {
             if (all || (bar % 2 == 0 && step == 0)) {   // time and warp: only on a bar line, every other cycle, so tails ring out
                 static const int straight[4] = {3, 6, 9, 11}, dot[3] = {5, 8, 10};   // 1/16 1/8 1/4 1/2 | 1/16D 1/8D 1/4D
-                jump(DL_TIME_PARAM, dotted ? pick(dot, 3) : pick(straight, 4));
+                jump(DL_TIME_PARAM, fromPool(R_DL, kDelayCount, dotted ? pick(dot, 3) : pick(straight, 4)));
                 static const float warp[8] = {0.f, 0.f, 0.f, 12.f, -12.f, 7.f, -5.f, 5.f};   // octaves, fifths, fourths
                 rndTgt[DL_WARP_PARAM] = warp[std::min((int)(rng.next() * 8), 7)];
                 rndGlide[DL_WARP_PARAM] = true;
@@ -366,7 +384,7 @@ struct SynTHBloKGrainForge : Module {
     int slot(int id) { return (int)std::round(params[id].getValue()); }
     static int throwParam(int i) { return i < 8 ? DL_STEP_PARAM + i : DL_STEP2_PARAM + (i - 8); }
 
-    void onReset() override { step = -1; clk = -1; bar = 0; seqDefault(); }
+    void onReset() override { step = -1; clk = -1; bar = 0; seqDefault(); for (int s = 0; s < 5; s++) pool[s] = 0; }
 
     // Older patches stored older layouts.
     //   v1 (no data block): TIME as an index into 7 slots, ROLL as a 0..1 knob split into 5 zones.
@@ -383,6 +401,13 @@ struct SynTHBloKGrainForge : Module {
         json_t* sq = json_array();
         for (int i = 0; i < kSeqMax; i++) json_array_append_new(sq, json_real(seqOn[i] ? seqLvl[i] : -1.f - seqLvl[i]));   // <0 = off
         json_object_set_new(root, "seq", sq);
+        bool anyPool = false;
+        for (int s = 0; s < 5; s++) anyPool |= pool[s] != 0;
+        if (anyPool) {
+            json_t* pj = json_array();
+            for (int s = 0; s < 5; s++) json_array_append_new(pj, json_integer((json_int_t)pool[s]));
+            json_object_set_new(root, "pool", pj);
+        }
         return root;
     }
     void fromJson(json_t* rootJ) override {   // old patches have no "data" block, so dataFromJson never runs for them
@@ -393,6 +418,8 @@ struct SynTHBloKGrainForge : Module {
             homeChord = clamp((int)json_integer_value(json_object_get(d, "rbHomeChord")), 0, 7);
             rndWasOn[R_RB] = on(RND_PARAM + R_RB);
         }
+        json_t* pj = d ? json_object_get(d, "pool") : NULL;
+        for (int s = 0; s < 5; s++) pool[s] = (pj && json_array_size(pj) == 5) ? (uint32_t)json_integer_value(json_array_get(pj, s)) : 0u;
         json_t* sq = d ? json_object_get(d, "seq") : NULL;
         if (sq && json_array_size(sq) == (size_t)kSeqMax) {
             for (int i = 0; i < kSeqMax; i++) {
@@ -478,7 +505,7 @@ struct SynTHBloKGrainForge : Module {
 
         // ---- smart randomizer: new picks on each downbeat, knobs glide there over ~a beat ----
         for (int i = 0; i < 5; i++) {
-            bool o = on(RND_PARAM + i);
+            bool o = rndOn(i);
             if (o && !rndWasOn[i] && i == R_RB) { homeRoot = slot(RB_ROOT_PARAM); homeChord = clamp(slot(RB_CHORD_PARAM), 0, 7); }
             rndWasOn[i] = o;
         }
@@ -493,7 +520,7 @@ struct SynTHBloKGrainForge : Module {
         if (presetReq >= 0) applyPreset(presetReq);
         if (edge && !frozen && clk % div == 0) {
             int mask = 0;
-            for (int i = 0; i < 5; i++) if (on(RND_PARAM + i)) mask |= 1 << i;
+            for (int i = 0; i < 5; i++) if (rndOn(i)) mask |= 1 << i;
             if (mask) { randomizeBar(mask); bar++; }
         }
         static const float glideSteps[kRndGlideCount] = {0.f, 0.5f, 2.f, 6.f, -1.f};   // time constant in steps; -1 = most of a cycle
@@ -501,7 +528,7 @@ struct SynTHBloKGrainForge : Module {
         float tau = glideSteps[gi] < 0.f ? 0.4f * div : glideSteps[gi];
         float cg = tau <= 0.f ? 1.f : 1.f - std::exp(-1.f / (tau * stepSec * sr));
         for (const RndKnob& k : rndKnob) {
-            if (frozen || !rndGlide[k.id] || !on(RND_PARAM + k.stage)) continue;
+            if (frozen || !rndGlide[k.id] || !rndOn(k.stage)) continue;
             float v = params[k.id].getValue();
             params[k.id].setValue(v + (rndTgt[k.id] - v) * cg);
         }
@@ -928,10 +955,12 @@ struct GFStatus : TransparentWidget {
             bool lit = segPos <= pos + 1e-4f;
             bool pkSeg = (int)std::ceil(ppos * N) == i + 1;
             NVGcolor c;
-            if (segDb > -1.f)      c = oled::tRGBA(255, 40, 30, 255);
-            else if (segDb > -9.f) c = oled::tRGBA(255, 112, 15, 255);
-            else                   c = oled::tRGBA(255, 176, 60, 255);
-            if (!lit && !(pkSeg && ppos > 0.02f)) c = oled::tRGBA(46, 29, 10, 255);
+            // LED COLOURS (Dec 17 2026, Nick): green, yellow from -18 dB, orange from -6, red from -1 (as the mixers + BLOKMASTER)
+            if (segDb > -1.f)       c = nvgRGBA(255, 51, 38, 255);
+            else if (segDb > -6.f)  c = nvgRGBA(255, 88, 0, 255);
+            else if (segDb > -18.f) c = nvgRGBA(255, 217, 51, 255);
+            else                    c = nvgRGBA(64, 217, 102, 255);
+            if (!lit && !(pkSeg && ppos > 0.02f)) c = nvgRGBA(16, 30, 20, 255);
             else if (!lit) c.a = 0.5f;
             nvgBeginPath(a.vg);
             nvgRect(a.vg, x + i * sw + 0.4f, y, sw - 0.8f, h);

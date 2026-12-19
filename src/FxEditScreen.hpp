@@ -14,8 +14,8 @@
 // light face, like the other polished screens).
 
 namespace fes {
-inline void fill(NVGcontext* vg, NVGcolor c) { (nvgFillColor)(vg, c); }   // raw: no light-face remap
-inline void stroke(NVGcontext* vg, NVGcolor c) { (nvgStrokeColor)(vg, c); }
+inline void fill(NVGcontext* vg, NVGcolor c) { nvgFillColorRaw(vg, c); }   // raw: no light-face remap
+inline void stroke(NVGcontext* vg, NVGcolor c) { nvgStrokeColorRaw(vg, c); }
 inline NVGcolor bg() { return nvgRGB(0x0f, 0x0f, 0x10); }
 inline NVGcolor track() { return nvgRGB(0x2c, 0x2c, 0x2e); }
 inline NVGcolor tabOff() { return nvgRGB(0x2a, 0x2a, 0x2d); }

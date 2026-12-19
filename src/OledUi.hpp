@@ -30,6 +30,7 @@ inline Theme& theme() { static Theme t; return t; }
 inline NVGcolor accent(int a) { const Theme& t = theme(); return nvgRGBA((int) (t.r * 255.f), (int) (t.g * 255.f), (int) (t.b * 255.f), a); }
 // BLOX THEMES (Nov 20 2026): BLOX's colour turn (themes.js nzShiftRGB): hue + rot, saturation x sat; near-greys stay
 inline NVGcolor shift(NVGcolor c) {
+    return c;   // (Dec 17 2026) the theme now turns colours where they are drawn (plugin.hpp nztAccent hooks), in both libraries
     const Theme& t = theme();
     if (t.rot == 0.f && t.sat == 1.f) return c;
     float R = c.r, G = c.g, B = c.b, mx = std::max(R, std::max(G, B)), mn = std::min(R, std::min(G, B)), l = (mx + mn) * 0.5f, d = mx - mn;
@@ -150,6 +151,8 @@ struct Cell : app::ParamWidget, StateRedirect {
     int jack = -1;
     const float* flash = NULL;
     float fontSize = 6.5f;
+    bool keyTint = false;   // (Dec 18 2026) drawn as a colour key in keyCol (nztColourKey)
+    NVGcolor keyCol = nvgRGB(0xff, 0x8c, 0x00);
     bool lit() {
         ParamQuantity* pq = getParamQuantity();
         if (!module || !pq) return setTo == 0 || green;
@@ -163,6 +166,8 @@ struct Cell : app::ParamWidget, StateRedirect {
         if (layer != 1) return;
         PadPal pal(padPal);
         bool on = lit();
+        if (nztTransportKey(args, box.size, label, on, fontSize, module && jack >= 0 && module->inputs[jack].isConnected())) return;   // TRANSPORT KEYS (Dec 18 2026)
+        if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize, module && jack >= 0 && module->inputs[jack].isConnected()); return; }
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);

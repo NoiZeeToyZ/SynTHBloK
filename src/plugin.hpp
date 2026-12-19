@@ -5,6 +5,7 @@
 #include <map>
 #include <vector>
 #include <cstdio>
+#include <cstring>
 
 using namespace rack;
 
@@ -184,18 +185,220 @@ inline int nztFaceShots() {   // (dev builds) NZT_FACE_SHOTS=n pictures every mo
 // "Light panel" menu item still flips it alone afterwards, and opening a patch never forces anything.
 inline int& nztPanelSeq() { static int s = 0; return s; }
 inline int& nztPanelLight() { static int l = 0; return l; }
+// COLOUR THEME for every module, both plugins (Dec 17 2026, Nick: "all elements on modules follow the colour themes"):
+// BACKDROP's BLOX theme rides in the same file (4th number). Every colour drawn in the accent family (oranges and
+// ambers, hue 22..44 deg) turns by the theme as it is drawn (the nvgFillColor / nvgStrokeColor / gradient hooks
+// below); the panel SVGs turn in LightSwap. The level greens / yellows / reds and other hues stay.
+struct NztBlox { const char* name; float rot, sat; };
+static const NztBlox kNztBlox[10] = {{"NoiZee Amber", 0.f, 1.f}, {"Acid Lime", 32.f, 1.f}, {"Neon Magenta", 271.f, 1.f}, {"Cyan Ice", 145.f, 1.f},
+    {"Red Line", -41.f, 1.f}, {"Gold Rush", 6.f, 1.f}, {"Toxic Green", 70.f, 1.f}, {"Ultraviolet", 222.f, 1.f}, {"Chrome", 0.f, 0.06f}, {"Copper", -20.f, 1.f}};
+inline int& nztBloxIdx() { static int i = 0; return i; }
+inline int& nztAccentOffDepth() { static int d = 0; return d; }   // BACKDROP's own pictures draw as they are
+struct NztAccentOff { NztAccentOff() { nztAccentOffDepth()++; } ~NztAccentOff() { nztAccentOffDepth()--; } };
+inline int& nztFireDepth();
+// THEME RAMP (Dec 18 2026, Nick: "use the colours from the BACKDROP menu ... along the lines of C"): with a BACKDROP theme
+// picked, the bank / button ramp (yellow .. orange .. red in NoiZee Amber) becomes a ramp of neighbouring hues round the
+// theme's colour: red end = theme hue + 45, yellow end = theme hue - 45, orange (the knob rings) = the theme colour itself.
+// Brightness and saturation are kept; Chrome (sat 0.06) gives a silver ramp. NoiZee Amber is unchanged. FIRE (the MTX
+// modules' pads, keys, waves) follows the theme too (Dec 18 2026, Nick: every module follows the theme).
+inline NVGcolor nztThemeRamp(NVGcolor c) {
+    int ti = nztBloxIdx();
+    if (ti <= 0 || ti >= 10) return c;
+    float mx = std::max(c.r, std::max(c.g, c.b)), mn = std::min(c.r, std::min(c.g, c.b)), d = mx - mn;
+    if (d < 0.06f) return c;
+    float h = mx == c.r ? std::fmod((c.g - c.b) / d + 6.f, 6.f) * 60.f : mx == c.g ? ((c.b - c.r) / d + 2.f) * 60.f : ((c.r - c.g) / d + 4.f) * 60.f;
+    if (h >= 340.f) h -= 360.f;
+    if (h < -20.f || h > 64.f) return c;                        // only the warm ramp turns
+    float t = std::max(0.f, std::min(1.f, h / 55.f));          // 0 red .. 1 yellow
+    float th = 30.f + kNztBlox[ti].rot;                         // the theme's own colour (amber 30 deg turned)
+    float nh = std::fmod(th + 45.f - 90.f * t + 720.f, 360.f) / 60.f;
+    float sv = (d / mx) * std::min(1.f, kNztBlox[ti].sat), v = mx;
+    int i = (int) nh % 6; float f = nh - std::floor(nh);
+    float p = v * (1.f - sv), q = v * (1.f - sv * f), u = v * (1.f - sv * (1.f - f));
+    float r[6] = {v, q, p, p, u, v}, g[6] = {u, v, v, q, p, p}, b[6] = {p, p, u, v, v, q};
+    return nvgRGBAf(r[i], g[i], b[i], c.a);
+}
+// FIRE (Dec 17 2026, Nick): BLOKMASTER's readout colours for the other modules' waves and bars: deep red, orange,
+// yellow, pale. They stay fire in every colour theme (drawn with the theme hooks off).
+inline NVGcolor nztFire(float k, int a = 255) {
+    static const float st[4] = {0.f, 0.45f, 0.8f, 1.f};
+    static const unsigned char c[4][3] = {{0x8c, 0x16, 0x08}, {0xff, 0x5a, 0x0a}, {0xff, 0xd9, 0x33}, {0xff, 0xec, 0xa0}};
+    k = clamp(k, 0.f, 1.f);
+    int i = k < st[1] ? 0 : k < st[2] ? 1 : 2;
+    float f = (k - st[i]) / (st[i + 1] - st[i]);
+    auto m = [&](int ch) { return (unsigned char) std::round(c[i][ch] + (c[i + 1][ch] - c[i][ch]) * f); };
+    return nztThemeRamp(nvgRGBA(m(0), m(1), m(2), (unsigned char) a));
+}
+// fills the current path with fire running from p0 (fire k0) to p1 (fire k1) along x (vert false) or y (vert true);
+// o0..o1 is the span across. Each colour band is its own gradient, so the oranges stay clean.
+inline void nztFireAlong(NVGcontext* vg, float p0, float p1, bool vert, float o0, float o1, int a, float k0 = 0.f, float k1 = 1.f) {
+    if (std::fabs(p1 - p0) < 0.01f || k1 <= k0) return;
+    NztAccentOff off;
+    static const float st[4] = {0.f, 0.45f, 0.8f, 1.f};
+    for (int i = 0; i < 3; i++) {
+        float ka = std::max(st[i], k0), kb = std::min(st[i + 1], k1);
+        if (kb <= ka) continue;
+        float pa = p0 + (ka - k0) / (k1 - k0) * (p1 - p0), pb = p0 + (kb - k0) / (k1 - k0) * (p1 - p0);
+        float lo = std::min(pa, pb) - 0.05f, hi = std::max(pa, pb) + 0.05f;
+        nvgSave(vg);
+        if (vert) nvgIntersectScissor(vg, std::min(o0, o1), lo, std::fabs(o1 - o0), hi - lo);
+        else nvgIntersectScissor(vg, lo, std::min(o0, o1), hi - lo, std::fabs(o1 - o0));
+        nvgFillPaint(vg, vert ? nvgLinearGradient(vg, 0.f, pa, 0.f, pb, nztFire(ka, a), nztFire(kb, a))
+                              : nvgLinearGradient(vg, pa, 0.f, pb, 0.f, nztFire(ka, a), nztFire(kb, a)));
+        nvgFill(vg);
+        nvgRestore(vg);
+    }
+}
+// BANK COLOURS (Dec 17 2026, Nick, back from the original fire theme): one colour per pattern 1..8 / bank A..H,
+// yellow to deep red, the JAM scene row order and COMPOSER's row colours (Matrix8_ui.hpp kPatOnColor)
+inline NVGcolor nztBankCol(int i, int a = 255) {
+    static const unsigned char c[8][3] = {{0xff, 0xd7, 0x14}, {0xff, 0xb0, 0x00}, {0xff, 0x8c, 0x00}, {0xff, 0x6a, 0x00},
+                                          {0xf0, 0x40, 0x00}, {0xcc, 0x1a, 0x00}, {0xb3, 0x17, 0x00}, {0xc2, 0x1a, 0x00}};
+    int k = ((i % 8) + 8) % 8;
+    return nztThemeRamp(nvgRGBA(c[k][0], c[k][1], c[k][2], (unsigned char) a));
+}
+inline NVGcolor nztBankInk(int i) {   // a bank's label colour on its softly lit key (reds lifted so they read)
+    static const unsigned char c[8][3] = {{0xff, 0xd7, 0x14}, {0xff, 0xb0, 0x00}, {0xff, 0x8c, 0x00}, {0xff, 0x6a, 0x00},
+                                          {0xff, 0x5a, 0x1e}, {0xff, 0x38, 0x14}, {0xff, 0x2d, 0x24}, {0xff, 0x26, 0x4e}};
+    int k = ((i % 8) + 8) % 8;
+    return nvgLerpRGBA(nztThemeRamp(nvgRGB(c[k][0], c[k][1], c[k][2])), nvgRGB(0xff, 0xff, 0xff), 0.15f);
+}
+// a soft glow round a lit key or pad (drawn before it, spills a little past its edge)
+inline void nztPadGlow(NVGcontext* vg, Vec size, NVGcolor col) {
+    NztAccentOff off;
+    NVGpaint g = nvgBoxGradient(vg, 0.f, 0.f, size.x, size.y, 2.f, 6.f, nvgTransRGBA(col, 150), nvgTransRGBA(col, 0));
+    nvgBeginPath(vg); nvgRect(vg, -6.f, -6.f, size.x + 12.f, size.y + 12.f); nvgFillPaint(vg, g); nvgFill(vg);
+}
+// a pattern / bank key: softly lit in its colour; selected (pressed) lit bright with a glow
+inline void nztBankButton(const widget::Widget::DrawArgs& args, Vec size, int i, bool sel, const char* label, float fontSize) {
+    NztAccentOff off;
+    NVGcolor col = nztBankCol(i);
+    if (sel) nztPadGlow(args.vg, size, col);
+    nvgBeginPath(args.vg);
+    nvgRoundedRect(args.vg, 0.f, 0.f, size.x, size.y, 1.4f);
+    nvgFillColor(args.vg, sel ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.18f) : nvgLerpRGBA(nvgRGB(0x2e, 0x2e, 0x30), col, 0.28f));
+    nvgFill(args.vg);
+    std::shared_ptr<window::Font> font = APP->window->uiFont;
+    if (!label || !label[0] || !font) return;
+    nvgFontFaceId(args.vg, font->handle);
+    nvgFontSize(args.vg, fontSize);
+    nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    nvgFillColor(args.vg, sel ? ((((i % 8) + 8) % 8) < 5 ? nvgRGB(0x10, 0x10, 0x10) : nvgRGB(0xff, 0xf4, 0xe8)) : nztBankInk(i));
+    nvgText(args.vg, size.x * 0.5f, size.y * 0.5f, label, NULL);
+}
+// TRANSPORT KEYS (Dec 18 2026, Nick: "play and record need to be green and red, as well as runs and resets; lit a bit and
+// more when pressed"): RUN / PLAY green, RESET / RST / REC red; softly lit in their colour, on (or pressed) bright with a glow.
+// Every button type calls this first with its label; it draws the key and returns true for those words, false otherwise.
+inline int nztTransportKind(const char* l) {
+    if (!l) return 0;
+    if (!std::strcmp(l, "RUN") || !std::strcmp(l, "PLAY")) return 1;
+    if (!std::strcmp(l, "RESET") || !std::strcmp(l, "RST") || !std::strcmp(l, "REC")) return 2;
+    return 0;
+}
+inline bool nztTransportKey(const widget::Widget::DrawArgs& args, Vec size, const char* label, bool on, float fontSize, bool jackOn = false) {
+    int kind = nztTransportKind(label);
+    if (!kind) return false;
+    NztAccentOff off;
+    NVGcolor col = kind == 1 ? nvgRGB(0x40, 0xd9, 0x66) : nvgRGB(0xff, 0x33, 0x26);
+    if (on) nztPadGlow(args.vg, size, col);
+    nvgBeginPath(args.vg);
+    nvgRoundedRect(args.vg, 0.f, 0.f, size.x, size.y, 1.3f);
+    nvgFillColor(args.vg, on ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.15f) : nvgLerpRGBA(nvgRGB(0x2e, 0x2e, 0x30), col, 0.3f));
+    nvgFill(args.vg);
+    NVGcolor ink = on ? nvgRGB(0x10, 0x10, 0x10) : nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.2f);
+    if (jackOn) { nvgBeginPath(args.vg); nvgCircle(args.vg, size.x - 2.4f, 2.4f, 1.1f); nvgFillColor(args.vg, ink); nvgFill(args.vg); }
+    std::shared_ptr<window::Font> font = APP->window->uiFont;
+    if (!font) return true;
+    nvgFontFaceId(args.vg, font->handle);
+    nvgFontSize(args.vg, fontSize);
+    nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    nvgFillColor(args.vg, ink);
+    nvgText(args.vg, size.x * 0.5f, size.y * 0.5f, label, NULL);
+    return true;
+}
+// COLOUR KEYS (Dec 18 2026, Nick approved the MTX-ECHO / MTX-DRUM mock-ups): any key in its own colour, softly lit,
+// on (or pressed) bright with a glow, as the bank and transport keys.
+inline void nztColourKey(const widget::Widget::DrawArgs& args, Vec size, NVGcolor col, bool on, const char* label, float fontSize,
+                         bool jackOn = false, float soft = 0.28f) {
+    NztAccentOff off;
+    if (on) nztPadGlow(args.vg, size, col);
+    nvgBeginPath(args.vg);
+    nvgRoundedRect(args.vg, 0.f, 0.f, size.x, size.y, 1.3f);
+    nvgFillColor(args.vg, on ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.15f) : nvgLerpRGBA(nvgRGB(0x2e, 0x2e, 0x30), col, soft));
+    nvgFill(args.vg);
+    float lum = 0.3f * col.r + 0.59f * col.g + 0.11f * col.b;
+    NVGcolor ink = on ? (lum > 0.4f ? nvgRGB(0x10, 0x10, 0x10) : nvgRGB(0xff, 0xf4, 0xe8)) : nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.2f);
+    if (jackOn) { nvgBeginPath(args.vg); nvgCircle(args.vg, size.x - 2.4f, 2.4f, 1.1f); nvgFillColor(args.vg, ink); nvgFill(args.vg); }
+    std::shared_ptr<window::Font> font = APP->window->uiFont;
+    if (!label || !label[0] || !font) return;
+    nvgFontFaceId(args.vg, font->handle);
+    nvgFontSize(args.vg, fontSize);
+    nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    nvgFillColor(args.vg, ink);
+    nvgText(args.vg, size.x * 0.5f, size.y * 0.5f, label, NULL);
+}
+// t 0..1 along the bank colours, yellow to deep red (MTX-ECHO's length and delay-type keys)
+inline NVGcolor nztRampCol(float t) {
+    t = std::max(0.f, std::min(1.f, t)) * 6.f;   // banks 1..7 (the 8th is the 7th's red again)
+    int k = std::min(5, (int) t);
+    return nvgLerpRGBA(nztBankCol(k), nztBankCol(k + 1), t - k);
+}
+// a wave round yc (half height hh): red at its edges, burning to pale at the centre line
+inline void nztFireWave(NVGcontext* vg, float x0, float x1, float yc, float hh, int a) {
+    nztFireAlong(vg, yc - hh, yc, true, x0, x1, a, 0.f, 1.f);
+    nztFireAlong(vg, yc + hh, yc, true, x0, x1, a, 0.f, 1.f);
+}
+// hue turn + saturation scale (BLOX themes.js nzShiftRGB), any colour
+inline NVGcolor nztRotate(NVGcolor c, float rot, float sat) {
+    if (rot == 0.f && sat == 1.f) return c;
+    float R = c.r, G = c.g, B = c.b, mx = std::max(R, std::max(G, B)), mn = std::min(R, std::min(G, B)), l = (mx + mn) * 0.5f, d = mx - mn;
+    if (d < 0.04f) return c;
+    float sv = l > 0.5f ? d / (2.f - mx - mn) : d / (mx + mn), h;
+    if (mx == R) h = ((G - B) / d + (G < B ? 6.f : 0.f)) * 60.f; else if (mx == G) h = ((B - R) / d + 2.f) * 60.f; else h = ((R - G) / d + 4.f) * 60.f;
+    h = std::fmod(std::fmod(h + rot, 360.f) + 360.f, 360.f); sv = std::min(1.f, sv * sat);
+    float q = l < 0.5f ? l * (1.f + sv) : l + sv - l * sv, pp = 2.f * l - q;
+    auto f = [&](float k) { k = k - std::floor(k); return k < 1.f / 6.f ? pp + (q - pp) * 6.f * k : k < 0.5f ? q : k < 2.f / 3.f ? pp + (q - pp) * (2.f / 3.f - k) * 6.f : pp; };
+    return nvgRGBAf(f(h / 360.f + 1.f / 3.f), f(h / 360.f), f(h / 360.f - 1.f / 3.f), c.a);
+}
+// the accent family only (hue 22..44 deg, not grey): the theme's colour
+inline int& nztFireDepth() { static int d = 0; return d; }   // FIRE MODE: buttons / pads / readouts drawn in fire
+struct NztFireMode { NztFireMode() { nztFireDepth()++; } ~NztFireMode() { nztFireDepth()--; } };
+inline NVGcolor nztAccent(NVGcolor c, bool allowFire = true) {   // strokes pass allowFire false: knob rings keep the theme orange
+    if (nztAccentOffDepth() > 0) return c;
+    int ti = nztBloxIdx();
+    bool fire = allowFire && nztFireDepth() > 0;
+    if (!fire && (ti <= 0 || ti >= 10)) return c;
+    if (ti > 0 && ti < 10) {   // THEME RAMP (Dec 18 2026): every warm colour (fire included) takes the theme's ramp
+        if (fire) {
+            float mx0 = std::max(c.r, std::max(c.g, c.b)), mn0 = std::min(c.r, std::min(c.g, c.b));
+            float h0 = mx0 - mn0 < 0.06f || mx0 != c.r ? -1.f : (c.g - c.b) / (mx0 - mn0) * 60.f;
+            if (h0 >= 22.f && h0 <= 44.f) { NVGcolor f = nztFire(0.72f, 255); return nvgRGBAf(f.r * mx0, f.g * mx0, f.b * mx0, c.a); }
+        }
+        return nztThemeRamp(c);
+    }
+    float mx = std::max(c.r, std::max(c.g, c.b)), mn = std::min(c.r, std::min(c.g, c.b)), d = mx - mn;
+    if (d < 0.06f || mx != c.r) return c;
+    float h = (c.g - c.b) / d * 60.f;
+    if (h < 22.f || h > 44.f) return c;
+    if (fire) {   // (Dec 17 2026, Nick) the fire orange, at this colour's own brightness; stays fire in every theme
+        NVGcolor f = nztFire(0.72f, 255);
+        return nvgRGBAf(f.r * mx, f.g * mx, f.b * mx, c.a);
+    }
+    return nztRotate(c, kNztBlox[ti].rot, kNztBlox[ti].sat);
+}
 inline void nztFaceRead(int& i) {
     i = 0;
     if (FILE* f = std::fopen(nztFaceFile().c_str(), "r")) {
-        int s = 0, l = 0;
-        int n = std::fscanf(f, "%d %d %d", &i, &s, &l);
+        int s = 0, l = 0, b = 0;
+        int n = std::fscanf(f, "%d %d %d %d", &i, &s, &l, &b);
         if (n < 1) i = 0;
         if (n >= 3) { nztPanelSeq() = s; nztPanelLight() = l ? 1 : 0; }
+        (void) b; nztBloxIdx() = 0;   // COLOUR THEMES pulled for now (Dec 18 2026, Nick: "pull theme out for now, keep faceplate changer")
         std::fclose(f);
     }
 }
 inline void nztFaceSave(int i) {
-    if (FILE* f = std::fopen(nztFaceFile().c_str(), "w")) { std::fprintf(f, "%d %d %d\n", i, nztPanelSeq(), nztPanelLight()); std::fclose(f); }
+    if (FILE* f = std::fopen(nztFaceFile().c_str(), "w")) { std::fprintf(f, "%d %d %d %d\n", i, nztPanelSeq(), nztPanelLight(), nztBloxIdx()); std::fclose(f); }
 }
 inline void nztFaceWrite(int i) {
     if (nztFaceShots() >= 0) return;
@@ -222,8 +425,9 @@ inline void nztFacePoll() {   // at most twice a second, whoever calls
     nztFaceTick()++;
 }
 // a face grey turned to theme fi, keeping its shade (the face colours are #2b2b2b and the #262626 / #222222 family)
+inline int& nztPreviewDepth() { static int d = 0; return d; }   // drawing a module browser preview: default face
 inline NVGcolor nztFaceTintIdx(NVGcolor c, int fi) {
-    if (fi <= 0 || fi >= kNztFaceN) return c;
+    if (fi <= 0 || fi >= kNztFaceN || nztPreviewDepth() > 0) return c;
     float k = ((c.r + c.g + c.b) / 3.f) / (43.f / 255.f);
     const NztFaceTheme& t = kNztFace[fi];
     return nvgRGBAf(std::min(1.f, t.r / 255.f * k), std::min(1.f, t.g / 255.f * k), std::min(1.f, t.b / 255.f * k), c.a);
@@ -259,6 +463,38 @@ inline bool nztFaceApply(NSVGimage* im, int fi) {
     }
     return ch;
 }
+// COLOUR THEME on the panel art (Dec 17 2026): every SVG under a module turns by the theme from its own colours
+// (kept here, per library), skipping the face greys the faceplate themes own
+inline std::map<NSVGimage*, std::vector<unsigned int>>& nztBloxOrig() { static std::map<NSVGimage*, std::vector<unsigned int>> m; return m; }
+inline void nztSvgPaints(NSVGimage* im, std::vector<unsigned int*>& out) {
+    for (NSVGshape* sh = im->shapes; sh; sh = sh->next)
+        for (NSVGpaint* pt : {&sh->fill, &sh->stroke}) {
+            if (pt->type == NSVG_PAINT_COLOR) out.push_back(&pt->color);
+            else if ((pt->type == NSVG_PAINT_LINEAR_GRADIENT || pt->type == NSVG_PAINT_RADIAL_GRADIENT) && pt->gradient)
+                for (int k = 0; k < pt->gradient->nstops; k++) out.push_back(&pt->gradient->stops[k].color);
+        }
+}
+inline unsigned int nztBloxAbgr(unsigned int abgr, int ti) {
+    NVGcolor o = nztRotate(nvgRGBA(abgr & 255, (abgr >> 8) & 255, (abgr >> 16) & 255, 255), kNztBlox[ti].rot, kNztBlox[ti].sat);
+    auto b8 = [](float v) { return (unsigned int) clamp((int) std::round(v * 255.f), 0, 255); };
+    return (abgr & 0xff000000u) | (b8(o.b) << 16) | (b8(o.g) << 8) | b8(o.r);
+}
+inline void nztBloxWalk(widget::Widget* w, int ti) {
+    if (widget::SvgWidget* sw = dynamic_cast<widget::SvgWidget*>(w)) if (sw->svg && sw->svg->handle) {
+        NSVGimage* im = sw->svg->handle;
+        std::vector<unsigned int*> ps; nztSvgPaints(im, ps);
+        auto it = nztBloxOrig().find(im);
+        if (it == nztBloxOrig().end()) { std::vector<unsigned int> o; for (unsigned int* q : ps) o.push_back(*q); it = nztBloxOrig().emplace(im, o).first; }
+        const auto& face = nztFaceOrig();
+        if (it->second.size() == ps.size())
+            for (size_t k = 0; k < ps.size(); k++) {
+                if (face.count(ps[k])) continue;   // a face grey: the faceplate theme's
+                *ps[k] = ti > 0 && ti < 10 ? nztBloxAbgr(it->second[k], ti) : it->second[k];
+            }
+    }
+    if (widget::FramebufferWidget* fb = dynamic_cast<widget::FramebufferWidget*>(w)) fb->setDirty();
+    for (widget::Widget* c : w->children) nztBloxWalk(c, ti);
+}
 inline NVGcolor nztFace(NVGcolor oldDark, NVGcolor newDark) { return nztLightNow() ? nztLightColor(oldDark) : nztFaceTint(newDark); }
 // a module that draws its own face in draw(): NztLightScope s(this); first thing in draw() (children reset it to this)
 inline bool& nztScopeLight() { static bool b = false; return b; }
@@ -267,11 +503,15 @@ struct NztLightScope {
     explicit NztLightScope(const widget::Widget* w) { prev = nztScopeLight(); nztScopeLight() = nztLightNow() = nztLightOf(w); }
     ~NztLightScope() { nztScopeLight() = prev; nztLightNow() = prev; }
 };
-inline void nvgFillColorRaw(NVGcontext* vg, NVGcolor c) { nvgFillColor(vg, c); }
-inline void nztFillColorMapped(NVGcontext* vg, NVGcolor c) { nvgFillColor(vg, nztL(c)); }
-inline void nztStrokeColorMapped(NVGcontext* vg, NVGcolor c) { nvgStrokeColor(vg, nztL(c)); }
+inline void nvgFillColorRaw(NVGcontext* vg, NVGcolor c) { nvgFillColor(vg, nztAccent(c)); }   // no light map; the theme still
+inline void nvgStrokeColorRaw(NVGcontext* vg, NVGcolor c) { nvgStrokeColor(vg, nztAccent(c, false)); }
+inline void nztFillColorMapped(NVGcontext* vg, NVGcolor c) { nvgFillColor(vg, nztAccent(nztL(c))); }
+inline void nztStrokeColorMapped(NVGcontext* vg, NVGcolor c) { nvgStrokeColor(vg, nztAccent(nztL(c), false)); }   // (Dec 17 2026, Nick: "leave knobs orange": lines are never fire)
 #define nvgFillColor(vg, c) nztFillColorMapped(vg, c)
 #define nvgStrokeColor(vg, c) nztStrokeColorMapped(vg, c)
+#define nvgLinearGradient(vg, sx, sy, ex, ey, ic, oc) (nvgLinearGradient)(vg, sx, sy, ex, ey, nztAccent(ic), nztAccent(oc))
+#define nvgBoxGradient(vg, x, y, w, h, r, f, ic, oc) (nvgBoxGradient)(vg, x, y, w, h, r, f, nztAccent(ic), nztAccent(oc))
+#define nvgRadialGradient(vg, cx, cy, inr, outr, ic, oc) (nvgRadialGradient)(vg, cx, cy, inr, outr, nztAccent(ic), nztAccent(oc))
 struct LightBegin : widget::Widget {   // first child: from here on this module's code-drawn colours follow its face
     void draw(const DrawArgs& args) override { nztLightNow() = nztLightOf(this); }
     void drawLayer(const DrawArgs& args, int layer) override { nztLightNow() = nztLightOf(this); }
@@ -302,12 +542,25 @@ inline bool nztPlateCaption(widget::Widget* c) {
         && !dynamic_cast<NztDarkOn*>(c) && !dynamic_cast<NztDarkOff*>(c) && !dynamic_cast<app::SvgPanel*>(c)
         && !dynamic_cast<app::SvgScrew*>(c) && c->visible;
 }
+// LIBRARY PREVIEWS (Dec 18 2026, Nick: "always show the DEFAULT colour regardless of the faceplate in the rack"): a module
+// in the module browser (no module) draws with the default face. The panel SVG is shared with the rack's modules, so its
+// face greys go back to default just for the preview's own drawing (first child) and are put back after it (last child).
+struct NztPreviewFaceBegin : widget::Widget {
+    NSVGimage* im = NULL;
+    void draw(const DrawArgs& args) override { nztPreviewDepth() = 1; if (im) nztFaceApply(im, 0); }
+};
+struct NztPreviewFaceEnd : widget::Widget {
+    NSVGimage* im = NULL;
+    void draw(const DrawArgs& args) override { nztPreviewDepth() = 0; if (im) nztFaceApply(im, nztFaceIdx()); }
+};
 struct LightSwap : widget::Widget {   // no size, draws nothing: watches its module's flag and swaps the faces
     std::shared_ptr<window::Svg> dark, light, darkFoot, lightFoot;
     LightEnd* end = NULL;
     bool shown = false;
     int faceTick = -1, faceShown = 0;   // FACEPLATE THEMES: the last read seen, the theme shown
     int panelSeen = -1;   // PANEL MODE: the last BACKDROP DARK / LIGHT press seen
+    int bloxShown = 0;    // COLOUR THEME: the theme this module's panel art wears
+    bool previewFace = false;   // LIBRARY PREVIEWS: the default-face widgets are in
     std::list<widget::Widget*> darkOrder;   // the children's order before the plate captions moved (empty: not moved)
     // (Widget::step is walking mw->children while this runs: nodes are only spliced or erased, never reallocated)
     static std::list<widget::Widget*>::iterator nztFind(std::list<widget::Widget*>& l, widget::Widget* w) {
@@ -357,6 +610,14 @@ struct LightSwap : widget::Widget {   // no size, draws nothing: watches its mod
         app::ModuleWidget* mw = dynamic_cast<app::ModuleWidget*>(parent);
         if (!mw) return;
         if (end && !mw->children.empty() && mw->children.back() != end) { mw->removeChild(end); mw->addChild(end); }
+        if (!mw->module && !previewFace) {   // LIBRARY PREVIEWS: the default face in the module browser
+            previewFace = true;
+            NztPreviewFaceBegin* b = new NztPreviewFaceBegin; b->im = dark ? dark->handle : NULL;
+            b->parent = mw; mw->children.push_front(b);
+            NztPreviewFaceEnd* e = new NztPreviewFaceEnd; e->im = b->im;
+            if (end) { auto it = std::find(mw->children.begin(), mw->children.end(), (widget::Widget*) end); e->parent = mw; mw->children.insert(it, e); }
+            else mw->addChild(e);
+        }
         {   // FACEPLATE THEMES (Dec 17 2026): follow BACKDROP's choice (the file), re-checked at each read
             nztFacePoll();
             if (faceTick != nztFaceTick()) {
@@ -364,6 +625,11 @@ struct LightSwap : widget::Widget {   // no size, draws nothing: watches its mod
                 bool ch = dark && dark->handle && nztFaceApply(dark->handle, nztFaceIdx());
                 if (ch || faceShown != nztFaceIdx()) { faceShown = nztFaceIdx(); nztDirtyAll(mw); }
             }
+        }
+        if (bloxShown != nztBloxIdx()) {   // COLOUR THEME (Dec 17 2026): the panel art, knobs, switches and jacks turn
+            bloxShown = nztBloxIdx();
+            for (widget::Widget* c : mw->children) nztBloxWalk(c, bloxShown);
+            nztDirtyAll(mw);
         }
         LightFlag* lf = mw->module ? dynamic_cast<LightFlag*>(mw->module) : NULL;
         if (panelSeen < 0) panelSeen = nztPanelSeq();   // a module added or loaded keeps its own mode

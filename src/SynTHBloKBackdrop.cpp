@@ -368,7 +368,7 @@ struct SynTHBloKBackdrop : Module {
         // BACKLIT ears and plates glow steadily and the info strip's meter rests
         config(0, 0, 0, 0);
     }
-    ~SynTHBloKBackdrop() { nztFaceWrite(0); }   // FACEPLATE THEMES: no BACKDROP, the faces go back to Studio Grey (another one re-asserts its own)
+    ~SynTHBloKBackdrop() { nztBloxIdx() = 0; nztFaceWrite(0); }   // FACEPLATE THEMES: no BACKDROP, the faces go back to Studio Grey (another one re-asserts its own)
 
     json_t* dataToJson() override {
         json_t* r = json_object();
@@ -1855,6 +1855,7 @@ struct BackdropLayer : widget::TransparentWidget {
     }
 
     void draw(const DrawArgs& args) override {
+        NztAccentOff accentOff;   // COLOUR THEME: the rack background keeps its own colours
         nztLightNow() = false;   // LIGHT PANEL: the rack background is never mapped
         if (!module) return;
         SynTHBloKBackdrop* m = module;
@@ -1957,6 +1958,7 @@ static const BloxTheme kBlox[10] = {{"NoiZee Amber", 0.f, 1.f}, {"Acid Lime", 32
     {"Red Line", -41.f, 1.f}, {"Gold Rush", 6.f, 1.f}, {"Toxic Green", 70.f, 1.f}, {"Ultraviolet", 222.f, 1.f}, {"Chrome", 0.f, 0.06f}, {"Copper", -20.f, 1.f}};
 static std::map<NSVGimage*, std::vector<unsigned int>> gSvgOrig;   // each panel SVG's own colours, so a theme always turns from them
 static int gBloxNow = 0;
+static const int kModuleThemes[5] = {0, 3, 7, 2, 6};   // MODULE COLOURS offered (Dec 18 2026, Nick): Amber, Cyan Ice, Ultraviolet, Neon Magenta, Toxic Green
 static std::set<int64_t> gBloxDone;   // modules whose panels already wear gBloxNow
 // BLOX THEMES finishing (Nov 21 2026): every cable's own colour and the colour we last gave it (a hand-set colour becomes the base)
 struct CableTint { NVGcolor orig, applied; };
@@ -1969,7 +1971,8 @@ static void bloxCables(bool restore) {
         auto it = gCableOrig.find(cw->cable->id);
         if (it == gCableOrig.end()) it = gCableOrig.emplace(cw->cable->id, CableTint{cw->color, cw->color}).first;
         else if (!sameCol(cw->color, it->second.applied)) it->second.orig = cw->color;   // changed by hand since
-        NVGcolor c = restore ? it->second.orig : oled::shift(it->second.orig);
+        int bi = clamp(nztBloxIdx(), 0, 9);
+        NVGcolor c = restore ? it->second.orig : nztRotate(it->second.orig, kNztBlox[bi].rot, kNztBlox[bi].sat);   // (Dec 17 2026: the theme turn lives in plugin.hpp now)
         cw->color = c; it->second.applied = c;
     }
     if (restore) gCableOrig.clear();
@@ -2449,6 +2452,16 @@ struct BackdropOled : widget::OpaqueWidget {
                 add("MY FOLDER", false, [=]() { system::openDirectory(myImagesDir()); });
                 for (int i : SHOW_ORDER(kOrderBank, kBankN + 1)) if (i > 0) addThumb(bankThumbPath(i), m->bankImg == i && m->imagePath.empty(), [=]() { useBank(m, i); });
                 for (const std::string& p : myImages()) add(string::uppercase(system::getStem(p)), m->imagePath == p, [=]() { useImage(m, p); });
+            }
+            else if (c == 5) {   // MODULE COLOURS (Dec 18 2026, Nick: "i only want these five"): every NoiZee ToyZ module's theme
+                g.keyH = 16.f;
+                for (int i : kModuleThemes) {
+                    Item it; it.label = string::uppercase(kNztBlox[i].name); it.hasSw = true;
+                    it.sw = nztRotate(nvgRGB(0xff, 0x8c, 0x00), kNztBlox[i].rot, kNztBlox[i].sat);
+                    it.on = clamp(m->bloxTheme, 0, 9) == i;
+                    it.act = [=]() { m->bloxTheme = i; m->tintAmt = 0.f; };
+                    g.items.push_back(it);
+                }
             }
             else {   // PRESET
                 add("SAVE AS...", false, [=]() { savePresetAs(m); });
@@ -3177,10 +3190,7 @@ struct SynTHBloKBackdropWidget : ModuleWidget {
             oled::theme().on = false;   // (step 2) the screens too
             oled::theme().rot = 0.f; oled::theme().sat = 1.f;   // (BLOX THEMES) screens back to amber
             {   // (BLOX THEMES finishing) plates, knobs and cables go back right away
-                for (auto& kv : gSvgOrig) {
-                    std::vector<unsigned int*> ps; svgPaints(kv.first, ps);
-                    if (ps.size() == kv.second.size()) for (size_t i = 0; i < ps.size(); i++) *ps[i] = kv.second[i];
-                }
+                nztBloxIdx() = 0; nztFaceWrite(nztFaceIdx());   // COLOUR THEME: every module back to amber (both libraries)
                 if (APP && APP->scene && APP->scene->rack) {
                     for (app::ModuleWidget* mw : APP->scene->rack->getModules())
                         if (mw && mw != this && mw->model && mw->model->plugin == pluginInstance) bloxDirty(mw);
@@ -3250,9 +3260,10 @@ struct SynTHBloKBackdropWidget : ModuleWidget {
             if (m->tintAmt > 0.f && ++tintWait >= 30) { tintWait = 0; tintAll(); }
             {   // BLOX THEMES (Nov 20 2026): the plain tint is off; the BLOX theme turns the screens and the panels
                 gTintAmt = 0.f;
-                int ti = clamp(m->bloxTheme, 0, 9);
+                int ti = 0;   // COLOUR THEMES pulled for now (Dec 18 2026): every module stays NoiZee Amber
                 oled::Theme& th = oled::theme();
-                th.on = false; th.rot = kBlox[ti].rot; th.sat = kBlox[ti].sat;
+                th.on = false; th.rot = 0.f; th.sat = 1.f;   // (Dec 17 2026) the screens turn where they are drawn (plugin.hpp), not here
+                if (nztBloxIdx() != ti) { nztBloxIdx() = ti; nztFaceWrite(nztFaceIdx()); }   // COLOUR THEME: every module, both libraries, reads it from the file
                 if (ti != gBloxNow) { gBloxNow = ti; gBloxDone.clear(); bloxWait = 99; }
                 if (++bloxWait >= 30) {   // new modules get the theme within half a second
                     bloxWait = 0;
@@ -3260,7 +3271,7 @@ struct SynTHBloKBackdropWidget : ModuleWidget {
                     for (app::ModuleWidget* mw : APP->scene->rack->getModules()) {
                         if (!mw || !mw->module || !mw->model || mw->model->plugin != pluginInstance || mw == this || mw->model == modelSynTHBloKDreamLab) continue;
                         if (!gBloxDone.insert(mw->module->id).second) continue;
-                        for (widget::Widget* c : mw->children) if (dynamic_cast<app::SvgPanel*>(c) || dynamic_cast<app::ParamWidget*>(c)) bloxWalk(c, ti);   // (finishing: knobs / switches too)
+                        for (widget::Widget* c : mw->children) nztBloxWalk(c, ti);   // (Dec 17 2026: everything, the same originals as LightSwap)   // (finishing: knobs / switches too)
                         bloxDirty(mw);   // (BLOX THEMES: redraw the MTX parts drawn in code)
                     }
                 }
@@ -3301,9 +3312,7 @@ struct SynTHBloKBackdropWidget : ModuleWidget {
                 [=]() { return (size_t) clamp(m->faceTheme, 0, kNztFaceN - 1); },
                 [=](size_t i) { m->faceTheme = (int) std::min<size_t>(i, kNztFaceN - 1); nztFaceWrite(m->faceTheme); }));
         }
-        menu->addChild(createIndexSubmenuItem("THEME: NoiZee ToyZ plates + screens (BLOX colours)",
-            {"NoiZee Amber", "Acid Lime", "Neon Magenta", "Cyan Ice", "Red Line", "Gold Rush", "Toxic Green", "Ultraviolet", "Chrome", "Copper"},
-            [=]() { return (size_t) clamp(m->bloxTheme, 0, 9); }, [=](size_t i) { m->bloxTheme = (int) std::min<size_t>(i, 9); m->tintAmt = 0.f; }));
+        // MODULE COLOUR THEMES: pulled for now (Dec 18 2026, Nick: "pull theme out for now, keep faceplate changer"); bloxTheme still saves
         menu->addChild(createSubmenuItem("Image bank", m->bankImg > 0 && m->imagePath.empty() ? string::f("#%d", m->bankImg) : "", [=](Menu* sub) {
             sub->addChild(createCheckMenuItem("None", "", [=]() { return m->bankImg <= 0 || !m->imagePath.empty(); }, [=]() { m->bankImg = 0; }));
             for (int i : SHOW_ORDER(kOrderBank, kBankN + 1)) if (i > 0)

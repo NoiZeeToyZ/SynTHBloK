@@ -556,16 +556,19 @@ struct JSPad : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn 
     int r = 0, c = 0;
     JSPad() { box.size = mm2px(Vec(6.6f, 6.6f)); }
     void draw(const DrawArgs& args) override {
+        NztAccentOff fireOff; const int fireP = mod ? clamp(mod->curPat(), 0, 7) : 0;   // BANK COLOURS (Dec 17 2026, Nick): the pads take the current pattern's colour; empty pads softly lit, hits bright with a glow
         bool on = mod ? mod->pat[mod->curPat()][r][c] : ((r == 0 && (c % 4) == 0) || (r == 1 && c == 4) || (r == 3 && (c % 2) == 1));
         bool playing = mod && mod->step >= 0 && mod->step == c;
         // All pads take the loaded page's colour; empty pads look like that page button's
         // off state (dark fill, coloured outline), hits are filled.
         // POLISH LOOK: one orange on every page, unlit = filled grey, no outline
-        NVGcolor idle = oled::idle(), col = oled::acc(), onCol = col;
+        NVGcolor idle = oled::idle(), col = nztBankCol(fireP), onCol = col;
+        idle = nvgLerpRGBA(idle, nztBankCol(fireP), 0.16f); onCol = nvgLerpRGBA(onCol, nvgRGB(0xff, 0xff, 0xff), 0.15f);   // BANK COLOURS: soft-lit empties, bright hits
         if (mod && !mod->trackOn(r)) {   // muted track: faded
             col = nvgLerpRGBA(idle, col, 0.35f);
             onCol = nvgLerpRGBA(idle, onCol, 0.35f);
         }
+        if (on) nztPadGlow(args.vg, box.size, onCol);   // BANK COLOURS: a lit hit glows
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
         NVGcolor fill = on ? onCol : idle;
@@ -628,7 +631,7 @@ struct JPatBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can lear
     void draw(const DrawArgs& args) override {
         bool sel = mod ? mod->curPat() == p : p == 0;
         char lab[2] = {(char)('1' + p), 0};
-        ptColorButton(args, box.size, sel, lab, 11.f);   // POLISH LOOK
+        nztBankButton(args, box.size, p, sel, lab, 11.f);   // BANK COLOURS (Dec 17 2026)
         ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
@@ -680,7 +683,7 @@ struct JBankSq : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can lear
     void draw(const DrawArgs& args) override {
         bool sel = mod ? mod->bank() == b : b == 0;
         char lab[2] = {(char)('A' + b), 0};
-        ptColorButton(args, box.size, sel, lab, 9.f);   // POLISH LOOK
+        nztBankButton(args, box.size, b, sel, lab, 9.f);   // BANK COLOURS (Dec 17 2026)
         ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
@@ -833,6 +836,10 @@ struct JClockDisplay : TransparentWidget {
 
 
 struct SynTHBloKMatrix8Widget : ModuleWidget {
+    // FIRE (Dec 17 2026, Nick: "apply to all MTX / 8x8 grid modules"): everything this module draws in code (pads,
+    // buttons, readouts, sliders, knob rings, header line) is fire; its panel art still follows the colour theme
+    void draw(const DrawArgs& args) override { NztFireMode fireMode; ModuleWidget::draw(args); }
+    void drawLayer(const DrawArgs& args, int layer) override { NztFireMode fireMode; ModuleWidget::drawLayer(args, layer); }
     void onButton(const ButtonEvent& e) override {   // clicking the module hands it the JAM
         SynTHBloKMatrix8* m = getModule<SynTHBloKMatrix8>();
         if (m && e.action == GLFW_PRESS && m->jam.wasEnabled) jamown::claim(m->id);

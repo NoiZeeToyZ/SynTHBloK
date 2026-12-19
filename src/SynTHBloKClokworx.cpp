@@ -346,8 +346,19 @@ struct StepCell : oled::Cell {
     int lane = 0, s = 0;
     void drawLayer(const DrawArgs& args, int layer) override {
         NztKeepDark nztKeepDark;   // (Dec 17 2026, Nick: no white screens or keys) dark-face look on a light face too
-        oled::Cell::drawLayer(args, layer);
-        if (layer != 1 || !cw || !cw->running || cw->laneStep[lane] != s || cw->tickAge[lane] > 1.f) return;
+        if (layer != 1) { oled::Cell::drawLayer(args, layer); return; }
+        {   // LANE COLOURS (Dec 18 2026, Nick): each lane in its bank colour; a step softly lit, a rolling step bright with a glow
+            NztAccentOff bankOff;
+            NVGcolor col = nztBankCol(lane);
+            ParamQuantity* pq = getParamQuantity();
+            bool on = pq ? pq->getValue() > 0.5f : (s + lane) % 4 == 0;
+            if (on) nztPadGlow(args.vg, box.size, col);
+            nvgBeginPath(args.vg);
+            nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.2f);
+            nvgFillColorRaw(args.vg, on ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.15f) : nvgLerpRGBA(oled::offFill(), col, 0.2f));
+            nvgFill(args.vg);
+        }
+        if (!cw || !cw->running || cw->laneStep[lane] != s || cw->tickAge[lane] > 1.f) return;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, -0.6f, -0.6f, box.size.x + 1.2f, box.size.y + 1.2f, 1.5f);
         nvgStrokeColor(args.vg, oled::green());
@@ -384,11 +395,12 @@ struct LaneName : OpaqueWidget {
         float chip = H - 3.f;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 1.5f, 1.5f, chip, chip, 1.f);
-        nvgFillColor(args.vg, nvgRGB(0x3a, 0x3a, 0x3d));
+        NztAccentOff bankOff;   // LANE COLOURS (Dec 18 2026, Nick): the number chip and the device name in the lane's colour
+        nvgFillColorRaw(args.vg, nvgLerpRGBA(nvgRGB(0x3a, 0x3a, 0x3d), nztBankCol(lane), 0.28f));
         nvgFill(args.vg);
         char rn[2] = {(char) ('1' + lane), 0};
-        cwText(args.vg, 1.5f + chip * 0.5f, H * 0.5f + 0.3f, 6.f, oled::amber(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, rn);
-        cwText(args.vg, chip + 4.f, H * 0.5f + 0.3f, 6.5f, dim ? oled::dim() : oled::amber(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, name);
+        cwText(args.vg, 1.5f + chip * 0.5f, H * 0.5f + 0.3f, 6.f, nztBankInk(lane), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, rn);
+        cwText(args.vg, chip + 4.f, H * 0.5f + 0.3f, 6.5f, dim ? nvgTransRGBA(nztBankInk(lane), 120) : nztBankInk(lane), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, name);
         if (*tag) cwText(args.vg, W - 2.f, H * 0.5f + 0.3f, 5.f, oled::dim(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, tag);
     }
     void onButton(const ButtonEvent& e) override {

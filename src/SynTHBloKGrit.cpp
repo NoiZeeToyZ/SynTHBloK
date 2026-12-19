@@ -178,7 +178,7 @@ struct GritDisplay : TransparentWidget {
         float bx = 4.f, bw = W * 0.42f - 4.f, by = 28.f;
         nvgBeginPath(vg); nvgRect(vg, bx, by, bw, 3.f); nvgFillColor(vg, oled::offFill()); nvgFill(vg);
         nvgBeginPath(vg); nvgRect(vg, bx, by, bw * style, 3.f);
-        nvgFillColor(vg, oled::acc()); nvgFill(vg);   // POLISH LOOK: an orange strip fill (was the yellow -> red heat)
+        nztFireAlong(vg, bx, bx + bw, false, by, by + 3.f, 255);   // FIRE (Dec 17 2026): tape red .. clip pale
         gText(vg, bx, by + 8.f, 5.f, oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, "TAPE");
         gText(vg, bx + bw, by + 8.f, 5.f, oled::dim(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, "CLIP");
         // band columns
@@ -195,9 +195,9 @@ struct GritDisplay : TransparentWidget {
             float x = x0 + b * cw + 2.f, w = cw - 4.f;
             nvgBeginPath(vg); nvgRect(vg, x, top, w, hh); nvgFillColor(vg, oled::offFill()); nvgFill(vg);
             float fh = knob[b] > 0.f ? hh * act[b] : 0.f;
-            nvgBeginPath(vg); nvgRect(vg, x, bot - fh, w, fh); nvgFillColor(vg, oled::acc(230)); nvgFill(vg);   // POLISH LOOK: the drive fill orange
+            nvgBeginPath(vg); nvgRect(vg, x, bot - fh, w, fh); nztFireAlong(vg, bot, top, true, x, x + w, 235);   // FIRE: the drive burns up the column
             float kh = hh * knob[b];
-            nvgBeginPath(vg); nvgRect(vg, x, bot - kh, w, 1.2f); nvgFillColor(vg, oled::acc()); nvgFill(vg);   // POLISH LOOK: the knob line orange (a value)
+            { NztAccentOff off; nvgBeginPath(vg); nvgRect(vg, x, bot - kh, w, 1.2f); nvgFillColor(vg, nztFire(0.3f + 0.7f * knob[b])); nvgFill(vg); }   // FIRE: the knob line
             gText(vg, x + w * 0.5f, H - 5.5f, 5.5f, knob[b] > 0.f ? oled::amber() : oled::dim(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, bn[b]);
         }
         {   // THE FEED: the sound scrolling by under the style bar; dim = in, bright = out, coloured by how hard it was driven
@@ -212,7 +212,7 @@ struct GritDisplay : TransparentWidget {
                 float heat = m ? m->feedHeat[idx] : 0.25f + 0.6f * std::fabs(std::sin(k * 0.05f));
                 float x = fx + k * cwf, ai = clamp(in / 8.f, 0.f, 1.f) * fh2, ao = clamp(out / 8.f, 0.f, 1.f) * fh2;
                 if (ai > 0.3f) { nvgBeginPath(vg); nvgRect(vg, x, fc - ai, cwf + 0.2f, 2.f * ai); nvgFillColor(vg, oled::grey(0x9a, 77)); nvgFill(vg); }
-                if (ao > 0.3f) { nvgBeginPath(vg); nvgRect(vg, x, fc - ao, cwf + 0.2f, 2.f * ao); nvgFillColor(vg, oled::acc((int) (255.f * (0.45f + 0.55f * clamp(heat, 0.f, 1.f))))); nvgFill(vg); }   // POLISH LOOK: orange, brighter the harder it was driven
+                if (ao > 0.3f) { nvgBeginPath(vg); nvgRect(vg, x, fc - ao, cwf + 0.2f, 2.f * ao); nztFireWave(vg, x, x + cwf + 0.2f, fc, fh2, (int) (255.f * (0.55f + 0.45f * clamp(heat, 0.f, 1.f)))); }   // FIRE: red edges, pale core, brighter the harder it was driven
             }
         }
         if (m) {   // crossovers between the columns

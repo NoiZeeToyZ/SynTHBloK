@@ -448,9 +448,15 @@ struct SnapRow : OpaqueWidget {
             nvgBeginPath(vg); nvgCircle(vg, lx, ly, lr);
             nvgFillColor(vg, now ? oled::acc() : oled::grey(0x8c, used[i] ? 110 : 30)); nvgFill(vg);
             bool sel = i == from || i == to;
-            nvgBeginPath(vg); nvgRoundedRect(vg, x, cy, cw, ch, 1.5f);
-            nvgFillColor(vg, sel ? oled::acc() : used[i] ? nvgRGB(0x4a, 0x4a, 0x4d) : oled::offFill()); nvgFill(vg);
-            mText(vg, x + cw * 0.5f, cy + ch * 0.5f, 8.f, sel ? oled::ink() : used[i] ? oled::amber() : oled::dim(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, slotNum(i));
+            {   // BANK COLOURS (Dec 18 2026, Nick: "only buttons on morph"): each snapshot key softly lit in its bank colour
+                // (an empty one fainter), START / END bright with a glow
+                NztAccentOff bankOff;
+                NVGcolor col = nztBankCol(i);
+                if (sel) { nvgSave(vg); nvgTranslate(vg, x, cy); nztPadGlow(vg, Vec(cw, ch), col); nvgRestore(vg); }
+                nvgBeginPath(vg); nvgRoundedRect(vg, x, cy, cw, ch, 1.5f);
+                nvgFillColorRaw(vg, sel ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.18f) : nvgLerpRGBA(oled::offFill(), col, used[i] ? 0.28f : 0.12f)); nvgFill(vg);
+                mText(vg, x + cw * 0.5f, cy + ch * 0.5f, 8.f, sel ? (i < 5 ? nvgRGB(0x10, 0x10, 0x10) : nvgRGB(0xff, 0xf4, 0xe8)) : used[i] ? nztBankInk(i) : nvgTransRGBA(nztBankInk(i), 120), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, slotNum(i));
+            }
         }
     }
     void onButton(const ButtonEvent& e) override {

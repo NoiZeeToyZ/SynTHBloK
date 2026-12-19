@@ -254,7 +254,7 @@ struct SyDisplay : TransparentWidget {
                 float v = m ? hist[i][idx] : (((k / (6 + 3 * i)) + i) % 3 ? 0.35f + 0.6f * std::fabs(std::sin(k * 0.07f + i)) : 0.f);
                 if (v <= 0.f) continue;
                 nvgBeginPath(vg); nvgRect(vg, 4.f + k * cw, ly + 1.f, cw + 0.2f, lh - 2.f);
-                nvgFillColor(vg, oled::acc((int) (60 + 195 * v))); nvgFill(vg);
+                { NztAccentOff off; nvgFillColor(vg, nztFire(0.15f + 0.85f * k / (float) kN, (int) (60 + 195 * v))); nvgFill(vg); }   // FIRE (Dec 17 2026): deep red (oldest) .. pale (now)
             }
         }
         for (int k = 0; k < kN; k++) {
@@ -322,6 +322,7 @@ struct SymphonicsWidget : ModuleWidget {
             oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(4.f + i * 17.9f, 36.4f)), module, Symphonics::STYLE_PARAM);
             c->box.size = mm2px(Vec(16.9f, oled::kCellH));
             c->module = module; c->setTo = i; c->label = kStyleName[i]; c->fontSize = 6.f;
+            c->keyTint = true; c->keyCol = nztRampCol(i / 2.f);   // COLOUR PASS (Dec 18 2026): yellow -> red
             addParam(c);
         }
         const float KX[3] = {11.5f, PW * 0.5f, PW - 11.5f};

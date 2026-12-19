@@ -111,13 +111,13 @@ inline void nztHeaderTitleAt(NVGcontext* vg, float W, const char* name, const ch
     nvgFontFaceId(vg, nameFace);
     nvgFontSize(vg, NZT_HDR_NAME_EM * NZT_HDR_EM_K);
     nvgTextLetterSpacing(vg, NZT_HDR_NAME_LS);
-    (nvgFillColor)(vg, nztHdrTitle(nvgRGB(0xff, 0xff, 0xff)));
+    nvgFillColorRaw(vg, nztHdrTitle(nvgRGB(0xff, 0xff, 0xff)));
     if (split) {
         nvgText(vg, NZT_HDR_X, NZT_HDR_BASE, name, NULL);
         nztTitleDescFace(vg, ui);
         nvgFontSize(vg, NZT_HDR_DESC_EM * NZT_HDR_EM_K);
         nvgTextLetterSpacing(vg, NZT_HDR_DESC_LS);
-        (nvgFillColor)(vg, nztLightNow() ? nvgRGB(0x5e, 0x5a, 0x54) : nvgRGB(0x9a, 0x9a, 0x9a));
+        nvgFillColorRaw(vg, nztLightNow() ? nvgRGB(0x5e, 0x5a, 0x54) : nvgRGB(0x9a, 0x9a, 0x9a));
         nvgText(vg, W - NZT_HDR_X - dw, NZT_HDR_BASE, desc, NULL);
     }
     else nvgText(vg, std::round((W - nw) * 0.5f), NZT_HDR_BASE, name, NULL);

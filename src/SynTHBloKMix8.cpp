@@ -362,7 +362,7 @@ using M8 = SynTHBloKMix8;
 // and arcs draw their colours as given (no light-panel remap); the panel captions still follow the light face.
 namespace {
 inline void pfFill(NVGcontext* vg, NVGcolor c) { nvgFillColorRaw(vg, c); }
-inline void pfStroke(NVGcontext* vg, NVGcolor c) { (nvgStrokeColor)(vg, c); }   // (no light remap)
+inline void pfStroke(NVGcontext* vg, NVGcolor c) { nvgStrokeColorRaw(vg, c); }   // (no light remap)
 inline NVGcolor pfGrey(int v, int a = 255) { return nvgRGBA(v, v, v, a); }
 inline NVGcolor pfAcc(int a = 255) { return oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }   // the one accent (BACKDROP themes still turn it)
 inline NVGcolor pfTxt(int a = 255) { return pfGrey(0xd6, a); }   // screen values: light grey
@@ -416,7 +416,14 @@ struct PFTicks : TransparentWidget {
 struct PFOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nvgSave(a.vg);
+        if (light) nvgGlobalCompositeBlendFuncSeparate(a.vg, NVG_ZERO, NVG_ONE_MINUS_SRC_COLOR, NVG_ZERO, NVG_ONE);
+        else nvgGlobalCompositeOperation(a.vg, NVG_LIGHTER);
+        nvgBeginPath(a.vg);
+        nvgRoundedRect(a.vg, 0.f, 0.f, box.size.x, box.size.y, r);
+        nztFillColorMapped(a.vg, nvgRGB(lift, lift, lift));
+        nvgFill(a.vg);
+        nvgRestore(a.vg);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -599,20 +606,11 @@ struct M8Switch : app::ParamWidget {
     void drawLayer(const DrawArgs& a, int layer) override {
         ParamWidget::drawLayer(a, layer);
         if (layer != 1) return;
-        float W = box.size.x, H = box.size.y;
-        bool on = isOn();
-        // POLISH LOOK: filled, no outline, no glow: off = soft grey with grey text, on = orange with dark text
-        nvgBeginPath(a.vg);
-        nvgRoundedRect(a.vg, 0.5f, 0.5f, W - 1.f, H - 1.f, 1.1f);
-        pfFill(a.vg, on ? pfAcc() : pfIdle());
-        nvgFill(a.vg);
-        std::shared_ptr<window::Font> font = APP->window->uiFont;
-        if (!font) return;
-        nvgFontFaceId(a.vg, font->handle);
-        nvgFontSize(a.vg, 6.f);
-        nvgTextAlign(a.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        pfFill(a.vg, on ? pfInk() : nvgRGB(0xbb, 0xbb, 0xbb));
-        nvgText(a.vg, W * 0.5f, H * 0.5f + 0.3f, label, NULL);
+        // COLOUR PASS (Dec 18 2026, Nick): MUTE red, SOLO yellow; a soft wash when off, bright with a glow when on
+        nvgSave(a.vg);
+        nvgTranslate(a.vg, 0.5f, 0.5f);
+        nztColourKey(a, Vec(box.size.x - 1.f, box.size.y - 1.f), onCol, isOn(), label, 6.f, false, 0.22f);
+        nvgRestore(a.vg);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT && (e.mods & RACK_MOD_MASK) == 0) {
@@ -639,7 +637,7 @@ struct M8LevelsDisplay : TransparentWidget {
     float peak[2 * M8_CH + 2] = {};
     float peakMaster = 0.f, clipHold = 0.f;
     static constexpr float DB_LO = -48.f, DB_HI = 6.f;
-    static constexpr int N = 24;
+    static constexpr int N = 48;   // (Dec 17 2026, Nick: tighter LEDs, like BLOKMASTER's meters)
 
     static float pos(float v) { return clamp((m8ToDb(v) - DB_LO) / (DB_HI - DB_LO), 0.f, 1.f); }
     void onButton(const ButtonEvent& e) override {
@@ -661,6 +659,7 @@ struct M8LevelsDisplay : TransparentWidget {
             bool lit = segPos <= p + 1e-4f;
             bool pkSeg = (int)std::ceil(pp * N) == i + 1 && pp > 0.02f;
             NVGcolor c;
+            // FIRE (Dec 17 2026, Nick: "put mixers back to fire colours"): the original amber / orange / red, tighter LEDs kept
             if (segDb > -1.f) c = nvgRGBA(255, 40, 30, 255);
             else if (segDb > -9.f) c = nvgRGBA(255, 112, 15, 255);
             else c = nvgRGBA(255, 176, 60, 255);
@@ -863,7 +862,7 @@ struct M8FxDisplay : TransparentWidget {
             bool lit = !off && (i + 1) / 8.f <= std::sqrt(wet) + 1e-4f;
             nvgBeginPath(a.vg);
             nvgRect(a.vg, W - 4.f - (8 - i) * 1.2f * u + 0.2f * u, yh - 1.4f * u, 0.8f * u, 2.8f * u);
-            pfFill(a.vg, lit ? (i > 5 ? nvgRGBA(255, 60, 40, 255) : ORG) : nvgRGBA(46, 29, 10, 255));
+            pfFill(a.vg, lit ? (i > 5 ? nvgRGBA(255, 60, 40, 255) : ORG) : nvgRGBA(46, 29, 10, 255));   // FIRE (back, Dec 17 2026)
             nvgFill(a.vg);
         }
         nvgBeginPath(a.vg);
@@ -1002,10 +1001,10 @@ struct SynTHBloKMix8Widget : ModuleWidget {
             }
             addParam(createParamCentered<M8ArcKnob<NztGK_T>>(mm(x, M8L::KY[6]), module, M8::SEND_PARAM + c));
             auto* mu = createParamCentered<M8Switch>(mm(x - M8L::MB_DX, M8L::MB_Y), module, M8::chP(c, M8::K_MUTE));
-            mu->onCol = nvgRGBA(255, 50, 40, 255); mu->label = "MUTE"; mu->partner = 1;
+            mu->onCol = nvgRGB(0xd8, 0x2a, 0x1e); mu->label = "MUTE"; mu->partner = 1;
             addParam(mu);
             auto* so = createParamCentered<M8Switch>(mm(x + M8L::MB_DX, M8L::MB_Y), module, M8::chP(c, M8::K_SOLO));
-            so->onCol = nvgRGBA(255, 205, 50, 255); so->label = "SOLO"; so->partner = -1;
+            so->onCol = nztBankCol(0); so->label = "SOLO"; so->partner = -1;
             addParam(so);
             app::PortWidget* pl = createInputCentered<SmallJack>(mm(x, M8L::LJ_Y), module, M8::IN_INPUT + 2 * c);
             app::PortWidget* pr = createInputCentered<SmallJack>(mm(x, M8L::RJ_Y), module, M8::IN_INPUT + 2 * c + 1);

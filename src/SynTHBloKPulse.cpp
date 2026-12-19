@@ -423,6 +423,8 @@ struct Cell : ::oled::Cell {
         app::ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
+        // COLOUR KEYS (Dec 18 2026): a cell given a colour draws as a colour key (soft wash off, bright + glow on)
+        if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize, module && jack >= 0 && module->inputs[jack].isConnected()); return; }
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
@@ -589,8 +591,10 @@ struct PulseWidget : ModuleWidget {
         addChild(d);
         // mode keys + TRIG
         float cw = (PW - 10.f - 3.f) / 4.f;
-        for (int i = 0; i < 3; i++) cell(module, Pulse::MODE_PARAM, 5.f + i * (cw + 1.f), 30.3f, cw, kModeNames[i], i, false);
+        // COLOUR PASS (Dec 18 2026): FREE / LOOP / 1-SHOT / TRIG and EXP / LIN / LOG on the yellow -> red ramp
+        for (int i = 0; i < 3; i++) { oled::Cell* mc = cell(module, Pulse::MODE_PARAM, 5.f + i * (cw + 1.f), 30.3f, cw, kModeNames[i], i, false); mc->keyTint = true; mc->keyCol = nztRampCol(i / 3.f); }
         oled::Cell* t = cell(module, Pulse::TRIG_PARAM, 5.f + 3 * (cw + 1.f), 30.3f, cw, "TRIG", -1, false);
+        t->keyTint = true; t->keyCol = nztRampCol(1.f);
         t->jack = Pulse::TRIG_INPUT;
         if (module) t->flash = &module->trigFlash;
         // knobs
@@ -615,7 +619,7 @@ struct PulseWidget : ModuleWidget {
         // envelope curve keys under the ADSR
         float ew = (PW - 10.f - 2.f) / 3.f;
         const char* cn[3] = {"EXP", "LIN", "LOG"};
-        for (int i = 0; i < 3; i++) cell(module, Pulse::CURVE_PARAM, 5.f + i * (ew + 1.f), 88.6f, ew, cn[i], i, false);
+        for (int i = 0; i < 3; i++) { oled::Cell* ec = cell(module, Pulse::CURVE_PARAM, 5.f + i * (ew + 1.f), 88.6f, ew, cn[i], i, false); ec->keyTint = true; ec->keyCol = nztRampCol(i / 2.f); }
         // jacks
         const int J1[6] = {Pulse::TRIG_INPUT, Pulse::GATE_INPUT, Pulse::VOCT_INPUT, Pulse::RATE_INPUT, Pulse::FLUTTER_INPUT, Pulse::CUTOFF_INPUT};
         for (int i = 0; i < 6; i++) addInput(createInputCentered<SmallJack>(mm2px(Vec(JX[i], JY[0])), module, J1[i]));

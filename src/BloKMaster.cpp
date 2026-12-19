@@ -685,13 +685,37 @@ namespace {
 // no frames or outlines; the one-line header title. Like MTX-DRUM, the screens draw their colours as given (no
 // light-panel remap); the panel lettering (PanelText) still follows the light face.
 inline NVGcolor bmGrey(int v, int a = 255) { return nvgRGBA(v, v, v, a); }
-inline NVGcolor bmAcc(int a = 255) { return nvgRGBA(0xff, 0x7a, 0x00, a); }
+inline NVGcolor bmAcc(int a = 255) { return oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }   // (Dec 17 2026, Nick) follows BACKDROP's BLOX colour theme
+// READOUT COLOURS (Dec 17 2026, Nick: "more colour and life to the readouts"): the studio level colours, fixed in every
+// BLOX theme so a hot signal always reads red; the spectrum runs cool blue to red; the theme colour still leads elsewhere.
+inline NVGcolor bmLerp(NVGcolor x, NVGcolor y, float k) { k = clamp(k, 0.f, 1.f); return nvgRGBAf(x.r + (y.r - x.r) * k, x.g + (y.g - x.g) * k, x.b + (y.b - x.b) * k, x.a + (y.a - x.a) * k); }
+inline NVGcolor bmGreen(int a = 255) { return nvgRGBA(0x40, 0xd9, 0x66, a); }
+inline NVGcolor bmYellow(int a = 255) { return nvgRGBA(0xff, 0xd9, 0x33, a); }
+inline NVGcolor bmRed(int a = 255) { return nvgRGBA(0xff, 0x33, 0x26, a); }
+inline NVGcolor bmCyan(int a = 255) { return nvgRGBA(0x4c, 0xcc, 0xff, a); }
+// FIRE (Dec 17 2026, Nick: "put back to fire"): the readouts run deep red, orange, yellow (the fire oranges sit just
+// under the theme's hue range, so they stay fire); red still means hot at the top of a meter
+inline NVGcolor bmFireLo(int a = 255) { return nvgRGBA(0x8c, 0x16, 0x08, a); }
+inline NVGcolor bmFireMid(int a = 255) { return nvgRGBA(0xff, 0x5a, 0x0a, a); }
+inline NVGcolor bmFireHi(int a = 255) { return nvgRGBA(0xff, 0xec, 0xa0, a); }
+inline NVGcolor bmHeat(float k, int a = 255) {   // meter LEDs, 0 bottom .. 1 top: orange, yellow, then red at the top
+    if (k < 0.6f) return bmLerp(bmFireMid(a), bmYellow(a), k / 0.6f);
+    if (k < 0.85f) return bmYellow(a);
+    return bmLerp(bmYellow(a), bmRed(a), (k - 0.85f) / 0.15f);
+}
+inline NVGcolor bmSpec(float k, int a = 255) {   // the spectrum's height colour: deep red, orange, yellow, pale at the top
+    if (k < 0.5f) return bmLerp(bmFireLo(a), bmFireMid(a), k / 0.5f);
+    if (k < 0.85f) return bmLerp(bmFireMid(a), bmYellow(a), (k - 0.5f) / 0.35f);
+    return bmLerp(bmYellow(a), bmFireHi(a), (k - 0.85f) / 0.15f);
+}
+inline NVGcolor bmLufsCol(float v) { return v < -69.f ? bmGrey(0xd6) : v > -8.f ? bmRed() : v > -11.f ? bmFireMid() : bmYellow(); }
+inline NVGcolor bmPeakCol(float v) { return v < -69.f ? bmGrey(0xd6) : v > -1.f ? bmRed() : v > -3.f ? bmFireMid() : bmYellow(); }
 inline NVGcolor bmTxt(int a = 255) { return bmGrey(0xd6, a); }   // values
 inline NVGcolor bmDim(int a = 255) { return bmGrey(0x9a, a); }   // names
 const NVGcolor BM_OFF = nvgRGB(0x2c, 0x2c, 0x2e), BM_INK = nvgRGBA(20, 10, 2, 255);
 // leveler band colours: LOW, MID, HIGH (TONE display, LEVELER view, the band icons under the knobs). POLISH LOOK: three
 // greys (dark, mid, light), so only the EQ curve is the accent (were orange / amber / cream).
-const NVGcolor kBandCol[3] = {nvgRGB(0x7a, 0x7a, 0x7e), nvgRGB(0xa8, 0xa8, 0xac), nvgRGB(0xda, 0xda, 0xde)};
+const NVGcolor kBandCol[3] = {nvgRGB(0xff, 0x33, 0x26), nvgRGB(0xff, 0x5a, 0x0a), nvgRGB(0xff, 0xd0, 0x30)};   // READOUT COLOURS (Dec 17 2026): LOW red, MID green, HIGH cyan (was three greys)
 // Lamps (TL1105 lights, status lights): one orange (were red / green / yellow).
 struct BMOrangeLight : GrayModuleLightWidget { BMOrangeLight() { addBaseColor(nvgRGB(0xff, 0x7a, 0x00)); } };
 // The grey knobs with their value ring drawn here at the panel ring's radius (the fixed orange rings are gone from the
@@ -704,12 +728,12 @@ inline void bmRing(const widget::Widget::DrawArgs& args, Vec size, engine::Param
     nvgStrokeWidth(args.vg, mm2px(0.5f));
     nvgBeginPath(args.vg);
     nvgArc(args.vg, cx, cy, r, a0, a1, NVG_CW);
-    (nvgStrokeColor)(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));
+    nvgStrokeColorRaw(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));
     nvgStroke(args.vg);
     if (v > 0.001f) {
         nvgBeginPath(args.vg);
         nvgArc(args.vg, cx, cy, r, a0, a0 + (a1 - a0) * v, NVG_CW);
-        (nvgStrokeColor)(args.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeColorRaw(args.vg, bmAcc());   // the value ring follows the BLOX colour theme
         nvgStroke(args.vg);
     }
 }
@@ -732,6 +756,7 @@ struct BMCell : oled::Cell {
         app::ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit() || (!module && previewLit);
+        if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize); return; }   // COLOUR PASS (Dec 18 2026)
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
@@ -784,7 +809,7 @@ struct BandIcon : TransparentWidget {
         else { nvgMoveTo(a.vg, 0.f, H); nvgLineTo(a.vg, s, 0.f); nvgLineTo(a.vg, W - s, 0.f); nvgLineTo(a.vg, W, H); }
         nvgStrokeWidth(a.vg, 1.4f);
         nvgLineJoin(a.vg, NVG_ROUND);
-        (nvgStrokeColor)(a.vg, kBandCol[band]);   // (no light remap, like the screens)
+        nvgStrokeColorRaw(a.vg, kBandCol[band]);   // (no light remap, like the screens)
         nvgStroke(a.vg);
     }
 };
@@ -867,8 +892,11 @@ struct SpectrumDisplay : MasterDisplayBase {
             }
             hold[i] = std::max(v, hold[i] - 0.004f);
             float h = v * sh, x = sx + i * bw + 0.5f;
-            nvgBeginPath(a.vg); nvgRect(a.vg, x, sy + sh - h, bw - 1.f, h); nvgFillColor(a.vg, bmAcc(235)); nvgFill(a.vg);   // POLISH LOOK: one orange
-            nvgBeginPath(a.vg); nvgRect(a.vg, x, sy + sh - hold[i] * sh - 1.f, bw - 1.f, 1.2f); nvgFillColor(a.vg, bmTxt(204)); nvgFill(a.vg);
+            if (h > 0.2f) {   // READOUT COLOURS: blue at the floor, warming to yellow and red at the top
+                nvgBeginPath(a.vg); nvgRect(a.vg, x, sy + sh - h, bw - 1.f, h);
+                nvgFillPaint(a.vg, nvgLinearGradient(a.vg, 0.f, sy + sh, 0.f, sy + sh - h, bmSpec(0.f, 235), bmSpec(v, 245))); nvgFill(a.vg);
+            }
+            nvgBeginPath(a.vg); nvgRect(a.vg, x, sy + sh - hold[i] * sh - 1.f, bw - 1.f, 1.2f); nvgFillColorRaw(a.vg, nvgRGBA(0xff, 0xff, 0xff, 225)); nvgFill(a.vg);   // white peak caps
         }
         // frequency ticks
         const char* fl[5] = {"50", "200", "1k", "4k", "16k"};
@@ -889,7 +917,7 @@ struct SpectrumDisplay : MasterDisplayBase {
             text(a, x, y0, nm[k], 6.f, bmDim(), NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
             if (val[k] < -69.f) snprintf(b, sizeof b, "--");
             else snprintf(b, sizeof b, "%.1f", val[k]);
-            NVGcolor c = (k == 3 && val[k] > -0.5f) ? bmAcc() : bmTxt();
+            NVGcolor c = k == 3 ? bmPeakCol(val[k]) : k == 2 ? (val[k] < -69.f ? bmTxt() : bmFireHi()) : bmLufsCol(val[k]);   // READOUT COLOURS
             text(a, x, y0 + 6.5f, b, 8.5f, c, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
         }
         frame(a);
@@ -908,9 +936,17 @@ struct MeterDisplay : MasterDisplayBase {
         nvgBeginPath(a.vg); nvgRoundedRect(a.vg, x, y, w, h, 1.5f); nvgFillColor(a.vg, BM_OFF); nvgFill(a.vg);
         frac = fclamp(frac, 0.f, 1.f);
         float fh = h * frac;
-        nvgBeginPath(a.vg);
-        if (fromTop) nvgRoundedRect(a.vg, x, y, w, fh, 1.5f); else nvgRoundedRect(a.vg, x, y + h - fh, w, fh, 1.5f);
-        nvgFillColor(a.vg, c); nvgFill(a.vg);
+        // READOUT COLOURS: LED segments; levels (from the bottom) green / yellow / red, gain reduction (from the top) orange to red
+        const float seg = 2.6f, gap = 0.8f;
+        int nseg = std::max(1, (int) (h / seg)), lit = (int) std::round(frac * nseg);
+        for (int s = 0; s < lit; s++) {
+            float k = (s + 0.5f) / nseg;
+            float yy = fromTop ? y + s * seg : y + h - (s + 1) * seg;
+            nvgBeginPath(a.vg); nvgRect(a.vg, x + 0.6f, yy + gap * 0.5f, w - 1.2f, seg - gap);
+            nvgFillColorRaw(a.vg, fromTop ? bmLerp(nvgRGB(0xff, 0x7a, 0x00), bmRed(), k * 1.4f) : bmHeat(k));
+            nvgFill(a.vg);
+        }
+        (void) c;
         text(a, x + w * 0.5f, y + h + 2.f, label, 6.f, bmDim(), NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
     }
     void drawLayer(const DrawArgs& a, int layer) override {
@@ -924,18 +960,22 @@ struct MeterDisplay : MasterDisplayBase {
         nvgStrokeWidth(a.vg, 0.5f); nvgStrokeColor(a.vg, bmGrey(0xb4, 40));
         nvgBeginPath(a.vg); nvgMoveTo(a.vg, 4.f, cy); nvgLineTo(a.vg, 4.f + cs, cy); nvgMoveTo(a.vg, cx, 4.f); nvgLineTo(a.vg, cx, 4.f + cs); nvgStroke(a.vg);
         nvgScissor(a.vg, 4.f, 4.f, cs, cs);
+        {   // READOUT COLOURS: a soft cyan glow behind the scope
+            nvgBeginPath(a.vg); nvgRect(a.vg, 4.f, 4.f, cs, cs);
+            nvgFillPaint(a.vg, nvgRadialGradient(a.vg, cx, cy, 0.f, cs * 0.55f, bmFireMid(30), bmFireMid(0))); nvgFill(a.vg);
+        }
         if (module) {
             for (int k = 0; k < NSCOPE; k++) {
                 int i = (module->disp.scopeIdx + k) % NSCOPE;
                 float l = module->disp.scopeL[i], r = module->disp.scopeR[i];
                 float px = cx + (l - r) * 0.7071f * cs * 0.5f * 1.4f, py = cy - (l + r) * 0.7071f * cs * 0.5f * 1.4f;
                 int al = 20 + (int) (170.f * k / NSCOPE);
-                nvgBeginPath(a.vg); nvgRect(a.vg, px - 0.6f, py - 0.6f, 1.3f, 1.3f); nvgFillColor(a.vg, bmTxt(al)); nvgFill(a.vg);
+                nvgBeginPath(a.vg); nvgRect(a.vg, px - 0.6f, py - 0.6f, 1.3f, 1.3f); nvgFillColorRaw(a.vg, bmLerp(bmFireMid(al), bmFireHi(al), (float) k / NSCOPE)); nvgFill(a.vg);   // READOUT COLOURS: cyan, newest brightest
             }
         } else {
             for (int k = 0; k < 120; k++) {
                 float t = k * 0.12f;
-                nvgBeginPath(a.vg); nvgRect(a.vg, cx + std::sin(t * 1.3f) * cs * 0.18f, cy + std::cos(t) * cs * 0.3f, 1.3f, 1.3f); nvgFillColor(a.vg, bmTxt(120)); nvgFill(a.vg);
+                nvgBeginPath(a.vg); nvgRect(a.vg, cx + std::sin(t * 1.3f) * cs * 0.18f, cy + std::cos(t) * cs * 0.3f, 1.3f, 1.3f); nvgFillColorRaw(a.vg, bmFireMid(150)); nvgFill(a.vg);
             }
         }
         nvgResetScissor(a.vg);
@@ -949,7 +989,7 @@ struct MeterDisplay : MasterDisplayBase {
         nvgBeginPath(a.vg); nvgRoundedRect(a.vg, 4.f, by, cs, bh, 2.f); nvgFillColor(a.vg, BM_OFF); nvgFill(a.vg);
         float mid = 4.f + cs * 0.5f, px = mid + corr * cs * 0.5f;
         nvgBeginPath(a.vg); nvgRect(a.vg, std::min(mid, px), by, std::fabs(px - mid), bh);
-        nvgFillColor(a.vg, bmAcc(230)); nvgFill(a.vg);
+        nvgFillPaint(a.vg, nvgLinearGradient(a.vg, 4.f, 0.f, 4.f + cs, 0.f, bmRed(235), bmYellow(235))); nvgFill(a.vg);   // READOUT COLOURS: red out of phase .. green mono-safe
         text(a, 4.f, by + bh + 2.f, "-1", 6.f, bmDim(), NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
         text(a, 4.f + cs * 0.5f, by + bh + 2.f, "CORR", 6.f, bmDim(), NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
         text(a, 4.f + cs, by + bh + 2.f, "+1", 6.f, bmDim(), NVG_ALIGN_RIGHT | NVG_ALIGN_TOP);
@@ -958,7 +998,7 @@ struct MeterDisplay : MasterDisplayBase {
         float bx0 = cs + 12.f, bwid = (W - bx0 - 4.f) / 5.f - 2.f, bTop = 4.f, bH = H - 22.f;
         float inDb = module ? lin2db(module->disp.inPeak / FS_V) : -9.f, outDb = module ? lin2db(module->disp.outPeak / FS_V) : -1.f;
         float cg = module ? module->disp.compGR : 3.f, mg = module ? module->disp.mbGR : 2.f, lg = module ? module->disp.limitGR : 2.f;
-        auto lvlCol = [](float db) { (void) db; return bmAcc(); };   // POLISH LOOK: one orange (was green / yellow / red)
+        auto lvlCol = [](float db) { (void) db; return bmAcc(); };   // (READOUT COLOURS: the bars colour their own segments)
         drawBar(a, bx0 + 0 * (bwid + 2.f), bTop, bwid, bH, (inDb + 48.f) / 48.f, false, lvlCol(inDb), "IN");
         drawBar(a, bx0 + 1 * (bwid + 2.f), bTop, bwid, bH, cg / 12.f, true, bmAcc(), "CMP");
         drawBar(a, bx0 + 2 * (bwid + 2.f), bTop, bwid, bH, mg / 9.f, true, bmAcc(), "MB");
@@ -1074,7 +1114,7 @@ struct DynamicsTracker : MasterDisplayBase {
             text(a, x, y0, nm[k], 6.f, bmDim(), NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
             if (v < -69.f) snprintf(b, sizeof b, "--");
             else snprintf(b, sizeof b, "%.1f%s", v, unit[k]);
-            text(a, x, y0 + 6.5f, b, 8.5f, hot[k] ? bmAcc() : bmTxt(), NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
+            text(a, x, y0 + 6.5f, b, 8.5f, hot[k] ? bmRed() : bmTxt(), NVG_ALIGN_CENTER | NVG_ALIGN_TOP);   // READOUT COLOURS: reduction in red
         }
         nvgRestore(a.vg);
     }
@@ -1088,8 +1128,8 @@ struct DynamicsTracker : MasterDisplayBase {
         area(a, &TrackFrame::outDb, glow(a));
         hline(a, yOf(thrDb), bmDim(150), true);
         hline(a, yOf(ceilDb), bmTxt(200), false);
-        grFill(a, &TrackFrame::limGr, bmAcc(45));
-        curve(a, &TrackFrame::limGr, true, bmAcc(), 1.2f);
+        grFill(a, &TrackFrame::limGr, bmRed(110));
+        curve(a, &TrackFrame::limGr, true, bmRed(), 1.2f);
         tag(a, sx + sw - 1.f, yOf(ceilDb) - 1.f, "CEIL", bmTxt(200), NVG_ALIGN_RIGHT | NVG_ALIGN_BOTTOM);
         tag(a, sx + sw - 1.f, yOf(thrDb) + 1.f, "THR", bmDim(), NVG_ALIGN_RIGHT | NVG_ALIGN_TOP);
         tag(a, sx + sw - 1.f, sy + sh - 2.f, "IN", bmDim(), NVG_ALIGN_RIGHT | NVG_ALIGN_BOTTOM);
@@ -1108,8 +1148,8 @@ struct DynamicsTracker : MasterDisplayBase {
         area(a, &TrackFrame::cInDb, solid(a, bmTxt(45)));
         area(a, &TrackFrame::cOutDb, glow(a));
         hline(a, yOf(thrDb), bmDim(150), true);
-        grFill(a, &TrackFrame::compGr, bmAcc(45));
-        curve(a, &TrackFrame::compGr, true, bmAcc(), 1.2f);
+        grFill(a, &TrackFrame::compGr, bmRed(110));
+        curve(a, &TrackFrame::compGr, true, bmRed(), 1.2f);
         tag(a, sx + sw - 1.f, yOf(thrDb) + 1.f, "THR", bmDim(), NVG_ALIGN_RIGHT | NVG_ALIGN_TOP);
         tag(a, sx + sw - 1.f, sy + sh - 2.f, ext ? "SC" : "DET", bmDim(), NVG_ALIGN_RIGHT | NVG_ALIGN_BOTTOM);
         tag(a, sx + sw - 17.f, sy + sh - 2.f, "OUT", bmTxt(230), NVG_ALIGN_RIGHT | NVG_ALIGN_BOTTOM);
@@ -1287,7 +1327,7 @@ struct ToneDisplay : MasterDisplayBase {
         for (int i = 0; i <= NP; i++) nvgLineTo(a.vg, px[i], py[i]);
         nvgLineTo(a.vg, px[NP], gy(0.f));
         nvgClosePath(a.vg);
-        nvgFillColor(a.vg, bmAcc(40)); nvgFill(a.vg);   // POLISH LOOK: the EQ curve is the accent
+        nvgFillColor(a.vg, bmAcc(70)); nvgFill(a.vg);   // the EQ curve is the accent (READOUT COLOURS: a stronger fill)
         nvgBeginPath(a.vg);
         for (int i = 0; i <= NP; i++) { if (i == 0) nvgMoveTo(a.vg, px[i], py[i]); else nvgLineTo(a.vg, px[i], py[i]); }
         nvgStrokeWidth(a.vg, 1.4f); nvgStrokeColor(a.vg, bmAcc()); nvgStroke(a.vg);
@@ -1416,6 +1456,7 @@ struct BlokMasterWidget : ModuleWidget {
                                                     BlokMaster::VIEW_LIM_PARAM + i);
             c->box.size = mm2px(Vec(CW, oled::kCellH));
             c->module = module; c->label = viewName[i]; c->previewLit = i == 0;
+            c->keyTint = true; c->keyCol = nztRampCol(i / 3.f);   // COLOUR PASS (Dec 18 2026): LIM / COMP / MULTI / LOUD yellow -> red
             if (module) c->flash = &module->viewOn[i];
             addParam(c);
         }

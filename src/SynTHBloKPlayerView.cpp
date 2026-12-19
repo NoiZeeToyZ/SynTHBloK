@@ -415,9 +415,11 @@ struct PlayerViewDisplay : TransparentWidget {
             for (int i = 0; i < NPRE; i++) {
                 float px2 = preX(W, i), pw = preW(W);
                 bool cur = act && ll == presetBeats(i);
+                // COLOUR PASS (Dec 18 2026, Nick): the lengths on the yellow -> red ramp (soft wash; the current one bright)
+                NVGcolor rc = nztRampCol(i / float(NPRE - 1));
                 nvgBeginPath(a.vg); nvgRoundedRect(a.vg, px2, PRE_Y, pw, PRE_H, 2.5f);
-                nvgFillColor(a.vg, cur ? pvAcc() : PV_OFF); nvgFill(a.vg);   // POLISH LOOK: filled, no outline
-                text(a, px2 + pw * 0.5f, PRE_Y + PRE_H * 0.5f, pl[i], 7.f, cur ? PV_INK : amb, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                nvgFillColor(a.vg, cur ? nvgLerpRGBA(rc, nvgRGB(0xff, 0xff, 0xff), 0.15f) : nvgLerpRGBA(nvgRGB(0x2e, 0x2e, 0x30), rc, 0.28f)); nvgFill(a.vg);
+                text(a, px2 + pw * 0.5f, PRE_Y + PRE_H * 0.5f, pl[i], 7.f, cur ? (i < 4 ? PV_INK : nvgRGB(0xff, 0xf4, 0xe8)) : nvgLerpRGBA(rc, nvgRGB(0xff, 0xff, 0xff), 0.2f), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             }
         }
 
@@ -429,17 +431,21 @@ struct PlayerViewDisplay : TransparentWidget {
             bool used = lanes[l].has;
             bool hid = (hidden >> l) & 1u;
             bool mu = used && (((lk ? lk->muteMask.load() : 0u) >> l) & 1u);
+            // COLOUR PASS (Dec 18 2026, Nick): each track in its bank colour (01-08, 09-16): a soft wash, bright while it plays
+            NVGcolor tc = nztBankCol(l % 8);
+            NVGcolor soft = nvgLerpRGBA(nvgRGB(0x2e, 0x2e, 0x30), tc, 0.28f), hot = nvgLerpRGBA(tc, nvgRGB(0xff, 0xff, 0xff), 0.15f);
             nvgBeginPath(a.vg); nvgRoundedRect(a.vg, x + 1.f, y + 1.f, cw - 2.f, ch - 2.f, 2.5f);
-            nvgFillColor(a.vg, mu ? pvGrey(0x1e) : used && !hid ? nvgLerpRGBA(PV_OFF, pvAcc(), lv) : PV_OFF);   // POLISH LOOK: filled, no outline
+            nvgFillColor(a.vg, mu ? pvGrey(0x1e) : used && !hid ? nvgLerpRGBA(soft, hot, lv) : PV_OFF);
             nvgFill(a.vg);
             const bool inkOn = used && !mu && !hid && lv > 0.55f;
+            const NVGcolor tAmb = (used && !mu && !hid && !inkOn) ? nvgLerpRGBA(tc, nvgRGB(0xff, 0xff, 0xff), 0.2f) : amb;
             if (!used) {
                 snprintf(b, sizeof b, "%02d", l + 1);
                 text(a, x + cw * 0.5f, y + ch * 0.5f, b, 9.f, dim, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
                 continue;
             }
             snprintf(b, sizeof b, "%02d", l + 1);
-            text(a, x + 4.f, y + 4.f, b, 9.f, mu || hid ? pvGrey(0x6e) : inkOn ? PV_INK : amb, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+            text(a, x + 4.f, y + 4.f, b, 9.f, mu || hid ? pvGrey(0x6e) : inkOn ? PV_INK : tAmb, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
             if (mu) text(a, x + cw - 4.f, y + 4.f, "M", 8.f, dim, NVG_ALIGN_RIGHT | NVG_ALIGN_TOP);
             std::string nm = l < (int) names.size() ? names[l] : "";
             if (nm.size() > 8) nm = nm.substr(0, 8);

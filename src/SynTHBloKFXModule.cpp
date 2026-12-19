@@ -270,6 +270,8 @@ struct Cell : ::oled::Cell {
         app::ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
+        // COLOUR KEYS (Dec 18 2026): a cell given a colour draws as a colour key (soft wash off, bright + glow on)
+        if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize, module && jack >= 0 && module->inputs[jack].isConnected()); return; }
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
@@ -333,7 +335,7 @@ struct PolGK : nztgk::GrayKnob<K> {
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
-            (nvgStrokeColor)(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
             nvgStroke(args.vg);
         }
     }
@@ -346,7 +348,7 @@ struct PolOutPlate : NztOutPlate {
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
-        (nvgStrokeColor)(a.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeColorRaw(a.vg, nvgRGB(0xff, 0x7a, 0x00));
         nvgStrokeWidth(a.vg, sw);
         nvgStroke(a.vg);
     }
@@ -511,6 +513,7 @@ struct SynTHBloKFXWidget : ModuleWidget {
                                  Vec(cw, oled::kCellH), DL::DELAY_TYPE_PARAM, kDlCellNames[i]);
             c->setTo = i;
             c->fontSize = 6.f;
+            c->keyTint = true; c->keyCol = nztBankCol(i);   // COLOUR PASS (Dec 18 2026): yellow -> red
         }
 
         // knobs (rows 47.3 / 70.8 / 94.3) with their CV jacks below and a light between

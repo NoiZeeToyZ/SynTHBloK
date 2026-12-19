@@ -528,7 +528,7 @@ struct PolGK : nztgk::GrayKnob<K> {
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
-            (nvgStrokeColor)(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
             nvgStroke(args.vg);
         }
     }
@@ -541,7 +541,7 @@ struct PolOutPlate : NztOutPlate {
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
-        (nvgStrokeColor)(a.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeColorRaw(a.vg, nvgRGB(0xff, 0x7a, 0x00));
         nvgStrokeWidth(a.vg, sw);
         nvgStroke(a.vg);
     }
@@ -593,7 +593,7 @@ struct FilterModeOLED : TransparentWidget {
         // given on the light face too (it is a screen), hence the (nvgFillColor) / (nvgStrokeColor) raw calls.
         nvgBeginPath(vg);
         nvgRoundedRect(vg, 0, 0, box.size.x, box.size.y, 3.f);
-        (nvgFillColor)(vg, nvgRGB(0x0f, 0x0f, 0x10));
+        nvgFillColorRaw(vg, nvgRGB(0x0f, 0x0f, 0x10));
         nvgFill(vg);
 
         static const char* bodyNames[4] = {
@@ -611,7 +611,7 @@ struct FilterModeOLED : TransparentWidget {
         if (!font) return;
         nvgFontSize(vg, 9.f);
         nvgFontFaceId(vg, font->handle);
-        (nvgFillColor)(vg, nvgRGB(0xd6, 0xd6, 0xd6));
+        nvgFillColorRaw(vg, nvgRGB(0xd6, 0xd6, 0xd6));
         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgText(vg, box.size.x * 0.5f, box.size.y * 0.5f, text, NULL);
 
@@ -619,7 +619,7 @@ struct FilterModeOLED : TransparentWidget {
             nvgBeginPath(vg);
             nvgMoveTo(vg, 1, y);
             nvgLineTo(vg, box.size.x - 1, y);
-            (nvgStrokeColor)(vg, nvgRGBA(0xb4, 0xb4, 0xb4, 18));
+            nvgStrokeColorRaw(vg, nvgRGBA(0xb4, 0xb4, 0xb4, 18));
             nvgStrokeWidth(vg, 0.4f);
             nvgStroke(vg);
         }

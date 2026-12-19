@@ -50,6 +50,18 @@ const NVGcolor kMonRamp[8] = {   // POLISH LOOK: one orange (was a cyan ramp)
     nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00),
     nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00)};
 
+// TRACK COLOURS (Dec 17 2026, Nick approved the mock-up): each track its own colour (wave, dot, number, the stripe
+// under its LED meter); the level strips are LED meters in the studio colours (green, yellow, orange, red)
+inline NVGcolor loopTrackCol(int t, int a = 255) {
+    static const unsigned char c[8][3] = {{0xff, 0x7a, 0x00}, {0xff, 0xcc, 0x33}, {0x66, 0xe6, 0x73}, {0x4c, 0xcc, 0xff},
+                                          {0x99, 0x80, 0xff}, {0xff, 0x66, 0xb3}, {0xff, 0x4d, 0x40}, {0xd6, 0xd6, 0xd6}};
+    int k = ((t % 8) + 8) % 8;
+    return nvgRGBA(c[k][0], c[k][1], c[k][2], (unsigned char) a);
+}
+inline NVGcolor loopLedCol(float db) {
+    return db > -1.f ? nvgRGB(255, 51, 38) : db > -6.f ? nvgRGB(255, 122, 0) : db > -18.f ? nvgRGB(255, 217, 51) : nvgRGB(64, 217, 102);
+}
+
 // TEMPO: 40 .. 240 BPM, with FREE (no grid: the loops run free) at the bottom
 struct LoopTempoQuantity : ParamQuantity {
     std::string getDisplayValueString() override {
@@ -1275,8 +1287,9 @@ struct LTrackBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can le
     LP* mod = NULL;
     int t = 0;
     void draw(const DrawArgs& args) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         char lab[2] = {(char)('1' + t), 0};
-        ptColorButton(args, box.size, mod ? mod->sel() == t : t == 0, lab, 11.f);   // POLISH LOOK
+        nztBankButton(args, box.size, t, mod ? mod->sel() == t : t == 0, lab, 11.f);   // BANK COLOURS (Dec 17 2026): the track keys in their row colours
         ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
@@ -1299,8 +1312,9 @@ struct LPad : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn i
     LP* mod = NULL;
     int r = 0, c = 0;
     void draw(const DrawArgs& args) override {
-        const NVGcolor kIdle = oled::idle();   // POLISH LOOK: one orange on every row, unlit = filled grey, no outline
-        NVGcolor onCol = oled::acc();
+        NztAccentOff fireOff; const int fireP = clamp(r, 0, 7);   // BANK COLOURS (Dec 17 2026, Nick): the pads take the track's colour; empty pads softly lit, hits bright with a glow
+        const NVGcolor kIdle = nvgLerpRGBA(oled::idle(), nztBankCol(fireP), 0.16f);   // POLISH LOOK: one orange on every row, unlit = filled grey, no outline
+        NVGcolor onCol = nvgLerpRGBA(nztBankCol(fireP), nvgRGB(0xff, 0xff, 0xff), 0.15f);
         if (mod && mod->params[LP::MUTE_PARAM + r].getValue() > 0.5f) onCol = nvgLerpRGBA(kIdle, onCol, 0.35f);   // muted: faded
         bool has = false, head = false, rec = false, sel = false;
         if (mod && mod->pend[r] == c && mod->blink < 0.125f) head = true;
@@ -1380,6 +1394,7 @@ void randMenu(LP* m, int s) {
 struct LRandBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
     LP* mod = NULL;
     void draw(const DrawArgs& args) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         bool on = mod ? mod->randAll : false;
         nvgBeginPath(args.vg);   // POLISH LOOK: orange while on, filled grey else, no outline (was green)
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.4f);
@@ -1419,6 +1434,7 @@ struct LArrowBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can le
     LP* mod = NULL;
     bool up = true;
     void draw(const DrawArgs& args) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.4f);
@@ -1451,6 +1467,7 @@ struct LChopDisplay : OpaqueWidget {
     const float y0 = 19.f;
     float segH() { return (box.size.y - 3.f - y0) / 8.f; }
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
         oled::box(args, W, H);
@@ -1504,6 +1521,7 @@ struct LInBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn
     int param = 0;
     bool mute = false;   // (the MON button)
     void draw(const DrawArgs& args) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         bool on = mod ? (mod->params[param].getValue() > 0.5f) != mute : mute;
         nvgBeginPath(args.vg);   // POLISH LOOK: orange when lit, filled grey else, no outline (MON was cyan)
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.4f);
@@ -1540,9 +1558,11 @@ struct LMonLed : TransparentWidget {
         nvgFill(args.vg);
     }
     void draw(const DrawArgs& args) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         if (!lit()) dot(args, nvgRGB(0x22, 0x22, 0x24));   // POLISH LOOK: a neutral dark lens
     }
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         if (layer == 1 && lit()) {
             nvgBeginPath(args.vg);
             nvgCircle(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, box.size.x * 1.4f);
@@ -1560,15 +1580,10 @@ struct LMuteBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can lea
     LP* mod = NULL;
     int t = 0;
     void draw(const DrawArgs& args) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         bool on = mod ? mod->params[LP::MUTE_PARAM + t].getValue() > 0.5f : false;
-        ptColorButton(args, box.size, on, NULL, 9.f);   // POLISH LOOK
-        std::shared_ptr<window::Font> font = APP->window->uiFont;
-        if (!font) return;
-        nvgFontFaceId(args.vg, font->handle);
-        nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, on ? kPlDark : kPlLab);
-        nvgFontSize(args.vg, 5.5f);
-        nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, "MUTE", NULL);
+        // COLOUR PASS (Dec 18 2026, Nick): a muted track lights red, a soft red wash when not muted
+        nztColourKey(args, box.size, nvgRGB(0xd8, 0x2a, 0x1e), on, "MUTE", 5.5f, false, 0.22f);
         ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
@@ -1612,6 +1627,7 @@ struct LGainStrip : app::ParamWidget {
     // the track's colour; its cyan while it monitors (back to its colour as its take closes)
     NVGcolor colour() { return oled::acc(); }   // POLISH LOOK: one orange (was the track's colour, cyan while monitoring)
     void draw(const DrawArgs& args) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
         nvgFillColorRaw(args.vg, oled::tRGB(0x14, 0x14, 0x14));   // LIGHT PANEL: strips stay dark
@@ -1620,10 +1636,10 @@ struct LGainStrip : app::ParamWidget {
         float h = (box.size.y - 3.f) * get();
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 1.5f, box.size.y - 1.5f - h, box.size.x - 3.f, h, 1.f);
-        nvgFillColor(args.vg, nvgLerpRGBA(oled::idle(), col, 0.8f));
-        nvgFill(args.vg);   // POLISH LOOK: no frame
+        nztFireAlong(args.vg, box.size.y - 1.5f, 1.5f, true, 1.5f, box.size.x - 1.5f, 240, 0.05f, 0.75f); (void) col;   // FIRE: the strip burns red .. orange up its height
     }
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         // the input (IN) or output (LVL) level, over the fill (it brightens the fill, and shows faintly above it)
@@ -1721,7 +1737,7 @@ const float kH = yTrans + kTransH + 0.6f;
 
 // a track's own colour on the screen: the colour of its pads and its 1-8 button
 // POLISH LOOK: neutral light grey (was the track's own colour); the selected one is orange where it is drawn
-NVGcolor trackCol(int t, int a = 255) { (void) t; return oled::grey(0xd6, a); }
+NVGcolor trackCol(int t, int a = 255) { return nztBankCol(t, a); }   // BANK COLOURS (Dec 18 2026, Nick): each track in its bank colour, as its pad row and key
 
 NVGcolor stateColor(int st) {
     return st == EchoLooper::REC || st == EchoLooper::DUB ? kRecRed
@@ -1738,7 +1754,7 @@ struct LScreen : TransparentWidget {
         return module && module->laneMon(t) ? nvgTransRGBA(kMonRamp[t], (unsigned char)a) : trackCol(t, a);
     }
     // POLISH LOOK: the selected lane (or one monitoring) orange, the others light grey
-    NVGcolor laneColS(int t, bool sel, int a) { return sel ? oled::acc(a) : laneCol(t, a); }
+    NVGcolor laneColS(int t, bool sel, int a) { return sel ? trackCol(t, a) : laneCol(t, a); }   // (the selected lane keeps its colour, drawn brighter)
 
     // the spectrum views: kBands log-spaced bands, 30 Hz .. 16 kHz, each 0..1 on the screen
     enum { kFft = LP::kScope, kBands = 48 };
@@ -1818,6 +1834,7 @@ struct LScreen : TransparentWidget {
     }
 
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztAccentOff screenOff;   // BANK COLOURS (Dec 18 2026): the screen shows the tracks' own colours (no fire / theme turn)
         if (layer != 1) return;
         int view = module ? module->laneView() : 0;
         if (module && view == 1) updateStatic();
@@ -2263,9 +2280,9 @@ struct LScreen : TransparentWidget {
             while (b < n && in[b]) b++;
             nvgSave(args.vg);
             nvgIntersectScissor(args.vg, x0 + a * cw, yc - hh - 2.f, (b - a) * cw, 2.f * hh + 4.f);
-            nvgFillColor(args.vg, laneColS(t, sel, sel ? 120 : 85));
+            nvgFillColor(args.vg, laneColS(t, sel, sel ? 150 : 95));   // BANK COLOURS: the playing part in the track's colour (selected brightest)
             nvgFill(args.vg);
-            nvgStrokeColor(args.vg, laneColS(t, sel, sel ? 235 : 180));
+            nvgStrokeColor(args.vg, laneColS(t, sel, sel ? 235 : 170));
             nvgStrokeWidth(args.vg, 0.6f);
             nvgStroke(args.vg);
             nvgRestore(args.vg);
@@ -2398,6 +2415,7 @@ struct LTile : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn 
     LP* mod = NULL;
     int t = 0;
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         if (layer != 1) return;
         const EchoLooper* lp = mod ? &mod->loop[t] : NULL;
         bool sel = mod ? mod->sel() == t : t == 0;
@@ -2406,9 +2424,14 @@ struct LTile : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn 
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.5f);
-        bool has = lp ? lp->len > 0 : previewHas(t);   // POLISH LOOK: selected = orange; holds a recording = a lighter grey; no outline
-        nvgFillColor(args.vg, sel ? oled::acc() : rec ? nvgLerpRGBA(oled::offFill(), kRecRed, 0.55f)
-                              : has ? nvgRGB(0x33, 0x33, 0x36) : oled::offFill());
+        bool has = lp ? lp->len > 0 : previewHas(t);
+        // BANK COLOURS (Dec 18 2026, Nick): the tile in its track's colour, softly lit (fainter while empty); the selected one
+        // bright with a glow; recording stays red
+        NztAccentOff tileOff;
+        NVGcolor tc = nztBankCol(t);
+        if (sel && !rec) { nztPadGlow(args.vg, box.size, tc); nvgBeginPath(args.vg); nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.5f); }
+        nvgFillColor(args.vg, rec ? nvgLerpRGBA(oled::offFill(), kRecRed, sel ? 0.85f : 0.55f) : sel ? nvgLerpRGBA(tc, nvgRGB(0xff, 0xff, 0xff), 0.15f)
+                              : nvgLerpRGBA(oled::offFill(), tc, has ? 0.28f : 0.14f));
         nvgFill(args.vg);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
@@ -2418,7 +2441,7 @@ struct LTile : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn 
         nvgFontSize(args.vg, 10.f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
         // the number: its cyan while the track monitors, back to its colour as the take closes
-        nvgFillColor(args.vg, sel ? oled::ink() : mod && mod->trackMon(t) ? kMonRamp[t] : rec ? oled::amber() : trackCol(t));
+        nvgFillColor(args.vg, sel ? (t < 5 ? oled::ink() : nvgRGB(0xff, 0xf4, 0xe8)) : mod && mod->trackMon(t) ? kMonRamp[t] : rec ? oled::amber() : nztBankInk(t));
         nvgText(args.vg, 3.f, 2.5f, num, NULL);
         nvgFontSize(args.vg, 7.f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BOTTOM);
@@ -2472,6 +2495,7 @@ struct LSceneCell : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can l
     int k = 0;
     double confirmT = -1.0;   // when this scene was last stored to (the confirm blink)
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         if (layer != 1) return;
         bool store = k < 0;
         bool armed = mod && mod->storeArm;
@@ -2542,9 +2566,12 @@ struct LTintCell : oled::Cell {
     float labelY = 0.5f;
     bool inset = false;
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
+        if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize); return; }   // COLOUR PASS (Dec 18 2026)
+        if (nztTransportKey(args, box.size, label, on, fontSize)) return;   // TRANSPORT KEYS (Dec 18 2026): REC red, PLAY green
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
@@ -2610,6 +2637,7 @@ struct LMidiDisplay : TransparentWidget {
         nvgText(args.vg, x, mm2px(y0 + 4.2f), dev.c_str(), NULL);
     }
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
         oled::box(args, W, H);
@@ -2633,6 +2661,10 @@ struct LMidiDisplay : TransparentWidget {
 };
 
 struct SynTHBloKLoopWidget : ModuleWidget {
+    // FIRE (Dec 17 2026, Nick: "finish adding the theme to the rest of the loop module"): everything MTX-LOOP draws in
+    // code (knob rings, header line, labels, plates) is fire too; its panel art still follows the colour theme
+    void draw(const DrawArgs& args) override { NztFireMode fireMode; ModuleWidget::draw(args); }
+    void drawLayer(const DrawArgs& args, int layer) override { NztFireMode fireMode; ModuleWidget::drawLayer(args, layer); }
     oled::Cell* undoCell = NULL;
     oled::Cell* lenCell[kLenN] = {};
 
@@ -2709,12 +2741,7 @@ struct SynTHBloKLoopWidget : ModuleWidget {
         rb->box.size = mm2px(Vec(7.6f, 6.6f)); rb->mod = module;
                 rb->module = module; rb->paramId = LP::MM_RAND_PARAM; rb->initParamQuantity();
         addParam(rb);
-        {   // (Dec 17 2026) the track-out plate (sits on the light strip: inverts like the others)
-            PTOutPlate* tp = createWidget<PTOutPlate>(mm2px(Vec(DX + 69.6f - 4.475f, 17.3f)));
-            tp->box.size = mm2px(Vec(2.f * 4.475f, 79.1f - 17.3f));
-            addChild(tp);
-        }
-        //   // (Nov 29 2026) house output plate: the track outs (POLISH LOOK: solid orange edge)
+        ptOutPlate(this, DX + 69.6f - 4.475f, 17.3f, DX + 69.6f + 4.475f, 79.1f);   // (Nov 29 2026) house output plate: the track outs (POLISH LOOK: solid orange edge)
         label(DX + 69.6f, 18.5f, "OUT");
         for (int r = 0; r < kTracks; r++)
             addOutput(createOutputCentered<SmallJack>(mm2px(Vec(DX + 69.6f, 22.8f + 7.4f * r)), module, LP::OUT_OUTPUT + r));
@@ -2762,6 +2789,7 @@ struct SynTHBloKLoopWidget : ModuleWidget {
             c->box.size = mm2px(Vec(ls::kLenW, ls::kInfoCellH)); c->module = module;
             c->label = kLenName[i]; c->setTo = kLenBeats[i]; c->fontSize = 6.f;
             c->tint = oled::tRGB(0xf0, 0x50, 0x3c);
+            c->keyTint = true; c->keyCol = nztRampCol(i / float(kLenN - 1));   // COLOUR PASS (Dec 18 2026): yellow -> red
             addParam(c);
             lenCell[i] = c;
         }
@@ -2876,7 +2904,6 @@ struct SynTHBloKLoopWidget : ModuleWidget {
         {   // POLISH LOOK: the house output plate with a solid orange edge (lift 22 on the #0b0b0b box, as before)
             PTOutPlate* op = createWidget<PTOutPlate>(mm2px(Vec(DX + 206.725f, 106.3f)));
             op->lift = 22;
-            op->darkCard = true;   // (Dec 17 2026) on the #0b0b0b box, dark on the light face too
             op->box.size = mm2px(Vec(226.275f - 206.725f, 119.9f - 106.3f));
             addChild(op);
         }

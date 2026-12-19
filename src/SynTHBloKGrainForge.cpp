@@ -120,7 +120,7 @@ struct PolGK : nztgk::GrayKnob<K> {
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
-            (nvgStrokeColor)(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
             nvgStroke(args.vg);
         }
     }
@@ -133,7 +133,7 @@ struct PolOutPlate : NztOutPlate {
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
-        (nvgStrokeColor)(a.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeColorRaw(a.vg, nvgRGB(0xff, 0x7a, 0x00));
         nvgStrokeWidth(a.vg, sw);
         nvgStroke(a.vg);
     }
@@ -483,7 +483,226 @@ struct PolSeqScreen : GFSeqScreen {
     }
 };
 
-// gfAddPanel() (SynTHBloKGrainForge.hpp) with the parts above: the same positions, sizes, params, lights and jacks.
+// ===== HYBRID (Dec 18 2026, Nick: "a hybrid version with knobs and jacks with the OLED option"; every knob kept) =====
+// TWO COLOURS (Nick: "one color for the buttons and one color for the throw and sequencer"): the keys in bank colour 2,
+// THROW + the filter SEQ in bank colour 4; the filter's STG / TYPE keys keep their yellow -> red steps.
+static NVGcolor gfKeyCol() { return nztBankCol(1); }
+static NVGcolor gfStepCol() { return nztBankCol(3); }
+
+// a toggle key (stage ON, RND, FREEZE, BYP) in the key colour: soft wash = off, bright + glow = on
+struct GfKey : app::ParamWidget {
+    const char* label = "";
+    bool previewOn = false;   // lit in the module browser's picture (the stage ON keys)
+    float fs = 7.f, soft = 0.28f;
+    void draw(const DrawArgs& args) override {
+        ParamQuantity* pq = getParamQuantity();
+        nztColourKey(args, box.size, gfKeyCol(), pq ? pq->getValue() > 0.5f : previewOn, label, fs, false, soft);
+    }
+    void onButton(const ButtonEvent& e) override {
+        if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
+            if (module && getParamQuantity()) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn
+            if (ParamQuantity* pq = getParamQuantity()) pq->setValue(pq->getValue() > 0.5f ? 0.f : 1.f);
+            e.consume(this);
+            return;
+        }
+        ParamWidget::onButton(e);
+    }
+    void onDoubleClick(const DoubleClickEvent& e) override {}
+};
+
+// a throw step in the step colour; the step that plays shows lighter
+struct GfStep : GFButton {
+    void draw(const DrawArgs& args) override {
+        ParamQuantity* pq = getParamQuantity();
+        bool lit = pq && pq->getValue() > 0.5f;
+        nztColourKey(args, box.size, gfStepCol(), lit, "", 6.f);
+        if (gf && playIdx >= 0 && gf->step == playIdx) {
+            nvgBeginPath(args.vg); nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.3f);
+            nvgFillColor(args.vg, nvgRGBA(255, 255, 255, 70)); nvgFill(args.vg);
+        }
+    }
+};
+
+// THROW's RND: a key-coloured key that flashes
+struct GfThrowRoll : GFThrowRoll {
+    void draw(const DrawArgs& args) override {
+        nztColourKey(args, box.size, gfKeyCol(), flash > 0.3f, "RND", 5.5f, false, 0.22f);
+        flash = std::max(0.f, flash - 0.08f);
+    }
+};
+
+// three-way picker: PULSE LP / BP / HP in the key colour; the filter's STG / TYPE on the yellow -> red ramp
+struct GfPick : GFModeButton {
+    bool ramp = false;
+    void draw(const DrawArgs& args) override {
+        ParamQuantity* pq = getParamQuantity();
+        int sel = pq ? clamp((int) std::round(pq->getValue()), 0, 2) : 0;
+        float w = vertical ? box.size.x : box.size.x / 3.f, h = vertical ? box.size.y / 3.f : box.size.y;
+        for (int i = 0; i < 3; i++) {
+            float x0 = vertical ? 0.f : i * w, y0 = vertical ? i * h : 0.f;
+            nvgSave(args.vg);
+            nvgTranslate(args.vg, x0 + (vertical ? 0.f : 0.5f), y0 + (vertical ? 0.5f : 0.f));
+            nztColourKey(args, Vec(vertical ? w : w - 1.f, vertical ? h - 1.f : h), ramp ? nztRampCol(i / 2.f) : gfKeyCol(), i == sel, names[i], 7.f);
+            nvgRestore(args.vg);
+        }
+    }
+};
+
+// filter SEQ: the bars in the step colour (same clicks and painting)
+struct GfSeqScreen : GFSeqScreen {
+    void drawLayer(const DrawArgs& args, int layer) override {
+        if (layer != 1) return;
+        float W = box.size.x, H = box.size.y, x0 = barX0();
+        oled::box(args, W, H);
+        int trig = module ? clamp(module->slot(G::FLT_TRIG_PARAM), 0, kTrigCount - 1) : TRIG_SEQ;
+        bool seqMode = trig == TRIG_SEQ;
+        float ev = module ? clamp(module->fltEnvOut, 0.f, 1.f) : 0.f;
+        NVGcolor sc = gfStepCol();
+        nvgBeginPath(args.vg); nvgRect(args.vg, 2.f, H - 3.f, (x0 - 4.f) * ev, 1.5f);
+        nvgFillColor(args.vg, nvgTransRGBA(sc, 220)); nvgFill(args.vg);
+        auto font = uiFont();
+        if (font) {
+            nvgFontFaceId(args.vg, font->handle);
+            nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgFontSize(args.vg, 6.f); nvgFillColor(args.vg, oled::dim());
+            nvgText(args.vg, x0 * 0.5f, H * 0.28f, "TRIG", NULL);
+            nvgFontSize(args.vg, 7.5f); nvgFillColor(args.vg, oled::amber());
+            nvgText(args.vg, x0 * 0.5f, H * 0.62f, kTrigName[trig], NULL);
+        }
+        float bw = (W - x0 - 2.f) / G::kSeqMax;
+        int len = module ? module->seqLen : 16, pos = module ? module->seqPos : -1;
+        for (int i = 0; i < G::kSeqMax; i++) {
+            bool on = module ? module->seqOn[i] : i % 2 == 0;
+            float lv = module ? module->seqLvl[i] : 0.5f;
+            float bx = x0 + i * bw + 0.6f, bh = 1.5f + lv * (H - 4.5f);
+            int a = i >= len ? 40 : seqMode ? 255 : 110;
+            nvgBeginPath(args.vg); nvgRect(args.vg, bx, H - 1.5f - bh, bw - 1.2f, bh);
+            if (on) nvgFillColor(args.vg, i == pos && seqMode ? nvgRGBA(255, 240, 200, a) : nvgTransRGBA(sc, a * 9 / 10));
+            else nvgFillColor(args.vg, oled::grey(0xb4, a / 5));
+            nvgFill(args.vg);
+            if (i % 4 == 0) {
+                nvgBeginPath(args.vg); nvgRect(args.vg, bx, H - 1.2f, bw - 1.2f, 0.6f);
+                nvgFillColor(args.vg, oled::grey(0xb4, 90)); nvgFill(args.vg);
+            }
+        }
+    }
+};
+
+// THE SCREEN across the top: line 1 the chain (each stage's pick, its name in its colour); line 2 BPM, the meters and
+// four click-through settings (< value >): CYCLE, GLIDE, PRESET, TRIG. Click the arrows (or scroll) to step them.
+struct GfScreen : GFStatus {
+    std::function<std::string()> pick[5];
+    static constexpr float kX0 = 3.4f;   // the screen's left edge on the panel (mm)
+    struct Stepper { float x, w; const char* name; };
+    static const Stepper* steppers() {
+        static const Stepper s[4] = {{58.3f - kX0, 28.5f, "CYCLE"}, {92.1f - kX0, 28.5f, "GLIDE"}, {126.f - kX0, 28.5f, "PRESET"}, {162.6f - kX0, 33.9f, "TRIG"}};
+        return s;
+    }
+    int value(int k) {
+        typedef SynTHBloKGrainForge G;
+        if (!module) return k == 0 ? 2 : k == 1 ? 2 : k == 2 ? 0 : TRIG_SEQ;
+        if (k == 0) return clamp(module->slot(G::RND_DIV_PARAM), 0, kRndDivCount - 1);
+        if (k == 1) return clamp(module->slot(G::RND_GLIDE_PARAM), 0, kRndGlideCount - 1);
+        if (k == 2) return clamp(module->slot(G::PRESET_PARAM), 0, kPresetCount);
+        return clamp(module->slot(G::FLT_TRIG_PARAM), 0, kTrigCount - 1);
+    }
+    const char* valueName(int k) {
+        int v = value(k);
+        if (k == 0) return kRndDivName[v];
+        if (k == 1) return kRndGlideName[v];
+        if (k == 2) return GFPresetBar::nameOf(v);
+        return kTrigName[v];
+    }
+    void step(int k, int d) {
+        typedef SynTHBloKGrainForge G;
+        if (!module) return;
+        int id = k == 0 ? G::RND_DIV_PARAM : k == 1 ? G::RND_GLIDE_PARAM : k == 2 ? G::PRESET_PARAM : G::FLT_TRIG_PARAM;
+        int n = k == 0 ? kRndDivCount : k == 1 ? kRndGlideCount : k == 2 ? kPresetCount + 1 : kTrigCount;
+        module->params[id].setValue((float) ((value(k) + d + n) % n));
+    }
+    int stepperAt(Vec p) {
+        float xm = p.x / mm2px(1.f), ym = p.y / mm2px(1.f);
+        if (ym < 7.f) return -1;
+        for (int k = 0; k < 4; k++) if (xm >= steppers()[k].x && xm < steppers()[k].x + steppers()[k].w) return k;
+        return -1;
+    }
+    void drawLayer(const DrawArgs& args, int layer) override {
+        if (layer != 1) return;
+        NztKeepDark keepDark;   // the screen stays dark on the light face
+        typedef SynTHBloKGrainForge G;
+        float W = box.size.x, H = box.size.y;
+        oled::box(args, W, H);
+        auto font = uiFont(); if (!font) return;
+        nvgFontFaceId(args.vg, font->handle);
+        NVGcontext* vg = args.vg;
+        auto mm = [](float v) { return mm2px(v); };
+        static const char* const SN[5] = {"SHUFFLE", "GLITCH", "ROBOT", "PULSE", "WARP DELAY"};
+        static const int ON[5] = {G::SH_ON_PARAM, G::GL_ON_PARAM, G::RB_ON_PARAM, G::PU_ON_PARAM, G::DL_ON_PARAM};
+        for (int i = 0; i < 5; i++) {
+            float c0 = 2.f + i * 39.75f - kX0, c1 = c0 + 38.8f;
+            bool lit = !module || module->on(ON[i]);
+            NVGcolor col = nztBankCol(i);
+            nvgFontSize(vg, 6.f); nvgFillColor(vg, lit ? col : nvgTransRGBA(col, 90));
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE); nvgText(vg, mm(c0 + 3.f), mm(2.15f), SN[i], NULL);
+            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE); nvgText(vg, mm(c1 - 3.f), mm(2.15f), lit ? "ON" : "OFF", NULL);
+            std::string s = pick[i] ? pick[i]() : "";
+            nvgFontSize(vg, 7.6f); nvgFillColor(vg, lit ? oled::grey(0xe6) : oled::grey(0x70));
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE); nvgText(vg, mm(c0 + 3.f), mm(5.1f), s.c_str(), NULL);
+            if (i < 4) {
+                nvgFontSize(vg, 10.f); nvgFillColor(vg, oled::grey(0x6e)); nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                nvgText(vg, mm(c1 + 0.55f), mm(3.6f), "\xe2\x80\xba", NULL);
+            }
+        }
+        nvgBeginPath(vg); nvgRect(vg, mm(2.f), mm(7.f), W - mm(4.f), 0.6f); nvgFillColor(vg, oled::grey(0xb4, 22)); nvgFill(vg);
+        // BPM (or STEP when clocked)
+        char bpm[32] = "120.0 BPM", sub[48] = "INTERNAL";
+        if (module && module->inputs[G::CLOCK_INPUT].isConnected()) {
+            if (module->clockPeriod > 0.f && module->sinceClock < 2.f) snprintf(bpm, sizeof bpm, "%.1f BPM", 60.f / (module->clockPeriod * 4.f));
+            else snprintf(bpm, sizeof bpm, "--- BPM");
+            snprintf(sub, sizeof sub, "STEP %d/%d", module->step + 1, G::kThrowSteps);
+        }
+        float yr = mm(9.3f);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        nvgFontSize(vg, 6.4f); nvgFillColor(vg, oled::amber()); nvgText(vg, mm(2.f), yr, bpm, NULL);
+        nvgFontSize(vg, 5.2f); nvgFillColor(vg, oled::dim()); nvgText(vg, mm(15.5f), yr, sub, NULL);
+        // meters (the house LED colours)
+        float lv[2] = {module ? module->meterL : 0.6f, module ? module->meterR : 0.5f};
+        for (int i = 0; i < 2; i++) {
+            float y = mm(8.1f + i * 1.45f);
+            nvgFontSize(vg, 4.2f); nvgFillColor(vg, oled::dim()); nvgText(vg, mm(28.f), y + mm(0.5f), i ? "R" : "L", NULL);
+            bar(args, mm(29.8f), y, mm(22.f), mm(1.05f), lv[i], peak[i]);
+        }
+        // the click-through settings
+        for (int k = 0; k < 4; k++) {
+            const Stepper& s = steppers()[k];
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            nvgFontSize(vg, 5.2f); nvgFillColor(vg, oled::dim()); nvgText(vg, mm(s.x), yr, s.name, NULL);
+            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            nvgFontSize(vg, 6.4f); nvgFillColor(vg, oled::amber()); nvgText(vg, mm(s.x + s.w - 4.6f), yr, valueName(k), NULL);
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE); nvgFontSize(vg, 5.f); nvgFillColor(vg, oled::acc());
+            nvgText(vg, mm(s.x + s.w - 16.f), yr, "\xe2\x97\x80", NULL);
+            nvgText(vg, mm(s.x + s.w - 2.2f), yr, "\xe2\x96\xb6", NULL);
+        }
+    }
+    void onButton(const ButtonEvent& e) override {
+        if (e.action != GLFW_PRESS) return;
+        int k = stepperAt(e.pos);
+        if (k < 0) { GFStatus::onButton(e); return; }   // elsewhere: the meters' peak reset
+        const Stepper& s = steppers()[k];
+        float xm = e.pos.x / mm2px(1.f);
+        if (e.button == GLFW_MOUSE_BUTTON_RIGHT) step(k, -1);
+        else if (e.button == GLFW_MOUSE_BUTTON_LEFT) step(k, xm < s.x + s.w - 10.f ? -1 : 1);
+        e.consume(this);
+    }
+    void onHoverScroll(const HoverScrollEvent& e) override {
+        int k = stepperAt(e.pos);
+        if (k < 0 || e.scrollDelta.y == 0.f) return;
+        step(k, e.scrollDelta.y > 0.f ? 1 : -1);
+        e.consume(this);
+    }
+};
+
+// gfAddPanel() (SynTHBloKGrainForge.hpp) with the parts above: the same params, lights and jacks; HYBRID layout.
 static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
     using namespace rack::componentlibrary;
     auto at = [&](float x, float y) { return mm2px(Vec(x, y)); };
@@ -502,143 +721,150 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
     };
     SynTHBloKGrainForge* m = module;
     typedef SynTHBloKGrainForge G;
-    auto stage = [&](int i, int onParam, const char* name, std::function<std::string()> status) {
-        float x0 = 2.f + i * 39.75f;
-        PolStageDisplay* d = createWidget<PolStageDisplay>(at(x0 + 1.5f, 10.5f));
-        d->box.size = mm2px(Vec(29.3f, 10.f)); d->mod = module; d->onParam = onParam; d->title = name; d->status = status;
-        d->module = module; d->paramId = onParam; d->initParamQuantity();   // MIDI-MAP can learn the stage switch (Dec 3 2026)
-        mw->addParam(d);
-        PolButton* r = createParam<PolButton>(at(x0 + 31.4f, 10.5f), module, G::RND_PARAM + i);
-        r->box.size = mm2px(Vec(5.9f, 10.f)); r->label = "RND";
-        mw->addParam(r);
-        return x0 + 19.4f;   // section centre
+    const float DY = 7.86f;   // the stage knobs sit this much lower than before (the screen moved to the top)
+    auto key = [&](float x, float y, float w, float h, int param, const char* lab, float fs, float soft) {
+        GfKey* k = createParam<GfKey>(at(x, y), module, param);
+        k->box.size = mm2px(Vec(w, h)); k->label = lab; k->fs = fs; k->soft = soft;
+        mw->addParam(k);
     };
 
-    // ---- five stages, left to right in signal order ----
-    float c = stage(0, G::SH_ON_PARAM, "SHUFFLE", [m]() -> std::string {
+    // ---- THE SCREEN ----
+    GfScreen* scr = createWidget<GfScreen>(at(GfScreen::kX0, 9.5f));
+    scr->box.size = mm2px(Vec(195.f, 11.4f)); scr->module = module;
+    scr->pick[0] = [m]() -> std::string {
         int p = m ? clamp(m->slot(G::SH_PATTERN_PARAM), 0, kShufCount - 1) : 0;
         int s = m ? m->shuffle.src : -1;
         char b[24];
         if (s < 0) snprintf(b, sizeof b, "%s  LIVE", kShufName[p]); else snprintf(b, sizeof b, "%s  >%02d", kShufName[p], s + 1);
         return b;
-    });
-    knob(c - 9.f, 29.f, G::SH_PATTERN_PARAM, "PATTERN"); knob(c + 9.f, 29.f, G::SH_AMOUNT_PARAM, "AMOUNT");
-    knob(c - 9.f, 44.f, G::SH_REV_PARAM, "REVERSE");     knob(c + 9.f, 44.f, G::SH_PITCH_PARAM, "OCTAVE");
-    knob(c - 9.f, 59.f, G::SH_LEN_PARAM, "LENGTH");      knob(c + 9.f, 59.f, G::SH_MIX_PARAM, "MIX");
-
-    c = stage(1, G::GL_ON_PARAM, "GLITCH", [m]() -> std::string { return m ? m->glitchEvent : "ROLL 1/16"; });
-    knob(c - 9.f, 29.f, G::GL_CHANCE_PARAM, "CHANCE"); knob(c + 9.f, 29.f, G::GL_ROLL_PARAM, "ROLL");
-    knob(c - 9.f, 44.f, G::GL_REV_PARAM, "REVERSE");   knob(c + 9.f, 44.f, G::GL_STOP_PARAM, "STOP");
-    knob(c - 9.f, 59.f, G::GL_CRUSH_PARAM, "CRUSH");   knob(c + 9.f, 59.f, G::GL_MIX_PARAM, "MIX");
-
-    c = stage(2, G::RB_ON_PARAM, "ROBOT", [m]() -> std::string {
+    };
+    scr->pick[1] = [m]() -> std::string { return m ? m->glitchEvent : "ROLL 1/16"; };
+    scr->pick[2] = [m]() -> std::string {
         int root = m ? m->slot(G::RB_ROOT_PARAM) : 12, ch = m ? clamp(m->slot(G::RB_CHORD_PARAM), 0, 7) : 3;
         return std::string(kNote[root % 12]) + std::to_string(1 + (root + 9) / 12) + " " + kChordName[ch];
-    });
-    knob(c - 9.f, 29.f, G::RB_ROOT_PARAM, "ROOT");   knob(c + 9.f, 29.f, G::RB_CHORD_PARAM, "CHORD");
-    knob(c - 9.f, 44.f, G::RB_VOWEL_PARAM, "VOWEL"); knob(c + 9.f, 44.f, G::RB_RING_PARAM, "RING");
-    knob(c - 9.f, 59.f, G::RB_Q_PARAM, "RES");       knob(c + 9.f, 59.f, G::RB_MIX_PARAM, "MIX");
-
-    c = stage(3, G::PU_ON_PARAM, "PULSE", [m]() -> std::string {
+    };
+    scr->pick[3] = [m]() -> std::string {
         if (m && m->inputs[G::OPEN_INPUT].getVoltage() > 1.f) return "OPEN";
         int p = m ? clamp(m->slot(G::PU_PATTERN_PARAM), 0, kPulseCount - 1) : 3;
         int md = m ? clamp(m->slot(G::PU_MODE_PARAM), 0, 2) : 0;
         return std::string(kPulseName[p]) + "  " + kModeName[md];
-    });
-    knob(c - 13.f, 29.f, G::PU_CUTOFF_PARAM, "CUTOFF");   knob(c, 29.f, G::PU_RES_PARAM, "RES");     knob(c + 13.f, 29.f, G::PU_DEPTH_PARAM, "DEPTH");
-    knob(c - 13.f, 44.f, G::PU_PATTERN_PARAM, "PATTERN"); knob(c, 44.f, G::PU_DECAY_PARAM, "DECAY"); knob(c + 13.f, 44.f, G::PU_MIX_PARAM, "MIX");
-    PolModeButton* mode = createParam<PolModeButton>(at(c - 8.f, 58.f), module, G::PU_MODE_PARAM);
-    mode->box.size = mm2px(Vec(16.f, 6.5f));
-    mw->addParam(mode);
-
-    c = stage(4, G::DL_ON_PARAM, "WARP DELAY", [m]() -> std::string {
+    };
+    scr->pick[4] = [m]() -> std::string {
         int t = m ? clamp(m->slot(G::DL_TIME_PARAM), 0, kDelayCount - 1) : 8;
         float w = m ? m->params[G::DL_WARP_PARAM].getValue() : 0.f;
         char b[24]; snprintf(b, sizeof b, "%s  %+.0f st", kDelayName[t], w);
         return b;
-    });
-    knob(c - 13.f, 29.f, G::DL_TIME_PARAM, "TIME");  knob(c, 29.f, G::DL_FDBK_PARAM, "FDBK");   knob(c + 13.f, 29.f, G::DL_WARP_PARAM, "WARP");
-    knob(c - 13.f, 44.f, G::DL_ROUTE_PARAM, "ROUTE"); knob(c, 44.f, G::DL_TONE_PARAM, "TONE");  knob(c + 13.f, 44.f, G::DL_MIX_PARAM, "ECHO");
-    {   // section header 1.22x bold #ececec (unchanged)
-        GFLabel* l = createWidget<GFLabel>(at(c - 10.f, 56.f - 2.f));
+    };
+    mw->addChild(scr);
+
+    // ---- five stages: an ON key + RND key on top, the knobs as before ----
+    static const char* const SN[5] = {"SHUFFLE", "GLITCH", "ROBOT", "PULSE", "WARP DELAY"};
+    static const int ONP[5] = {G::SH_ON_PARAM, G::GL_ON_PARAM, G::RB_ON_PARAM, G::PU_ON_PARAM, G::DL_ON_PARAM};
+    auto stage = [&](int i) {
+        float x0 = 2.f + i * 39.75f;
+        key(x0 + 2.17f, 24.4f, 22.5f, 4.9f, ONP[i], SN[i], 7.f, 0.28f);
+        if (GfKey* k = dynamic_cast<GfKey*>(mw->getParam(ONP[i]))) k->previewOn = true;
+        key(x0 + 38.8f - 13.f, 24.4f, 10.8f, 4.9f, G::RND_PARAM + i, "RND", 6.5f, 0.22f);
+        return x0 + 19.4f;   // section centre
+    };
+    float c = stage(0);
+    knob(c - 9.f, 29.f + DY, G::SH_PATTERN_PARAM, "PATTERN"); knob(c + 9.f, 29.f + DY, G::SH_AMOUNT_PARAM, "AMOUNT");
+    knob(c - 9.f, 44.f + DY, G::SH_REV_PARAM, "REVERSE");     knob(c + 9.f, 44.f + DY, G::SH_PITCH_PARAM, "OCTAVE");
+    knob(c - 9.f, 59.f + DY, G::SH_LEN_PARAM, "LENGTH");      knob(c + 9.f, 59.f + DY, G::SH_MIX_PARAM, "MIX");
+    c = stage(1);
+    knob(c - 9.f, 29.f + DY, G::GL_CHANCE_PARAM, "CHANCE"); knob(c + 9.f, 29.f + DY, G::GL_ROLL_PARAM, "ROLL");
+    knob(c - 9.f, 44.f + DY, G::GL_REV_PARAM, "REVERSE");   knob(c + 9.f, 44.f + DY, G::GL_STOP_PARAM, "STOP");
+    knob(c - 9.f, 59.f + DY, G::GL_CRUSH_PARAM, "CRUSH");   knob(c + 9.f, 59.f + DY, G::GL_MIX_PARAM, "MIX");
+    c = stage(2);
+    knob(c - 9.f, 29.f + DY, G::RB_ROOT_PARAM, "ROOT");   knob(c + 9.f, 29.f + DY, G::RB_CHORD_PARAM, "CHORD");
+    knob(c - 9.f, 44.f + DY, G::RB_VOWEL_PARAM, "VOWEL"); knob(c + 9.f, 44.f + DY, G::RB_RING_PARAM, "RING");
+    knob(c - 9.f, 59.f + DY, G::RB_Q_PARAM, "RES");       knob(c + 9.f, 59.f + DY, G::RB_MIX_PARAM, "MIX");
+    c = stage(3);
+    knob(c - 13.f, 29.f + DY, G::PU_CUTOFF_PARAM, "CUTOFF");   knob(c, 29.f + DY, G::PU_RES_PARAM, "RES");     knob(c + 13.f, 29.f + DY, G::PU_DEPTH_PARAM, "DEPTH");
+    knob(c - 13.f, 44.f + DY, G::PU_PATTERN_PARAM, "PATTERN"); knob(c, 44.f + DY, G::PU_DECAY_PARAM, "DECAY"); knob(c + 13.f, 44.f + DY, G::PU_MIX_PARAM, "MIX");
+    GfPick* mode = createParam<GfPick>(at(c - 8.f, 58.f + DY), module, G::PU_MODE_PARAM);
+    mode->box.size = mm2px(Vec(16.f, 6.5f));
+    mw->addParam(mode);
+    c = stage(4);
+    knob(c - 13.f, 29.f + DY, G::DL_TIME_PARAM, "TIME");  knob(c, 29.f + DY, G::DL_FDBK_PARAM, "FDBK");   knob(c + 13.f, 29.f + DY, G::DL_WARP_PARAM, "WARP");
+    knob(c - 13.f, 44.f + DY, G::DL_ROUTE_PARAM, "ROUTE"); knob(c, 44.f + DY, G::DL_TONE_PARAM, "TONE");  knob(c + 13.f, 44.f + DY, G::DL_MIX_PARAM, "ECHO");
+    {
+        GFLabel* l = createWidget<GFLabel>(at(c - 10.f, 56.f + DY - 2.f));
         l->box.size = mm2px(Vec(20.f, 4.f)); l->text = "THROW STEPS"; l->header = true;
         mw->addChild(l);
     }
-    PolThrowRoll* roll = createWidget<PolThrowRoll>(at(c + 12.f, 54.4f));   // right edge = throw grid's
+    GfThrowRoll* roll = createWidget<GfThrowRoll>(at(c + 12.f, 54.4f + DY));
     roll->box.size = mm2px(Vec(5.8f, 3.2f)); roll->module = module;
     mw->addChild(roll);
     float bx0 = c - 17.4f;
-    for (int i = 0; i < G::kThrowSteps; i++) {   // two rows: 1-8, 9-16
-        PolButton* b = createParam<PolButton>(at(bx0 + (i % 8) * 4.4f, 58.5f + (i / 8) * 6.5f), module, G::throwParam(i));
+    for (int i = 0; i < G::kThrowSteps; i++) {
+        GfStep* b = createParam<GfStep>(at(bx0 + (i % 8) * 4.4f, 58.5f + DY + (i / 8) * 6.5f), module, G::throwParam(i));
         b->box.size = mm2px(Vec(4.f, 5.5f)); b->playIdx = i; b->gf = module;
         mw->addParam(b);
     }
 
-    // ---- bottom: status + meter, gains, jacks ----
-    PolStatus* st = createWidget<PolStatus>(at(5.f, 79.5f));
-    st->box.size = mm2px(Vec(20.f, 14.f)); st->module = module;
-    mw->addChild(st);
-    PolStatus* mt = createWidget<PolStatus>(at(27.f, 79.5f));
-    mt->box.size = mm2px(Vec(30.f, 14.f)); mt->module = module; mt->part = 1;
-    mw->addChild(mt);
-    PolRndPanel* rp = createWidget<PolRndPanel>(at(59.f, 79.5f));
-    rp->box.size = mm2px(Vec(36.f, 14.f)); rp->module = module;
-    mw->addChild(rp);
-    PolPresetBar* pb = createWidget<PolPresetBar>(at(5.f, 95.5f));   // under BPM, same width
-    pb->box.size = mm2px(Vec(20.f, 8.f)); pb->module = module;
-    mw->addChild(pb);
-    PolSeqScreen* sq = createWidget<PolSeqScreen>(at(27.f, 95.5f));   // filter env TRIG + SEQ, under METER .. RANDOM
+    // ---- bottom: FREEZE + the filter SEQ (left), the master knobs (as before, a little lower) ----
+    const float BY = 6.64f;
+    key(5.4f, 85.4f, 17.9f, 6.5f, G::RND_FREEZE_PARAM, "FREEZE", 7.f, 0.28f);
+    GfSeqScreen* sq = createWidget<GfSeqScreen>(at(25.7f, 83.8f));
     sq->box.size = mm2px(Vec(68.f, 8.f)); sq->module = module;
-    PolButton* byb = createParam<PolButton>(at(97.f, 97.5f), module, G::FLT_BYPASS_PARAM);   // lit = filter bypassed
-    byb->box.size = mm2px(Vec(5.f, 4.f)); byb->label = "BYP";
-    mw->addParam(byb);
     mw->addChild(sq);
-    knob(104.f, 86.5f, G::IN_GAIN_PARAM, "INPUT");
+    knob(104.f, 86.5f + BY, G::IN_GAIN_PARAM, "INPUT");
     auto midKnob = [&](float x, float y, int param, const char* name) {
-        mw->addChild(PolTicks::create(Vec(x, y), 13.5f / 11.f));   // scaled with the ring
+        mw->addChild(PolTicks::create(Vec(x, y), 13.5f / 11.f));
         PolRing* r = createWidget<PolRing>(at(x - 6.75f, y - 6.75f));
         r->box.size = mm2px(Vec(13.5f, 13.5f)); r->module = module; r->param = param;
         mw->addChild(r);
         mw->addParam(createParamCentered<NztGK_M>(at(x, y), module, param));
         label(x, y + 8.5f, name);
     };
-    midKnob(118.f, 84.f, G::FILTER_PARAM, "FILTER");
-    knob(132.f, 84.f, G::FLT_RES_PARAM, "RES");
-    knob(145.f, 84.f, G::FLT_ENV_PARAM, "ENV");
+    midKnob(118.f, 84.f + BY, G::FILTER_PARAM, "FILTER");
+    knob(132.f, 84.f + BY, G::FLT_RES_PARAM, "RES");
+    knob(145.f, 84.f + BY, G::FLT_ENV_PARAM, "ENV");
     static const char* const stageNames[3] = {"1", "2", "3"};
-    PolModeButton* stg = createParam<PolModeButton>(at(151.5f, 77.5f), module, G::FLT_STAGES_PARAM);
-    stg->box.size = mm2px(Vec(5.5f, 13.5f)); stg->names = stageNames; stg->vertical = true;
+    GfPick* stg = createParam<GfPick>(at(151.5f, 77.5f + BY), module, G::FLT_STAGES_PARAM);
+    stg->box.size = mm2px(Vec(5.5f, 13.5f)); stg->names = stageNames; stg->vertical = true; stg->ramp = true;
     mw->addParam(stg);
-    label(154.25f, 93.f, "STG");
-    PolModeButton* typ = createParam<PolModeButton>(at(158.f, 77.5f), module, G::FLT_MODE_PARAM);
-    typ->box.size = mm2px(Vec(7.f, 13.5f)); typ->vertical = true;   // LP / BP / HP
+    label(154.25f, 93.f + BY, "STG");
+    GfPick* typ = createParam<GfPick>(at(158.f, 77.5f + BY), module, G::FLT_MODE_PARAM);
+    typ->box.size = mm2px(Vec(7.f, 13.5f)); typ->vertical = true; typ->ramp = true;   // LP / BP / HP
     mw->addParam(typ);
-    label(161.5f, 93.f, "TYPE");
+    label(161.5f, 93.f + BY, "TYPE");
+    midKnob(174.f, 86.5f + BY, G::DRYWET_PARAM, "DRY / WET");
+    knob(191.f, 86.5f + BY, G::OUT_GAIN_PARAM, "OUTPUT");
+
+    // ---- bottom centre: BYP + the filter ADSR + V (moved down, Nick Dec 18) ----
+    const float AX = -32.66f, AY = 105.14f + 10.57f;   // the A D S R row's new centre line
+    key(71.8f - 2.5f, AY - 2.f + 0.4f, 5.f, 4.f, G::FLT_BYPASS_PARAM, "BYP", 6.f, 0.28f);   // lit = filter bypassed
     const int adsr[4] = {G::FLT_ATK_PARAM, G::FLT_DEC_PARAM, G::FLT_SUS_PARAM, G::FLT_REL_PARAM};
     const char* an[4] = {"A", "D", "S", "R"};
     for (int i = 0; i < 4; i++) {
-        float x = 120.f + i * 10.f;
-        mw->addParam(createParamCentered<NztGK_T>(at(x, 98.5f), module, adsr[i]));
-        label(x - 4.6f, 98.5f, an[i]);
+        float x = 120.f + AX + i * 10.f;
+        mw->addParam(createParamCentered<NztGK_T>(at(x, AY), module, adsr[i]));
+        label(x - 4.6f, AY, an[i]);
+        mw->addChild(createLightCentered<GFMicroLight<RedGreenBlueLight>>(at(x, AY + 4.7f), module, G::ADSR_LED + i * 3));
     }
-    for (int i = 0; i < 4; i++)   // stage LEDs under the trimpots
-        mw->addChild(createLightCentered<GFMicroLight<RedGreenBlueLight>>(at(120.f + i * 10.f, 103.2f), module, G::ADSR_LED + i * 3));
-    mw->addParam(createParamCentered<NztGK_T>(at(161.f, 98.5f), module, G::FLT_AMP_PARAM));   // env -> level
-    label(156.2f, 98.5f, "V");
-    midKnob(174.f, 86.5f, G::DRYWET_PARAM, "DRY / WET");
-    knob(191.f, 86.5f, G::OUT_GAIN_PARAM, "OUTPUT");
+    mw->addParam(createParamCentered<NztGK_T>(at(161.f + AX, AY), module, G::FLT_AMP_PARAM));   // env -> level
+    label(156.2f + AX, AY, "V");
 
-    const char* jn[9] = {"IN L", "IN R", "CLOCK", "RESET", "OPEN", "GLITCH", "GATE", "L", "R"};
-    const float jx[9] = {12.f, 24.f, 46.f, 73.75f, 101.5f, 129.25f, 157.f, 181.2f, 191.2f};
-    polOutPlate(mw, 176.18f, 103.8f, 176.18f + 20.04f, 103.8f + 13.9f);   // house output plate, solid orange edge
-    label(186.2f, 106.f, "OUT");
-    for (int i = 0; i < 9; i++) {
-        float x = jx[i];
-        label(x, 106.f, jn[i]);
-        Vec p = at(x, 113.f);
-        if (i < 7) mw->addInput(createInputCentered<BlackJack>(p, module, i));
-        else mw->addOutput(createOutputCentered<BlackJack>(p, module, i - 7));
+    // ---- JACKS (Nick Dec 18): the CV row on the left above the audio inputs; the outputs on the right, level with them ----
+    const char* cvn[5] = {"CLOCK", "RESET", "OPEN", "GLITCH", "GATE"};
+    for (int k = 0; k < 5; k++) {
+        float x = 12.2f + k * 13.f;
+        label(x, 97.8f, cvn[k]);
+        mw->addInput(createInputCentered<BlackJack>(at(x, 103.8f), module, G::CLOCK_INPUT + k));
     }
+    const char* inn[2] = {"IN L", "IN R"};
+    for (int k = 0; k < 2; k++) {
+        float x = 12.2f + k * 13.f;
+        label(x, 111.9f, inn[k]);
+        mw->addInput(createInputCentered<BlackJack>(at(x, 117.3f), module, G::IN_L_INPUT + k));
+    }
+    polOutPlate(mw, 176.18f, 109.4f, 176.18f + 20.04f, 122.2f);   // house output plate
+    label(186.1f, 111.9f, "OUT");
+    label(181.f, 111.9f, "L"); label(191.1f, 111.9f, "R");
+    mw->addOutput(createOutputCentered<BlackJack>(at(181.f, 117.3f), module, G::OUT_L_OUTPUT));
+    mw->addOutput(createOutputCentered<BlackJack>(at(191.1f, 117.3f), module, G::OUT_R_OUTPUT));
 }
 
 struct SynTHBloKGrainForgeWidget : ModuleWidget {

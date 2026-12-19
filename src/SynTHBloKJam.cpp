@@ -611,6 +611,7 @@ struct JSPad : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn 
     int r = 0, c = 0;
     JSPad() { box.size = mm2px(Vec(6.6f, 6.6f)); }
     void draw(const DrawArgs& args) override {
+        NztAccentOff fireOff; const int fireP = mod ? clamp(mod->curPat(), 0, 7) : 0;   // BANK COLOURS (Dec 17 2026, Nick): the pads take the current pattern's colour; empty pads softly lit, hits bright with a glow
         bool on = mod ? mod->pat[mod->curPat()][r][c] : ((r == 0 && (c % 4) == 0) || (r == 1 && c == 4) || (r == 3 && (c % 2) == 1));
         bool playing = mod && mod->step >= 0 && mod->step == c;
         // All pads take the loaded page's colour; empty pads look like that page button's
@@ -619,11 +620,13 @@ struct JSPad : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn 
         // POLISH LOOK: one orange on every page, unlit = filled grey, no outline; an accented step's column is a lighter
         // grey (was a soft white outline) and its hits get a light core, as on MTX-DRUM
         bool accented = mod ? mod->acc[p][c] : (c % 4 == 0);
-        NVGcolor idle = accented ? nvgRGB(0x3a, 0x3a, 0x3e) : m1Idle(), col = m1Acc(), onCol = col;
+        NVGcolor idle = accented ? nvgRGB(0x3a, 0x3a, 0x3e) : m1Idle(), col = nztBankCol(fireP), onCol = col;
+        idle = nvgLerpRGBA(idle, nztBankCol(fireP), 0.16f); onCol = nvgLerpRGBA(onCol, nvgRGB(0xff, 0xff, 0xff), 0.15f);   // BANK COLOURS: soft-lit empties, bright hits
         if (mod && !mod->trackOn(r)) {   // muted track: faded
             col = nvgLerpRGBA(idle, col, 0.35f);
             onCol = nvgLerpRGBA(idle, onCol, 0.35f);
         }
+        if (on) nztPadGlow(args.vg, box.size, onCol);   // BANK COLOURS: a lit hit glows
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
         NVGcolor fill = on ? onCol : idle;
@@ -758,7 +761,7 @@ struct JPatBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can lear
     JPatBtn() { box.size = mm2px(Vec(6.6f, 6.6f)); }
     void draw(const DrawArgs& args) override {
         bool sel = mod ? mod->curPat() == p : p == 0;
-        drawColorButton(args, box.size, p, sel, (char)('1' + p), 11.f);
+        { char jl[2] = {(char)('1' + p), 0}; nztBankButton(args, box.size, p, sel, jl, 11.f); }   // BANK COLOURS (Dec 17 2026)
         ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
@@ -828,7 +831,7 @@ struct JBankSq : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can lear
     JBankSq() { box.size = mm2px(Vec(4.8f, 6.6f)); }
     void draw(const DrawArgs& args) override {
         bool sel = mod ? mod->bank() == b : b == 0;
-        drawColorButton(args, box.size, b, sel, (char)('A' + b), 9.f);
+        { char jl[2] = {(char)('A' + b), 0}; nztBankButton(args, box.size, b, sel, jl, 9.f); }   // BANK COLOURS (Dec 17 2026)
         ParamWidget::draw(args);   // MIDI-MAP indicator
     }
     void onButton(const ButtonEvent& e) override {
@@ -878,6 +881,7 @@ struct JAmberBtn : app::ParamWidget, oled::StateRedirect {
     }
     void draw(const DrawArgs& args) override {
         bool on = lit();   // POLISH LOOK: lit = filled orange with dark ink (RUN too), unlit = filled grey, no outline
+        if (nztTransportKey(args, box.size, label, on, fontSize, jackPatched())) return;   // TRANSPORT KEYS (Dec 18 2026)
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.4f);
         nvgFillColor(args.vg, on ? m1Acc() : m1Off());
@@ -1311,6 +1315,10 @@ struct M1Cell : oled::Cell {
 };
 
 struct SynTHBloKJamWidget : ModuleWidget {
+    // FIRE (Dec 17 2026, Nick: "apply to all MTX / 8x8 grid modules"): everything this module draws in code (pads,
+    // buttons, readouts, sliders, knob rings, header line) is fire; its panel art still follows the colour theme
+    void draw(const DrawArgs& args) override { NztFireMode fireMode; ModuleWidget::draw(args); }
+    void drawLayer(const DrawArgs& args, int layer) override { NztFireMode fireMode; ModuleWidget::drawLayer(args, layer); }
     Widget* firstRowKnob = NULL;   // (MTX-1: the LINK art goes under the knob row)
     void onButton(const ButtonEvent& e) override {   // clicking the module hands it the JAM
         SynTHBloKJam* m = getModule<SynTHBloKJam>();

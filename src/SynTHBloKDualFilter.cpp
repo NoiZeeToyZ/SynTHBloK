@@ -460,7 +460,7 @@ struct PolGK : nztgk::GrayKnob<K> {
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
-            (nvgStrokeColor)(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
             nvgStroke(args.vg);
         }
     }
@@ -473,7 +473,7 @@ struct PolOutPlate : NztOutPlate {
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
-        (nvgStrokeColor)(a.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeColorRaw(a.vg, nvgRGB(0xff, 0x7a, 0x00));
         nvgStrokeWidth(a.vg, sw);
         nvgStroke(a.vg);
     }
@@ -590,104 +590,343 @@ struct DFEnvDisplay : oled::Box {
     }
 };
 
-struct SynTHBloKDualFilterWidget : ModuleWidget {
-    // one OLED cell (mm)
-    oled::Cell* cell(DF* module, float x, float y, float w, int param, const char* label, int setTo) {
-        oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(x, y)), module, param);
-        c->box.size = mm2px(Vec(w, oled::kCellH));
-        c->module = module; c->label = label; c->setTo = setTo;
-        addParam(c);
-        return c;
+// ===== HYBRID (Dec 18 2026, Nick): 30 HP; one screen with tabs for every setting, the main knobs kept, the jacks as before =====
+struct DFLabel : TransparentWidget {
+    std::string text;
+    float fs = 6.5f;
+    void draw(const DrawArgs& args) override {
+        std::shared_ptr<window::Font> font = APP->window->uiFont;
+        if (!font) return;
+        nvgFontFaceId(args.vg, font->handle);
+        nvgFontSize(args.vg, fs);
+        nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        nztFillColorMapped(args.vg, nvgRGB(0xff, 0xff, 0xff));   // white; dark on the light face
+        nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, text.c_str(), NULL);
     }
-    // a row of selector cells for one switch, set to first, first + 1, ...
-    void row(DF* module, float x, float y, float w, int param, std::vector<const char*> labels, int first = 0) {
-        float gap = 0.8f, cw = (w - gap * (labels.size() - 1)) / labels.size();
-        for (size_t i = 0; i < labels.size(); i++) cell(module, x + i * (cw + gap), y, cw, param, labels[i], first + (int)i);
-    }
-    void display(float x, float y, float w, float h) {
-        oled::Box* b = createWidget<oled::Box>(mm2px(Vec(x, y)));
-        b->box.size = mm2px(Vec(w, h));
-        addChild(b);
-    }
-    void small(DF* module, float x, float y, int param) {
-        addParam(createParamCentered<PolGK<1>>(mm2px(Vec(x, y)), module, param));
-    }
+};
 
+// a filter's LP / BP / NT / HP keys (yellow -> red): the nearest type to MODE is lit; a click sets MODE to that type
+struct DFTypeKeys : app::ParamWidget {
+    void draw(const DrawArgs& args) override {
+        static const char* const N[4] = {"LP", "BP", "NT", "HP"};
+        ParamQuantity* pq = getParamQuantity();
+        float m = pq ? pq->getValue() : 0.f;
+        float gap = mm2px(1.08f), w = (box.size.x - 3.f * gap) / 4.f;
+        for (int i = 0; i < 4; i++) {
+            nvgSave(args.vg);
+            nvgTranslate(args.vg, i * (w + gap), 0.f);
+            nztColourKey(args, Vec(w, box.size.y), nztRampCol(i / 3.f), std::fabs(m - i) < 0.5f, N[i], 7.f);
+            nvgRestore(args.vg);
+        }
+    }
+    void onButton(const ButtonEvent& e) override {
+        if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
+            if (module && getParamQuantity()) APP->scene->rack->setTouchedParam(this);
+            float gap = mm2px(1.08f), w = (box.size.x - 3.f * gap) / 4.f;
+            if (ParamQuantity* pq = getParamQuantity()) pq->setValue((float) clamp((int) (e.pos.x / (w + gap)), 0, 3));
+            e.consume(this);
+            return;
+        }
+        ParamWidget::onButton(e);
+    }
+};
+
+// SERIES / PARALLEL / STEREO (yellow -> red), one key each
+struct DFRouteKey : app::ParamWidget {
+    int setTo = 0;
+    const char* label = "";
+    void draw(const DrawArgs& args) override {
+        ParamQuantity* pq = getParamQuantity();
+        nztColourKey(args, box.size, nztRampCol(setTo / 2.f), pq ? (int) std::round(pq->getValue()) == setTo : setTo == 0, label, 7.f);
+    }
+    void onButton(const ButtonEvent& e) override {
+        if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
+            if (module && getParamQuantity()) APP->scene->rack->setTouchedParam(this);
+            if (ParamQuantity* pq = getParamQuantity()) pq->setValue((float) setTo);
+            e.consume(this);
+            return;
+        }
+        ParamWidget::onButton(e);
+    }
+};
+
+// THE SCREEN: both filters' curves, then tabs (FILTER A | FILTER B | LFO | ENVELOPE | PHASER | EQ) with every setting as
+// a < value > line, two columns. Click the arrows (or scroll) to step a line; right-click a line for the exact value.
+struct DFScreen : OpaqueWidget {
+    DF* module = NULL;
+    int tab = 0;
+    struct Row { const char* name; int param; };
+    static const std::vector<Row>& rows(int t) {
+        static const std::vector<Row> R[6] = {
+            {{"CUTOFF", DF::A_CUT_PARAM}, {"RES", DF::A_RES_PARAM}, {"DRIVE", DF::A_DRIVE_PARAM}, {"MODE", DF::A_MODE_PARAM}, {"SLOPE", DF::A_SLOPE_PARAM}},
+            {{"CUTOFF", DF::B_CUT_PARAM}, {"RES", DF::B_RES_PARAM}, {"DRIVE", DF::B_DRIVE_PARAM}, {"MODE", DF::B_MODE_PARAM}, {"SLOPE", DF::B_SLOPE_PARAM}, {"LINK", DF::LINK_PARAM}},
+            {{"SHAPE", DF::LFO_SHAPE_PARAM}, {"MOVES", DF::LFO_DEST_PARAM}, {"RATE", DF::LFO_RATE_PARAM}, {"TO CUTOFF", DF::LFO_AMT_PARAM}, {"TO RES", DF::LFO_RES_PARAM}, {"SYNC", DF::SYNC_PARAM}},
+            {{"SOURCE", DF::ENV_SRC_PARAM}, {"ATTACK", DF::ENV_A_PARAM}, {"DECAY", DF::ENV_D_PARAM}, {"SUSTAIN", DF::ENV_S_PARAM}, {"RELEASE", DF::ENV_R_PARAM}, {"AMOUNT", DF::ENV_AMT_PARAM}},
+            {{"RATE", DF::PH_RATE_PARAM}, {"DEPTH", DF::PH_DEPTH_PARAM}, {"FEEDBACK", DF::PH_FDBK_PARAM}, {"MIX", DF::PH_MIX_PARAM}},
+            {{"LOW", DF::EQ_LO_PARAM}, {"MID", DF::EQ_MID_PARAM}, {"HIGH", DF::EQ_HI_PARAM}, {"ROUTING", DF::ROUTE_PARAM}, {"OFFSET", DF::OFFSET_PARAM}, {"MIX", DF::MIX_PARAM}}};
+        return R[clamp(t, 0, 5)];
+    }
+    static constexpr float kCurveY = 4.4f, kCurveH = 7.8f, kTabY = 13.6f, kTabH = 3.5f, kRowY = 18.0f, kRowH = 4.75f;
+    static std::string up(std::string s) { for (char& c : s) c = (char) std::toupper((unsigned char) c); return s; }
+    static const char* modeName(float m) {
+        static const char* const N[4] = {"LP", "BP", "NT", "HP"};
+        static const char* const X[3] = {"LP > BP", "BP > NT", "NT > HP"};
+        int i = (int) std::round(m);
+        if (std::fabs(m - i) < 0.15f) return N[clamp(i, 0, 3)];
+        return X[clamp((int) m, 0, 2)];
+    }
+    std::string show(int p) {
+        if (!module) {   // the module browser's picture
+            switch (p) {
+                case DF::A_CUT_PARAM: case DF::B_CUT_PARAM: return "1.00 kHz";
+                case DF::A_RES_PARAM: case DF::B_RES_PARAM: return "20 %";
+                case DF::A_DRIVE_PARAM: case DF::B_DRIVE_PARAM: return "0 %";
+                case DF::A_MODE_PARAM: case DF::B_MODE_PARAM: return "LP";
+                case DF::A_SLOPE_PARAM: case DF::B_SLOPE_PARAM: return "12 dB";
+                case DF::LFO_SHAPE_PARAM: return "TRIANGLE";
+                case DF::LFO_DEST_PARAM: return "BOTH";
+                case DF::SYNC_PARAM: case DF::LINK_PARAM: return "OFF";
+                case DF::ENV_SRC_PARAM: return "ADSR";
+                case DF::ROUTE_PARAM: return "SERIES";
+                default: return "50 %";
+            }
+        }
+        ParamQuantity* q = module->paramQuantities[p];
+        float v = q->getValue();
+        switch (p) {
+            case DF::A_MODE_PARAM: case DF::B_MODE_PARAM: return modeName(v);
+            case DF::A_SLOPE_PARAM: case DF::B_SLOPE_PARAM: { static const char* const S[3] = {"12 dB", "24 dB", "48 dB"}; return S[clamp((int) std::round(v), 0, 2)]; }
+            case DF::ROUTE_PARAM: { static const char* const S[3] = {"SERIES", "PARALLEL", "STEREO"}; return S[clamp((int) std::round(v), 0, 2)]; }
+            case DF::LFO_SHAPE_PARAM: { static const char* const S[4] = {"TRIANGLE", "SAW", "SQUARE", "RANDOM"}; return S[clamp((int) std::round(v), 0, 3)]; }
+            case DF::LFO_DEST_PARAM: { static const char* const S[3] = {"BOTH", "FILTER A", "FILTER B"}; return S[clamp((int) std::round(v), 0, 2)]; }
+            case DF::ENV_SRC_PARAM: return v > 0.5f ? "ADSR" : "FOLLOW";
+            case DF::SYNC_PARAM: case DF::LINK_PARAM: return v > 0.5f ? "ON" : "OFF";
+            default: break;
+        }
+        float dv = q->getDisplayValue();
+        std::string u = q->getUnit();
+        if (u == " Hz") return dv >= 1000.f ? string::f("%.2f kHz", dv / 1000.f) : dv >= 10.f ? string::f("%.0f Hz", dv) : string::f("%.2f Hz", dv);
+        if (u == "%") return string::f("%.0f %%", dv);
+        if (u == " ms") return dv >= 1000.f ? string::f("%.2f s", dv / 1000.f) : string::f("%.0f ms", dv);
+        if (u == " oct") return string::f("%+.1f oct", dv);
+        if (u == " dB") return string::f("%+.1f dB", dv);
+        return up(q->getDisplayValueString() + u);
+    }
+    void step(int p, int dir) {
+        if (!module) return;
+        ParamQuantity* q = module->paramQuantities[p];
+        float v = q->getValue(), lo = q->getMinValue(), hi = q->getMaxValue();
+        bool sw = q->snapEnabled || p == DF::A_MODE_PARAM || p == DF::B_MODE_PARAM;
+        float nv = sw ? std::round(v) + dir : v + dir * (hi - lo) / 40.f;
+        q->setValue(clamp(nv, lo, hi));
+    }
+    // a filter's magnitude (dB) at frequency f, for the curve: the 2-pole SVF responses blended by MODE, the slope's stages
+    float magDb(int f, float hz) {
+        float fc = module ? (f ? module->cutBHz : module->cutAHz) : (f ? 1400.f : 1000.f);
+        float res = module ? module->params[DF::A_RES_PARAM + f * 4].getValue() : 0.3f;
+        float m = module ? module->params[DF::A_MODE_PARAM + f * 4].getValue() : 0.f;
+        int st = module ? clamp((int) std::round(module->params[DF::A_SLOPE_PARAM + f].getValue()), 0, 2) : 1;
+        float q = 0.707f + res * 6.f, w = hz / std::max(fc, 1.f), w2 = w * w;
+        float den = std::sqrt((1.f - w2) * (1.f - w2) + (w / q) * (w / q));
+        float lp = 1.f / den, bp = (w / q) / den, nt = std::fabs(1.f - w2) / den, hp = w2 / den;
+        float g[4] = {lp, bp, nt, hp};
+        int i = clamp((int) m, 0, 2);
+        float t = clamp(m - i, 0.f, 1.f);
+        float mag = g[i] * (1.f - t) + g[i + 1] * t;
+        static const int pw[3] = {1, 2, 4};
+        return 20.f * std::log10(std::max(1e-5f, std::pow(mag, (float) pw[st] * 0.5f + 0.5f)));
+    }
+    void drawLayer(const DrawArgs& args, int layer) override {
+        OpaqueWidget::drawLayer(args, layer);
+        if (layer != 1) return;
+        NVGcontext* vg = args.vg;
+        float W = box.size.x, H = box.size.y;
+        oled::box(args, W, H);
+        std::shared_ptr<window::Font> font = APP->window->uiFont;
+        if (!font) return;
+        nvgFontFaceId(vg, font->handle);
+        auto mm = [](float v) { return mm2px(v); };
+        // header: A and B, the routing / LFO / envelope
+        for (int f = 0; f < 2; f++) {
+            float x = mm(2.f + f * 48.f);
+            int o = f * 4;
+            float hz = module ? (f ? module->cutBHz : module->cutAHz) : 1000.f;
+            int st = module ? clamp((int) std::round(module->params[DF::A_SLOPE_PARAM + f].getValue()), 0, 2) : 1;
+            static const char* const S[3] = {"12 dB", "24 dB", "48 dB"};
+            std::string s = std::string(modeName(module ? module->params[DF::A_MODE_PARAM + o].getValue() : 0.f)) + "  " + S[st] + "  " +
+                            (hz >= 1000.f ? string::f("%.2f kHz", hz / 1000.f) : string::f("%.0f Hz", hz));
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            nvgFontSize(vg, 7.f); nvgFillColor(vg, nztBankCol(f ? 3 : 0)); nvgText(vg, x, mm(2.3f), f ? "B" : "A", NULL);
+            nvgFontSize(vg, 6.2f); nvgFillColor(vg, oled::grey(0xe1)); nvgText(vg, x + mm(3.f), mm(2.3f), s.c_str(), NULL);
+        }
+        {
+            static const char* const RT[3] = {"SERIES", "PARALLEL", "STEREO"};
+            static const char* const LS[4] = {"TRI", "SAW", "SQR", "RND"};
+            int rt = module ? clamp((int) std::round(module->params[DF::ROUTE_PARAM].getValue()), 0, 2) : 0;
+            int ls = module ? clamp((int) std::round(module->params[DF::LFO_SHAPE_PARAM].getValue()), 0, 3) : 0;
+            bool adsr = module ? module->params[DF::ENV_SRC_PARAM].getValue() > 0.5f : false;
+            std::string s = std::string(RT[rt]) + " \xc2\xb7 LFO " + LS[ls] + " \xc2\xb7 ENV " + (adsr ? "ADSR" : "FOLLOW");
+            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            nvgFontSize(vg, 5.4f); nvgFillColor(vg, oled::amber()); nvgText(vg, W - mm(2.f), mm(2.3f), s.c_str(), NULL);
+        }
+        // the curves, 20 Hz .. 20 kHz, -30 .. +18 dB
+        float cx = mm(2.f), cy = mm(kCurveY), cw = W - mm(4.f), ch = mm(kCurveH);
+        nvgBeginPath(vg); nvgRect(vg, cx, cy, cw, ch); nvgFillColor(vg, nvgRGB(0x16, 0x16, 0x18)); nvgFill(vg);
+        for (int k = 1; k < 6; k++) { nvgBeginPath(vg); nvgRect(vg, cx + cw * k / 6.f, cy, 0.5f, ch); nvgFillColor(vg, oled::grey(0xb4, 14)); nvgFill(vg); }
+        nvgSave(vg);
+        nvgScissor(vg, cx, cy, cw, ch);
+        for (int f = 1; f >= 0; f--) {
+            nvgBeginPath(vg);
+            for (int i = 0; i <= 120; i++) {
+                float u = i / 120.f, hz = 20.f * std::pow(1000.f, u);
+                float db = clamp(magDb(f, hz), -30.f, 18.f);
+                float x = cx + u * cw, y = cy + ch * (1.f - (db + 30.f) / 48.f);
+                if (i == 0) nvgMoveTo(vg, x, y); else nvgLineTo(vg, x, y);
+            }
+            nvgStrokeColor(vg, nztBankCol(f ? 3 : 0)); nvgStrokeWidth(vg, 1.3f); nvgStroke(vg);
+        }
+        nvgRestore(vg);
+        // tabs
+        static const char* const T[6] = {"FILTER A", "FILTER B", "LFO", "ENVELOPE", "PHASER", "EQ \xc2\xb7 MIX"};
+        float tw = (W - mm(4.f)) / 6.f;
+        for (int i = 0; i < 6; i++) {
+            float x = mm(2.f) + i * tw;
+            bool on = i == tab;
+            nvgBeginPath(vg); nvgRoundedRect(vg, x + 1.f, mm(kTabY), tw - 2.f, mm(kTabH), 1.5f);
+            nvgFillColor(vg, on ? oled::acc() : nvgRGB(0x22, 0x22, 0x24)); nvgFill(vg);
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgFontSize(vg, 5.4f); nvgFillColor(vg, on ? oled::ink() : oled::grey(0x96));
+            nvgText(vg, x + tw * 0.5f, mm(kTabY + kTabH * 0.5f), T[i], NULL);
+        }
+        // the lines: two columns of three
+        const std::vector<Row>& R = rows(tab);
+        float colW = (W - mm(4.f)) / 2.f;
+        for (int i = 0; i < (int) R.size(); i++) {
+            float x = mm(2.f) + (i / 3) * colW, y = mm(kRowY + (i % 3) * kRowH), h = mm(kRowH);
+            nvgBeginPath(vg); nvgRect(vg, x + mm(0.6f), y + h - 0.5f, colW - mm(1.2f), 0.5f); nvgFillColor(vg, oled::grey(0xb4, 16)); nvgFill(vg);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            nvgFontSize(vg, 5.6f); nvgFillColor(vg, oled::grey(0x9a)); nvgText(vg, x + mm(1.4f), y + h * 0.5f, R[i].name, NULL);
+            std::string v = show(R[i].param);
+            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            nvgFontSize(vg, 6.4f); nvgFillColor(vg, oled::amber()); nvgText(vg, x + colW - mm(6.f), y + h * 0.5f, v.c_str(), NULL);
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgFontSize(vg, 5.f); nvgFillColor(vg, oled::acc());
+            nvgText(vg, x + colW - mm(28.f), y + h * 0.5f, "\xe2\x97\x80", NULL);
+            nvgText(vg, x + colW - mm(3.f), y + h * 0.5f, "\xe2\x96\xb6", NULL);
+        }
+    }
+    int rowAt(Vec p, float* xInCol = NULL) {
+        float ym = p.y / mm2px(1.f) - kRowY, xm = p.x / mm2px(1.f) - 2.f, colW = (box.size.x / mm2px(1.f) - 4.f) / 2.f;
+        if (ym < 0.f || xm < 0.f) return -1;
+        int r = (int) (ym / kRowH), c = (int) (xm / colW);
+        if (r > 2 || c > 1) return -1;
+        int i = c * 3 + r;
+        if (i >= (int) rows(tab).size()) return -1;
+        if (xInCol) *xInCol = xm - c * colW;
+        return i;
+    }
+    void onButton(const ButtonEvent& e) override {
+        if (e.action != GLFW_PRESS) return;
+        float ym = e.pos.y / mm2px(1.f);
+        if (ym >= kTabY && ym < kTabY + kTabH) {   // a tab
+            if (e.button == GLFW_MOUSE_BUTTON_LEFT) tab = clamp((int) ((e.pos.x - mm2px(2.f)) / ((box.size.x - mm2px(4.f)) / 6.f)), 0, 5);
+            e.consume(this);
+            return;
+        }
+        float xc = 0.f;
+        int i = rowAt(e.pos, &xc);
+        if (i < 0) return;
+        const Row& r = rows(tab)[i];
+        float colW = (box.size.x / mm2px(1.f) - 4.f) / 2.f;
+        if (e.button == GLFW_MOUSE_BUTTON_LEFT) step(r.param, xc < colW - 15.f ? -1 : 1);
+        else if (e.button == GLFW_MOUSE_BUTTON_RIGHT && module) {
+            ui::Menu* menu = createMenu();
+            menu->addChild(createMenuLabel(r.name));
+            ui::Slider* sl = new ui::Slider;
+            sl->quantity = module->paramQuantities[r.param];
+            sl->box.size.x = 220.f;
+            menu->addChild(sl);
+        }
+        e.consume(this);
+    }
+    void onHoverScroll(const HoverScrollEvent& e) override {
+        int i = rowAt(e.pos);
+        if (i < 0 || e.scrollDelta.y == 0.f) { OpaqueWidget::onHoverScroll(e); return; }
+        step(rows(tab)[i].param, e.scrollDelta.y > 0.f ? 1 : -1);
+        e.consume(this);
+    }
+};
+
+struct SynTHBloKDualFilterWidget : ModuleWidget {
+    void label(float cx, float cy, const char* text) {
+        DFLabel* l = createWidget<DFLabel>(mm2px(Vec(cx - 10.f, cy - 2.f)));
+        l->box.size = mm2px(Vec(20.f, 4.f)); l->text = text;
+        addChild(l);
+    }
     SynTHBloKDualFilterWidget(DF* module) {
         setModule(module);
         setPanel(createPanel(asset::plugin(pluginInstance, "res/SynTHBloKDualFilter.svg")));
-        // screws in the corners, like the other SynTHBloK panels, so the header title sits right of the left one
-        const float PW = 223.52f;
-        // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
         addLightSwap(this, "res/SynTHBloKDualFilter.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
-        // POLISH LOOK: the one-line header title (was baked into the SVG as "SynTHBloK" over an orange "DUAL FILTER")
-        addChild(PolTitle::create("DUAL FILTER", "2 FILTERS \xC2\xB7 LFO \xC2\xB7 ENVELOPE \xC2\xB7 PHASER \xC2\xB7 EQ"));
+        addChild(PolTitle::create("DUAL FILTER", "2 FILTERS \xC2\xB7 LFO \xC2\xB7 ENV \xC2\xB7 PHASER \xC2\xB7 EQ"));
 
-        // the two filter sections (mm, from the panel layout)
+        // THE SCREEN
+        DFScreen* scr = createWidget<DFScreen>(mm2px(Vec(4.3f, 10.0f)));
+        scr->box.size = mm2px(Vec(143.8f, 33.1f)); scr->module = module;
+        addChild(scr);
+
+        // the two filters: CUTOFF, RES, DRIVE, MODE + the type keys
         for (int f = 0; f < 2; f++) {
-            float x0 = f ? 112.76f : 2.f;
+            float dx = f * 75.2f;
             int o = f * 4;
-            addParam(createParamCentered<PolGK<4>>(mm2px(Vec(x0 + 18.f, 35.f)), module, DF::A_CUT_PARAM + o));
-            addParam(createParamCentered<PolGK<2>>(mm2px(Vec(x0 + 42.f, 28.f)), module, DF::A_RES_PARAM + o));
-            addParam(createParamCentered<PolGK<2>>(mm2px(Vec(x0 + 59.f, 28.f)), module, DF::A_DRIVE_PARAM + o));
-            addParam(createParamCentered<PolGK<2>>(mm2px(Vec(x0 + 50.5f, 47.f)), module, DF::A_MODE_PARAM + o));
-            DFFilterDisplay* d = createWidget<DFFilterDisplay>(mm2px(Vec(x0 + 70.f, 19.5f)));
-            d->box.size = mm2px(Vec(34.f, 27.f));
-            d->module = module; d->filter = f;
-            addChild(d);
+            addParam(createParamCentered<PolGK<4>>(mm2px(Vec(16.3f + dx, 63.7f)), module, DF::A_CUT_PARAM + o));
+            addParam(createParamCentered<PolGK<2>>(mm2px(Vec(35.9f + dx, 60.3f)), module, DF::A_RES_PARAM + o));
+            addParam(createParamCentered<PolGK<2>>(mm2px(Vec(51.1f + dx, 60.3f)), module, DF::A_DRIVE_PARAM + o));
+            addParam(createParamCentered<PolGK<2>>(mm2px(Vec(66.3f + dx, 60.3f)), module, DF::A_MODE_PARAM + o));
+            label(16.3f + dx, 77.0f, "CUTOFF");
+            label(35.9f + dx, 69.0f, "RES"); label(51.1f + dx, 69.0f, "DRIVE"); label(66.3f + dx, 69.0f, "MODE");
+            DFTypeKeys* tk = createParam<DFTypeKeys>(mm2px(Vec(29.1f + dx, 73.2f)), module, DF::A_MODE_PARAM + o);
+            tk->box.size = mm2px(Vec(44.1f, 4.6f));
+            addParam(tk);
         }
 
-        // LFO
-        display(5.f, 67.6f, 28.f, 24.f);
-        row(module, 6.4f, 69.0f, 25.2f, DF::LFO_SHAPE_PARAM, {"TRI", "SAW"});
-        row(module, 6.4f, 74.3f, 25.2f, DF::LFO_SHAPE_PARAM, {"SQR", "RND"}, 2);
-        row(module, 6.4f, 79.6f, 25.2f, DF::LFO_DEST_PARAM, {"A+B", "A", "B"});
-        oled::Cell* sync = cell(module, 6.4f, 84.9f, 25.2f, DF::SYNC_PARAM, "SYNC", -1);
-        sync->latch = true; sync->jack = DF::SYNC_INPUT;
-        small(module, 43.f, 73.5f, DF::LFO_RATE_PARAM);
-        small(module, 56.5f, 73.5f, DF::LFO_AMT_PARAM);
-        small(module, 43.f, 88.5f, DF::LFO_RES_PARAM);
-
-        // ENVELOPE
-        DFEnvDisplay* ed = createWidget<DFEnvDisplay>(mm2px(Vec(69.f, 67.6f)));
-        ed->box.size = mm2px(Vec(22.f, 24.f));
-        ed->module = module;
-        addChild(ed);
-        cell(module, 70.4f, 69.0f, 19.2f, DF::ENV_SRC_PARAM, "FOLLOW", 0);
-        cell(module, 70.4f, 74.3f, 19.2f, DF::ENV_SRC_PARAM, "ADSR", 1);
-        oled::Cell* trig = cell(module, 70.4f, 79.6f, 19.2f, DF::ENV_TRIG_PARAM, "TRIG", -1);
+        // movement + mix: fixed knobs
+        const int MP[6] = {DF::LFO_RATE_PARAM, DF::LFO_AMT_PARAM, DF::ENV_AMT_PARAM, DF::PH_MIX_PARAM, DF::OFFSET_PARAM, DF::MIX_PARAM};
+        const char* MN[6] = {"LFO RATE", "LFO \xe2\x86\x92 CUT", "ENV AMT", "PHASER", "OFFSET", "MIX"};
+        const float MX[6] = {11.5f, 28.0f, 44.6f, 61.1f, 77.6f, 94.1f};
+        for (int i = 0; i < 6; i++) {
+            addParam(createParamCentered<PolGK<2>>(mm2px(Vec(MX[i], 91.9f)), module, MP[i]));
+            label(MX[i], 100.5f, MN[i]);
+        }
+        // routing keys, LINK / TRIG / SYNC
+        const char* RN[3] = {"SERIES", "PARALLEL", "STEREO"};
+        for (int i = 0; i < 3; i++) {
+            DFRouteKey* k = createParam<DFRouteKey>(mm2px(Vec(111.8f, 84.8f + i * 6.5f)), module, DF::ROUTE_PARAM);
+            k->box.size = mm2px(Vec(19.0f, 5.15f)); k->setTo = i; k->label = RN[i];
+            addParam(k);
+        }
+        auto cell = [&](float y, int param, const char* lab) {
+            oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(132.4f, y)), module, param);
+            c->box.size = mm2px(Vec(15.6f, 5.15f));
+            c->module = module; c->label = lab; c->setTo = -1;
+            addParam(c);
+            return c;
+        };
+        cell(84.8f, DF::LINK_PARAM, "LINK")->latch = true;
+        oled::Cell* trig = cell(91.3f, DF::ENV_TRIG_PARAM, "TRIG");
         trig->jack = DF::GATE_INPUT;
         if (module) trig->flash = &module->gateLit;
-        for (int i = 0; i < 4; i++) small(module, 98.f + i * 13.f, 73.5f, DF::ENV_A_PARAM + i);
-        small(module, 98.f, 88.5f, DF::ENV_AMT_PARAM);
+        oled::Cell* sync = cell(97.8f, DF::SYNC_PARAM, "SYNC");
+        sync->latch = true; sync->jack = DF::SYNC_INPUT;
 
-        // PHASER and EQ
-        small(module, 157.f, 73.5f, DF::PH_RATE_PARAM);
-        small(module, 177.f, 73.5f, DF::PH_DEPTH_PARAM);
-        small(module, 157.f, 88.5f, DF::PH_FDBK_PARAM);
-        small(module, 177.f, 88.5f, DF::PH_MIX_PARAM);
-        small(module, 199.5f, 73.5f, DF::EQ_LO_PARAM);
-        small(module, 213.5f, 73.5f, DF::EQ_MID_PARAM);
-        small(module, 206.5f, 88.5f, DF::EQ_HI_PARAM);
-
-        // ROUTING, LINK + OFFSET, MIX
-        display(101.f, 104.f, 30.f, 17.4f);
-        cell(module, 102.4f, 105.4f, 27.2f, DF::ROUTE_PARAM, "SERIES", 0);
-        cell(module, 102.4f, 110.7f, 27.2f, DF::ROUTE_PARAM, "PARALLEL", 1);
-        cell(module, 102.4f, 116.0f, 27.2f, DF::ROUTE_PARAM, "STEREO", 2);
-        display(135.f, 100.8f, 14.f, 5.8f);   // polish Nov 29 2026: LINK up, OFFSET + MIX share one row inside the plate
-        cell(module, 136.2f, 101.5f, 11.6f, DF::LINK_PARAM, "LINK", -1)->latch = true;
-        small(module, 142.f, 113.8f, DF::OFFSET_PARAM);
-        small(module, 155.5f, 113.8f, DF::MIX_PARAM);
-
-        // jacks
+        // jacks: the inputs as before; the OUT plate as before, moved left with the narrower panel
         const int ins[7] = {DF::IN_L_INPUT, DF::IN_R_INPUT, DF::VOCT_INPUT, DF::CUT_A_INPUT, DF::CUT_B_INPUT, DF::SYNC_INPUT, DF::GATE_INPUT};
         for (int i = 0; i < 7; i++) addInput(createInputCentered<BlackJack>(mm2px(Vec(10.f + i * 12.8f, 113.f)), module, ins[i]));
         const int outs[4] = {DF::OUT_A_OUTPUT, DF::OUT_B_OUTPUT, DF::OUT_L_OUTPUT, DF::OUT_R_OUTPUT};
-        polOutPlate(this, 172.68f, 107.95f, 212.72f, 120.75f, 22)->darkCard = true;   // output plate (Nov 29 2026, Nick): A, B, L OUT R evenly at 10 mm, centred in the OUT card
-        const float OX[4] = {177.7f, 187.7f, 197.7f, 207.7f};
+        const float SX = -65.4f;
+        polOutPlate(this, 172.68f + SX, 107.95f, 212.72f + SX, 120.75f, 22)->darkCard = true;
+        const float OX[4] = {177.7f + SX, 187.7f + SX, 197.7f + SX, 207.7f + SX};
         for (int i = 0; i < 4; i++) addOutput(createOutputCentered<BlackJack>(mm2px(Vec(OX[i], 113.f)), module, outs[i]));
     }
     void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)

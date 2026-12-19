@@ -339,7 +339,7 @@ struct PolGK : nztgk::GrayKnob<K> {
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
-            (nvgStrokeColor)(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
             nvgStroke(args.vg);
         }
     }
@@ -352,7 +352,7 @@ struct PolOutPlate : NztOutPlate {
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
-        (nvgStrokeColor)(a.vg, nvgRGB(0xff, 0x7a, 0x00));
+        nvgStrokeColorRaw(a.vg, nvgRGB(0xff, 0x7a, 0x00));
         nvgStrokeWidth(a.vg, sw);
         nvgStroke(a.vg);
     }
