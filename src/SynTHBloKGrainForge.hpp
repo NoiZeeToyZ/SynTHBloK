@@ -1,8 +1,8 @@
 #pragma once
-// SynTHBloK GRAIN-FORGE: the module and its panel parts, shared with MATRIX FORGE (which builds on this module).
-#include "BoldFont.hpp"   // FONTS Nov 26
+
+#include "BoldFont.hpp"
 #include "plugin.hpp"
-#include "OledUi.hpp"   // (BLOX THEMES: MTX parts themed)
+#include "OledUi.hpp"
 #include "SynTHBloKGrainForge_dsp.hpp"
 #include "KnobTicks.hpp"
 #include <atomic>
@@ -21,23 +21,21 @@ static const char* kRndGlideName[kRndGlideCount] = {"SNAP", "FAST", "BEAT", "BAR
 enum { TRIG_BEAT, TRIG_STEP, TRIG_PULSE, TRIG_GLITCH, TRIG_SEQ, TRIG_GATE, kTrigCount };
 static const char* kTrigName[kTrigCount] = {"BEAT", "STEP", "PULSE", "GLITCH", "SEQ", "GATE"};
 
-// Presets: every stage's settings, in param order. Switch values are slot indexes (see the name tables).
-// Levels and throw steps are left alone. The last menu entry, SMART RANDOM, builds one with the randomizer.
 struct GFPreset {
     const char* name;
-    float sh[7];   // ON PATTERN AMOUNT REV OCTAVE LENGTH MIX
-    float gl[7];   // ON CHANCE ROLL REV STOP CRUSH MIX
-    float rb[7];   // ON ROOT CHORD VOWEL RING RES MIX
-    float pu[8];   // ON CUTOFF RES PATTERN DEPTH MIX MODE, DECAY
-    float dl[7];   // ON TIME FDBK WARP ROUTE TONE ECHO
-    float dw;      // DRY / WET
+    float sh[7];
+    float gl[7];
+    float rb[7];
+    float pu[8];
+    float dl[7];
+    float dw;
 };
 static const GFPreset kPreset[] = {
     {"INIT",         {1, 0, .35f, .15f, 0, 2, 1}, {1, .2f, 3, .2f, .1f, 0, 1},   {1, 12, 3, .5f, .05f, .55f, .25f},
                      {1, .55f, .35f, 0, .5f, .6f, 0, .35f}, {1, 8, .4f, 0, .3f, .6f, .6f}, .45f},
     {"DUB ECHO",     {0, 0, .2f, 0, 0, 2, 1},     {1, .1f, 1, .1f, .25f, 0, .6f}, {0, 12, 1, .5f, 0, .5f, .2f},
                      {1, .45f, .3f, 2, .4f, .5f, 0, .4f},   {1, 8, .6f, 0, .2f, .35f, .75f}, .5f},
-    {"RETRO FORMANT", {0, 0, .2f, 0, 0, 2, 1},    {1, .15f, 3, 0, 0, 0, .5f},     {1, 15, 5, .4f, .05f, .6f, .85f},   // (was DAFT VOCODER: no artist names; Gemini's name, Nov 16 2026)
+    {"RETRO FORMANT", {0, 0, .2f, 0, 0, 2, 1},    {1, .15f, 3, 0, 0, 0, .5f},     {1, 15, 5, .4f, .05f, .6f, .85f},
                      {1, .6f, .3f, 1, .35f, .4f, 0, .4f},   {1, 6, .3f, 0, .5f, .6f, .35f}, .7f},
     {"TRANCE GATE",  {0, 0, .2f, 0, 0, 2, 1},     {0, .1f, 3, 0, 0, 0, .5f},      {0, 12, 3, .5f, 0, .5f, .2f},
                      {1, .7f, .45f, 3, .75f, 1, 0, .25f},   {1, 8, .45f, 0, .3f, .6f, .4f}, .8f},
@@ -51,9 +49,7 @@ static const GFPreset kPreset[] = {
                      {0, .55f, .35f, 0, .5f, .6f, 0, .35f}, {1, 10, .6f, 12, .3f, .75f, .6f}, .5f},
     {"ROBO DUB",     {0, 0, .2f, 0, 0, 2, 1},     {0, .1f, 3, 0, 0, 0, .5f},      {1, 7, 3, .3f, .1f, .6f, .4f},
                      {1, .5f, .5f, 4, .5f, .6f, 1, .4f},    {1, 8, .55f, 7, .5f, .5f, .6f}, .6f},
-    // ROLE PRESETS (Nov 16 2026, FORGE FX review: claude/sessions/2026-11-16_fx-review-compare.md): light starting points
-    // for a part in a mix on MTX-DRUM / MTX-DUO / MATRIX FORGE. Values from Copilot; Claude took SHUFFLE / GLITCH off on
-    // BASS and PADS (Copilot's own advice: ROLL / STOP break held notes, octave shuffle shakes the low end).
+
     {"DRUM BUS",     {1, 0, .12f, .04f, 0, 2, .28f}, {1, .08f, 4, .1f, .04f, .06f, .24f}, {0, 12, 3, .5f, .03f, .45f, 0},
                      {1, .64f, .28f, 0, .16f, .24f, 0, .24f}, {1, 8, .24f, 0, .06f, .5f, .22f}, .24f},
     {"BASS",         {0, 0, .06f, .02f, 0, 2, .14f}, {0, .03f, 3, .05f, .02f, .02f, .1f}, {1, 12, 1, .42f, .02f, .38f, .16f},
@@ -63,31 +59,31 @@ static const GFPreset kPreset[] = {
     {"PADS",         {0, 4, .1f, .12f, .06f, 2, .24f}, {0, .05f, 2, .12f, .1f, .04f, .16f}, {1, 12, 6, .72f, .03f, .52f, .24f},
                      {1, .48f, .3f, 4, .18f, .24f, 0, .72f}, {1, 10, .48f, 12, .28f, .36f, .52f}, .46f},
 };
-static const int kPresetCount = sizeof(kPreset) / sizeof(kPreset[0]);   // index kPresetCount = SMART RANDOM
+static const int kPresetCount = sizeof(kPreset) / sizeof(kPreset[0]);
 
 struct SynTHBloKGrainForge : Module {
     enum ParamIds {
         GL_ON_PARAM, GL_CHANCE_PARAM, GL_ROLL_PARAM, GL_REV_PARAM, GL_STOP_PARAM, GL_CRUSH_PARAM, GL_MIX_PARAM,
-        // PULSE took over the old STRETCH slots (saved patches reset them, see fromJson)
+
         PU_ON_PARAM, PU_CUTOFF_PARAM, PU_RES_PARAM, PU_PATTERN_PARAM, PU_DEPTH_PARAM, PU_MIX_PARAM, PU_MODE_PARAM,
         RB_ON_PARAM, RB_ROOT_PARAM, RB_CHORD_PARAM, RB_VOWEL_PARAM, RB_RING_PARAM, RB_Q_PARAM, RB_MIX_PARAM,
         DL_ON_PARAM, DL_TIME_PARAM, DL_FDBK_PARAM, DL_WARP_PARAM, DL_ROUTE_PARAM, DL_TONE_PARAM, DL_MIX_PARAM,
         ENUMS(DL_STEP_PARAM, 8),
         IN_GAIN_PARAM, DRYWET_PARAM, OUT_GAIN_PARAM,
-        ENUMS(DL_STEP2_PARAM, 8),     // throw steps 9-16 (added last so saved patches keep their ids)
+        ENUMS(DL_STEP2_PARAM, 8),
         PU_DECAY_PARAM,
         SH_ON_PARAM, SH_PATTERN_PARAM, SH_AMOUNT_PARAM, SH_REV_PARAM, SH_PITCH_PARAM, SH_LEN_PARAM, SH_MIX_PARAM,
-        ENUMS(RND_PARAM, 5),          // per-stage randomizer, in panel order: SHUFFLE GLITCH ROBOT PULSE DELAY
+        ENUMS(RND_PARAM, 5),
         RND_DIV_PARAM, RND_GLIDE_PARAM, RND_FREEZE_PARAM,
-        PRESET_PARAM,                 // turning it (or clicking the PRESET screen) loads that preset
-        FILTER_PARAM,                 // master DJ filter on the final mix
+        PRESET_PARAM,
+        FILTER_PARAM,
         FLT_RES_PARAM, FLT_ATK_PARAM, FLT_DEC_PARAM, FLT_SUS_PARAM, FLT_REL_PARAM,
-        FLT_ENV_PARAM,                // ADSR depth on the cutoff, + up / - down; retriggers every beat
-        FLT_STAGES_PARAM,             // 1 / 2 / 3 filter stages (12 / 24 / 36 dB)
-        FLT_MODE_PARAM,               // LP / BP / HP
-        FLT_AMP_PARAM,                // how much the filter ADSR also shapes the level (0 = none, 1 = full pluck)
-        FLT_TRIG_PARAM,               // what fires the filter ADSR: BEAT STEP PULSE GLITCH SEQ GATE
-        FLT_BYPASS_PARAM,             // takes the ADSR + TRIG/SEQ off the filter (crossfaded); the filter stays
+        FLT_ENV_PARAM,
+        FLT_STAGES_PARAM,
+        FLT_MODE_PARAM,
+        FLT_AMP_PARAM,
+        FLT_TRIG_PARAM,
+        FLT_BYPASS_PARAM,
         NUM_PARAMS
     };
     enum InputIds { IN_L_INPUT, IN_R_INPUT, CLOCK_INPUT, RESET_INPUT, OPEN_INPUT, GLITCH_INPUT, GATE_INPUT, NUM_INPUTS };
@@ -101,11 +97,11 @@ struct SynTHBloKGrainForge : Module {
     WarpDelay delay;
     DjFilter master;
     Adsr fltEnv;
-    float fltGate = 0.f;               // samples left before the envelope's release
-    float fltEnvOut = 0.f;             // for the SEQ screen
-    float envS1 = 0.f, envS2 = 0.f;    // envelope corner smoothing
-    float stageLvl[4] = {};            // ADSR LED activity, falls off over 150 ms
-    // the main synth's LED ramp: knob low = amber/yellow .. high = deep red
+    float fltGate = 0.f;
+    float fltEnvOut = 0.f;
+    float envS1 = 0.f, envS2 = 0.f;
+    float stageLvl[4] = {};
+
     static void ledRamp(float w, float& r, float& g, float& b) {
         static const float C[10][3] = {
             {1.00f, 0.72f, 0.00f}, {1.00f, 0.55f, 0.00f}, {1.00f, 0.38f, 0.00f},
@@ -120,48 +116,43 @@ struct SynTHBloKGrainForge : Module {
     }
     dsp::SchmittTrigger clkTrig, rstTrig, glitchTrig, gateTrig;
 
-    // ---- filter SEQ: 16 steps (on + height); height = a cutoff offset snapped to ROBOT's key, so with
-    // RES up the filter whistles an arpeggio. Edited on its screen (UI thread), read here; plain values.
     static const int kSeqMax = 16;
     bool seqOn[kSeqMax] = {};
     float seqLvl[kSeqMax] = {};
     int seqLen = 16;
     int seqPos = -1;
-    float seqOff = 0.f, seqOffSm = 0.f;   // cutoff offset of the current step (0..~0.2), and slewed
+    float seqOff = 0.f, seqOffSm = 0.f;
     void seqDefault() {
         static const float lv[8] = {0.f, .5f, .3f, .7f, 0.f, .9f, .5f, .3f};
         for (int i = 0; i < kSeqMax; i++) { seqOn[i] = i % 2 == 0 || i % 8 == 3; seqLvl[i] = lv[i % 8]; }
         seqLen = 16;
     }
-    void seqRandom() {   // musical: downbeat on, about 60% density, heights from a few levels
+    void seqRandom() {
         static const float lv[6] = {0.f, .25f, .45f, .55f, .75f, 1.f};
         for (int i = 0; i < kSeqMax; i++) {
             seqOn[i] = i == 0 || random::uniform() < (i % 2 == 0 ? 0.75f : 0.4f);
             seqLvl[i] = lv[std::min((int)(random::uniform() * 6), 5)];
         }
     }
-    // height 0..1 -> 0..24 semitones, snapped to the scale of ROBOT's key, in cutoff-knob units
+
     float seqNote(float h) {
         static const int maj[7] = {0, 2, 4, 5, 7, 9, 11}, mnr[7] = {0, 2, 3, 5, 7, 8, 10}, pent[5] = {0, 3, 5, 7, 10};
         const int* sc = pent; int n = 5;
         if (homeChord == 2 || homeChord == 5) { sc = maj; n = 7; }
         else if (homeChord == 3 || homeChord == 6) { sc = mnr; n = 7; }
-        int deg = (int)std::round(clamp(h, 0.f, 1.f) * (2 * n));   // two octaves of scale degrees
+        int deg = (int)std::round(clamp(h, 0.f, 1.f) * (2 * n));
         int semi = 12 * (deg / n) + sc[deg % n];
         return semi / (12.f * std::log2(1000.f));
     }
 
     static const int kThrowSteps = 16;
-    int step = -1;                    // 0..15, for the throw buttons
+    int step = -1;
     float sinceClock = 1e9f, clockPeriod = 0.f, internalTimer = 0.f;
     float meterL = 0.f, meterR = 0.f;
-    std::string glitchEvent = "-";    // shown on the GLITCH display
-    float sm[NUM_PARAMS] = {};         // smoothed knob values
+    std::string glitchEvent = "-";
+    float sm[NUM_PARAMS] = {};
     bool smInit = false;
 
-    // ---- smart randomizer: each lit RND stage picks new settings on every bar line, from musical
-    // choices only (straight/dotted grid, in-key chord moves, safe ranges). Mix levels stay yours.
-    // Switch-type settings jump on the downbeat; knobs glide there over about a beat.
     enum { R_SH, R_GL, R_RB, R_PU, R_DL };
     struct RndKnob { int id, stage; };
     static constexpr int kRndKnobs = 18;
@@ -171,21 +162,18 @@ struct SynTHBloKGrainForge : Module {
         {RB_VOWEL_PARAM, R_RB}, {RB_RING_PARAM, R_RB}, {RB_Q_PARAM, R_RB},
         {PU_CUTOFF_PARAM, R_PU}, {PU_RES_PARAM, R_PU}, {PU_DEPTH_PARAM, R_PU}, {PU_DECAY_PARAM, R_PU},
         {DL_FDBK_PARAM, R_DL}, {DL_WARP_PARAM, R_DL}, {DL_ROUTE_PARAM, R_DL}, {DL_TONE_PARAM, R_DL}};
-    long clk = -1;                     // steps since reset, so cycles always start on the grid
+    long clk = -1;
     float rndTgt[NUM_PARAMS] = {};
     bool rndGlide[NUM_PARAMS] = {};
     bool rndWasOn[5] = {};
     int bar = 0;
-    int homeRoot = 12, homeChord = 3;  // ROBOT's key, taken when its RND is switched on
+    int homeRoot = 12, homeChord = 3;
     Rng rng{0x5eedu};
     float rnd(float lo, float hi) { return lo + (hi - lo) * rng.next(); }
     int pick(const int* v, int n) { return v[std::min((int)(rng.next() * n), n - 1)]; }
-    // TYPE POOLS (Dec 18 2026, MTX-DRUM's key-per-type FX): bit k of pool[s] = stage s's re-roll may pick type k.
-    // 0 = no pool (the built-in picks below, as before). Saved in the patch's data.
+
     uint32_t pool[5] = {0, 0, 0, 0, 0};
-    // FX TYPES CYCLING (Dec 18 2026, Nick: "the forge fx and the fx sections aren't cycling"): in the FX TYPES section
-    // (MTX FORGE / DUO / DRUM / FORGE FX) a lit effect bar IS its re-roll, whatever its own RND param says (patches and
-    // presets turn effects on without it). Set by ftxAddPanel(); GRAIN-FORGE keeps its separate RND keys.
+
     bool rndFollowsOn = false;
     bool rndOn(int i) {
         static const int onId[5] = {SH_ON_PARAM, GL_ON_PARAM, RB_ON_PARAM, PU_ON_PARAM, DL_ON_PARAM};
@@ -201,14 +189,14 @@ struct SynTHBloKGrainForge : Module {
     void aim(int id, float lo, float hi) { rndTgt[id] = rnd(lo, hi); rndGlide[id] = true; }
     void jump(int id, int v) { params[id].setValue((float)v); rndGlide[id] = false; }
 
-    std::atomic<int> presetRequest{-1};   // UI asks to (re)load a preset, e.g. SMART RANDOM again
-    int lastPreset = -1;               // PRESET knob position last seen by process()
+    std::atomic<int> presetRequest{-1};
+    int lastPreset = -1;
 
     void applyPreset(int idx) {
         for (int i = 0; i < NUM_PARAMS; i++) rndGlide[i] = false;
-        if (idx >= kPresetCount) {   // SMART RANDOM: a random key, then one randomizer pass over every stage, snapped
+        if (idx >= kPresetCount) {
             static const int chords[4] = {2, 3, 5, 6};
-            homeRoot = 3 + (int)(rng.next() * 13) % 13;   // C2..C3
+            homeRoot = 3 + (int)(rng.next() * 13) % 13;
             homeChord = pick(chords, 4);
             bar = 0;
             randomizeBar(31, true);
@@ -225,14 +213,13 @@ struct SynTHBloKGrainForge : Module {
         }
         params[PU_DECAY_PARAM].setValue(p.pu[7]);
         params[DRYWET_PARAM].setValue(p.dw);
-        homeRoot = (int)p.rb[1]; homeChord = (int)p.rb[2];   // RND on ROBOT stays in the preset's key
+        homeRoot = (int)p.rb[1]; homeChord = (int)p.rb[2];
         bar = 0;
     }
 
-    // mask: which stages to pick for (bit = R_SH..R_DL). all = SMART RANDOM preset: delay time changes too.
     void randomizeBar(int mask, bool all = false) {
         auto want = [&](int s) { return (mask >> s) & 1; };
-        // one shared feel per bar, so PULSE and the delay land on the same grid
+
         bool dotted = rng.next() < 0.3f;
         if (want(R_SH)) {
             jump(SH_PATTERN_PARAM, fromPool(R_SH, kShufCount, (int)(rng.next() * kShufCount) % kShufCount));
@@ -241,13 +228,13 @@ struct SynTHBloKGrainForge : Module {
             aim(SH_AMOUNT_PARAM, 0.15f, 0.6f); aim(SH_REV_PARAM, 0.f, 0.35f); aim(SH_PITCH_PARAM, 0.f, 0.25f);
         }
         if (want(R_GL)) {
-            static const int roll[5] = {0, 1, 1, 3, 5};   // 1/4 1/8 1/16 1/32: straight only, no triplets
+            static const int roll[5] = {0, 1, 1, 3, 5};
             jump(GL_ROLL_PARAM, fromPool(R_GL, kRollCount, pick(roll, 5)));
             aim(GL_CHANCE_PARAM, 0.1f, 0.45f); aim(GL_REV_PARAM, 0.f, 0.4f);
             aim(GL_STOP_PARAM, 0.f, 0.3f);     aim(GL_CRUSH_PARAM, 0.f, 0.3f);
         }
         if (want(R_RB)) {
-            // move inside the key of the root/chord you set: I IV V vi ii (major), i iv v III VI VII (minor)
+
             struct Deg { int off, c1, c2; };
             static const Deg maj[6] = {{0, 2, 5}, {5, 2, 5}, {7, 2, 4}, {9, 3, 6}, {2, 3, 6}, {0, 2, 2}};
             static const Deg min[6] = {{0, 3, 6}, {5, 3, 6}, {7, 3, 4}, {3, 2, 5}, {8, 2, 5}, {10, 2, 2}};
@@ -256,7 +243,7 @@ struct SynTHBloKGrainForge : Module {
             if (homeChord == 2 || homeChord == 5) { d = maj; n = 6; }
             else if (homeChord == 3 || homeChord == 6) { d = min; n = 6; }
             else { d = neu; n = 4; }
-            Deg g = (bar % 4 == 0) ? d[0] : d[std::min((int)(rng.next() * n), n - 1)];   // home chord every 4 bars
+            Deg g = (bar % 4 == 0) ? d[0] : d[std::min((int)(rng.next() * n), n - 1)];
             int r = homeRoot + g.off;
             if (r > 24) r -= 12;
             jump(RB_ROOT_PARAM, r);
@@ -272,10 +259,10 @@ struct SynTHBloKGrainForge : Module {
             aim(PU_DEPTH_PARAM, 0.3f, 0.75f);  aim(PU_DECAY_PARAM, 0.15f, 0.6f);
         }
         if (want(R_DL)) {
-            if (all || (bar % 2 == 0 && step == 0)) {   // time and warp: only on a bar line, every other cycle, so tails ring out
-                static const int straight[4] = {3, 6, 9, 11}, dot[3] = {5, 8, 10};   // 1/16 1/8 1/4 1/2 | 1/16D 1/8D 1/4D
+            if (all || (bar % 2 == 0 && step == 0)) {
+                static const int straight[4] = {3, 6, 9, 11}, dot[3] = {5, 8, 10};
                 jump(DL_TIME_PARAM, fromPool(R_DL, kDelayCount, dotted ? pick(dot, 3) : pick(straight, 4)));
-                static const float warp[8] = {0.f, 0.f, 0.f, 12.f, -12.f, 7.f, -5.f, 5.f};   // octaves, fifths, fourths
+                static const float warp[8] = {0.f, 0.f, 0.f, 12.f, -12.f, 7.f, -5.f, 5.f};
                 rndTgt[DL_WARP_PARAM] = warp[std::min((int)(rng.next() * 8), 7)];
                 rndGlide[DL_WARP_PARAM] = true;
             }
@@ -283,7 +270,6 @@ struct SynTHBloKGrainForge : Module {
         }
     }
 
-    // Clean up to 0.8, then a soft knee that never passes 1.0.
     static float softLimit(float x) {
         float a = std::fabs(x);
         if (a <= 0.8f) return x;
@@ -291,7 +277,7 @@ struct SynTHBloKGrainForge : Module {
     }
 
     SynTHBloKGrainForge() : SynTHBloKGrainForge(0, 0, 0, 0) {}
-    // A module built on GRAIN-FORGE (MATRIX FORGE) adds its own params / ports / lights after these.
+
     SynTHBloKGrainForge(int extraParams, int extraInputs, int extraOutputs, int extraLights) {
         config(NUM_PARAMS + extraParams, NUM_INPUTS + extraInputs, NUM_OUTPUTS + extraOutputs, NUM_LIGHTS + extraLights);
         seqDefault();
@@ -386,12 +372,6 @@ struct SynTHBloKGrainForge : Module {
 
     void onReset() override { step = -1; clk = -1; bar = 0; seqDefault(); for (int s = 0; s < 5; s++) pool[s] = 0; }
 
-    // Older patches stored older layouts.
-    //   v1 (no data block): TIME as an index into 7 slots, ROLL as a 0..1 knob split into 5 zones.
-    //   v2: ROLL as an index into 11 slots.
-    //   v3: the current 13 TIME slots and 7 ROLL slots, with STRETCH where PULSE is now.
-    //   v4: SHUFFLE and PULSE.
-    //   v5: FILTER is a 0..1 cutoff with LP / BP / HP buttons (it was bipolar: LP left, HP right).
     json_t* dataToJson() override {
         json_t* root = json_object();
         json_object_set_new(root, "v5", json_true());
@@ -399,7 +379,7 @@ struct SynTHBloKGrainForge : Module {
         json_object_set_new(root, "rbHomeChord", json_integer(homeChord));
         json_object_set_new(root, "seqLen", json_integer(seqLen));
         json_t* sq = json_array();
-        for (int i = 0; i < kSeqMax; i++) json_array_append_new(sq, json_real(seqOn[i] ? seqLvl[i] : -1.f - seqLvl[i]));   // <0 = off
+        for (int i = 0; i < kSeqMax; i++) json_array_append_new(sq, json_real(seqOn[i] ? seqLvl[i] : -1.f - seqLvl[i]));
         json_object_set_new(root, "seq", sq);
         bool anyPool = false;
         for (int s = 0; s < 5; s++) anyPool |= pool[s] != 0;
@@ -410,10 +390,10 @@ struct SynTHBloKGrainForge : Module {
         }
         return root;
     }
-    void fromJson(json_t* rootJ) override {   // old patches have no "data" block, so dataFromJson never runs for them
+    void fromJson(json_t* rootJ) override {
         Module::fromJson(rootJ);
         json_t* d = json_object_get(rootJ, "data");
-        if (json_t* hr = d ? json_object_get(d, "rbHomeRoot") : NULL) {   // keep ROBOT's key across reloads
+        if (json_t* hr = d ? json_object_get(d, "rbHomeRoot") : NULL) {
             homeRoot = clamp((int)json_integer_value(hr), 0, 24);
             homeChord = clamp((int)json_integer_value(json_object_get(d, "rbHomeChord")), 0, 7);
             rndWasOn[R_RB] = on(RND_PARAM + R_RB);
@@ -428,10 +408,10 @@ struct SynTHBloKGrainForge : Module {
             }
             seqLen = clamp((int)json_integer_value(json_object_get(d, "seqLen")), 1, kSeqMax);
         } else seqDefault();
-        lastPreset = slot(PRESET_PARAM);   // loading a patch must not re-apply its preset over its own settings
+        lastPreset = slot(PRESET_PARAM);
         int ver = !d ? 1 : json_object_get(d, "v5") ? 5 : json_object_get(d, "v4") ? 4 : json_object_get(d, "v3") ? 3 : json_object_get(d, "v2") ? 2 : 1;
         if (ver >= 5) return;
-        // the old bipolar FILTER was clamped into 0..1, so read it from the patch: same cutoff, LP or HP
+
         json_t* ps0 = json_object_get(rootJ, "params");
         for (size_t i = 0; ps0 && i < json_array_size(ps0); i++) {
             json_t* p = json_array_get(ps0, i);
@@ -443,10 +423,10 @@ struct SynTHBloKGrainForge : Module {
             params[FLT_MODE_PARAM].setValue(amt > 0.f && !off ? 2.f : 0.f);
         }
         if (ver >= 4) return;
-        // STRETCH's settings were saved in PULSE's slots: start PULSE from its defaults instead
+
         for (int id = PU_ON_PARAM; id <= PU_MODE_PARAM; id++) params[id].setValue(paramQuantities[id]->getDefaultValue());
         if (ver == 3) return;
-        // the saved ROLL value was clamped into the new switch's range, so read it from the patch itself
+
         float roll = 0.4f;
         json_t* ps = json_object_get(rootJ, "params");
         for (size_t i = 0; ps && i < json_array_size(ps); i++) {
@@ -475,9 +455,6 @@ struct SynTHBloKGrainForge : Module {
         outputs[OUT_R_OUTPUT].setVoltage(5.f * oR);
     }
 
-    // ---- clock: step edges drive GLITCH and the throw buttons ----
-    // Returns true on a step edge (CLOCK jack, or 120 BPM internal when unpatched); stepSec = step
-    // length, rst = a RESET trigger.
     bool clockStep(const ProcessArgs& args, float& stepSec, bool& rst) {
         bool edge = false;
         sinceClock += args.sampleTime;
@@ -496,26 +473,24 @@ struct SynTHBloKGrainForge : Module {
         return edge;
     }
 
-    // The whole chain, one sample. vL / vR = input in volts (before INPUT gain); oL / oR = output, +-1.
     void processFx(const ProcessArgs& args, float vL, float vR, bool edge, float stepSec, bool rst, float& oL, float& oR) {
         const float sr = args.sampleRate;
         if (rst) { step = -1; clk = -1; internalTimer = 0.f; }
         if (edge) { step = (step + 1) % kThrowSteps; clk++; }
         bool force = glitchTrig.process(inputs[GLITCH_INPUT].getVoltage());
 
-        // ---- smart randomizer: new picks on each downbeat, knobs glide there over ~a beat ----
         for (int i = 0; i < 5; i++) {
             bool o = rndOn(i);
             if (o && !rndWasOn[i] && i == R_RB) { homeRoot = slot(RB_ROOT_PARAM); homeChord = clamp(slot(RB_CHORD_PARAM), 0, 7); }
             rndWasOn[i] = o;
         }
-        // FREEZE holds everything where it is: no new picks, knobs stop mid-glide
+
         bool frozen = on(RND_FREEZE_PARAM);
         int div = kRndDivSteps[clamp(slot(RND_DIV_PARAM), 0, kRndDivCount - 1)];
-        // presets load here, not on the UI thread, so they never race the audio
+
         int pk = clamp(slot(PRESET_PARAM), 0, kPresetCount);
         int presetReq = presetRequest.exchange(-1);
-        if (lastPreset < 0) lastPreset = pk;   // first run: just take the knob's position
+        if (lastPreset < 0) lastPreset = pk;
         else if (pk != lastPreset) { lastPreset = pk; presetReq = pk; }
         if (presetReq >= 0) applyPreset(presetReq);
         if (edge && !frozen && clk % div == 0) {
@@ -523,7 +498,7 @@ struct SynTHBloKGrainForge : Module {
             for (int i = 0; i < 5; i++) if (rndOn(i)) mask |= 1 << i;
             if (mask) { randomizeBar(mask); bar++; }
         }
-        static const float glideSteps[kRndGlideCount] = {0.f, 0.5f, 2.f, 6.f, -1.f};   // time constant in steps; -1 = most of a cycle
+        static const float glideSteps[kRndGlideCount] = {0.f, 0.5f, 2.f, 6.f, -1.f};
         int gi = clamp(slot(RND_GLIDE_PARAM), 0, kRndGlideCount - 1);
         float tau = glideSteps[gi] < 0.f ? 0.4f * div : glideSteps[gi];
         float cg = tau <= 0.f ? 1.f : 1.f - std::exp(-1.f / (tau * stepSec * sr));
@@ -533,7 +508,6 @@ struct SynTHBloKGrainForge : Module {
             params[k.id].setValue(v + (rndTgt[k.id] - v) * cg);
         }
 
-        // ---- smoothing: every knob and stage switch glides (~15 ms), so moves never click or zip ----
         float c = 1.f - std::exp(-1.f / (0.015f * sr));
         for (int i = 0; i < NUM_PARAMS; i++) {
             float t = params[i].getValue();
@@ -541,21 +515,18 @@ struct SynTHBloKGrainForge : Module {
         }
         smInit = true;
 
-        // ---- input ----
-        float g = sm[IN_GAIN_PARAM] * 0.2f;   // +-5 V -> +-1
+        float g = sm[IN_GAIN_PARAM] * 0.2f;
         float inL = vL * g;
         float inR = vR * g;
 
-        // Every stage keeps running so switching it on is seamless; ON crossfades it in.
         float stepLen = stepSec * sr;
         float pL, pR;
-        // ---- SHUFFLE (first, so it rearranges the clean beat) ----
+
         shuffle.process(inL, inR, sr, stepLen, edge, step, slot(SH_PATTERN_PARAM), params[SH_AMOUNT_PARAM].getValue(),
                         params[SH_REV_PARAM].getValue(), params[SH_PITCH_PARAM].getValue(), slot(SH_LEN_PARAM), pL, pR);
         float m = sm[SH_MIX_PARAM] * sm[SH_ON_PARAM];
         float sL = inL + (pL - inL) * m, sR = inR + (pR - inR) * m;
 
-        // ---- GLITCH ----
         if (edge || force) {
             glitch.trigger(stepSec * sr, params[GL_CHANCE_PARAM].getValue(), slot(GL_ROLL_PARAM),
                            params[GL_REV_PARAM].getValue(), params[GL_STOP_PARAM].getValue(), step % 4 == 0 || force, force);
@@ -566,41 +537,36 @@ struct SynTHBloKGrainForge : Module {
         m = sm[GL_MIX_PARAM] * sm[GL_ON_PARAM];
         float aL = sL + (pL - sL) * m, aR = sR + (pR - sR) * m;
 
-        // ---- WARP DELAY read (its feedback may loop through ROBOT and PULSE) ----
         float fbL = 0.f, fbR = 0.f;
         float route = sm[DL_ROUTE_PARAM], dlOn = sm[DL_ON_PARAM];
         delay.read(sr, kDelaySteps[clamp(slot(DL_TIME_PARAM), 0, kDelayCount - 1)] * stepSec, sm[DL_FDBK_PARAM] * dlOn,
                    sm[DL_WARP_PARAM], sm[DL_TONE_PARAM], fbL, fbR);
 
-        // ---- ROBOT (root glides between notes) ----
         float bL = aL + route * fbL, bR = aR + route * fbR;
         robot.process(bL, bR, sr, sm[RB_ROOT_PARAM], clamp(slot(RB_CHORD_PARAM), 0, 7),
                       sm[RB_VOWEL_PARAM], sm[RB_RING_PARAM], sm[RB_Q_PARAM], pL, pR);
         m = sm[RB_MIX_PARAM] * sm[RB_ON_PARAM];
         float rL = bL + (pL - bL) * m, rR = bR + (pR - bR) * m;
 
-        // ---- PULSE (gate + filter in time; OPEN lets everything through) ----
         pulse.process(rL, rR, sr, stepLen, edge, step, slot(PU_PATTERN_PARAM), sm[PU_CUTOFF_PARAM], sm[PU_RES_PARAM],
                       sm[PU_DEPTH_PARAM], sm[PU_DECAY_PARAM], clamp(slot(PU_MODE_PARAM), 0, 2),
                       inputs[OPEN_INPUT].getVoltage() > 1.f, pL, pR);
         m = sm[PU_MIX_PARAM] * sm[PU_ON_PARAM];
         float cL = rL + (pL - rL) * m, cR = rR + (pR - rR) * m;
 
-        // ---- WARP DELAY write: lit steps throw this signal in; un-routed feedback goes straight back ----
         bool throwOn = step < 0 || on(throwParam(step));
         delay.write(cL, cR, sr, throwOn);
         delay.writeRaw((1.f - route) * fbL, (1.f - route) * fbR);
         m = sm[DL_MIX_PARAM] * dlOn;
         float wetL = cL + delay.wetL * m, wetR = cR + delay.wetR * m;
 
-        // ---- out: smooth limiter (clean up to 80%, then a soft knee to full scale) ----
         float dw = sm[DRYWET_PARAM], og = sm[OUT_GAIN_PARAM];
         float mL = inL + (wetL - inL) * dw, mR = inR + (wetR - inR) * dw;
-        // ---- filter ADSR: TRIG picks what fires it; clocked sources hold it open for a while, GATE while high ----
+
         int trig = clamp(slot(FLT_TRIG_PARAM), 0, kTrigCount - 1);
         if (edge) {
             seqPos = (int)(clk % std::max(seqLen, 1));
-            seqOff = seqOn[seqPos] ? seqNote(seqLvl[seqPos]) : seqOff;   // rests keep the last note
+            seqOff = seqOn[seqPos] ? seqNote(seqLvl[seqPos]) : seqOff;
         }
         bool fire = false; float hold = 0.f;
         switch (trig) {
@@ -620,11 +586,11 @@ struct SynTHBloKGrainForge : Module {
         if (fltGate > 0.f && (fltGate -= 1.f) <= 0.f) fltEnv.release();
         float envRaw = fltEnv.process(0.003f * std::pow(667.f, sm[FLT_ATK_PARAM]), 0.012f * std::pow(333.f, sm[FLT_DEC_PARAM]),
                                       sm[FLT_SUS_PARAM], 0.012f * std::pow(333.f, sm[FLT_REL_PARAM]), sr);
-        // two gentle 1.5 ms poles round off the envelope's corners: still snappy, but no pop or crunch
+
         float ec = 1.f - std::exp(-1.f / (0.0015f * sr));
         envS1 += (envRaw - envS1) * ec; envS2 += (envS1 - envS2) * ec;
         fltEnvOut = envS2;
-        {   // stage LEDs, as on the main synth: colour follows the knob, the active stage flashes and fades over 150 ms
+        {
             int st = fltEnv.st == Adsr::ATK ? 0 : fltEnv.st == Adsr::REL ? 3
                    : fltEnv.st == Adsr::DEC ? (std::fabs(fltEnv.v - sm[FLT_SUS_PARAM]) < 0.02f ? 2 : 1) : -1;
             static const int knobs[4] = {FLT_ATK_PARAM, FLT_DEC_PARAM, FLT_SUS_PARAM, FLT_REL_PARAM};
@@ -636,23 +602,22 @@ struct SynTHBloKGrainForge : Module {
                 lights[ADSR_LED + k * 3 + 2].setBrightness(b * stageLvl[k]);
             }
         }
-        // BYP takes the envelope and SEQ off the filter (smoothed); the filter itself stays as set
+
         float env = envS2 * (1.f - sm[FLT_BYPASS_PARAM]);
-        // SEQ: each step's note moves the cutoff (a quick 3 ms slew, so jumps never click)
+
         bool seqLive = trig == TRIG_SEQ && !on(FLT_BYPASS_PARAM);
         seqOffSm += ((seqLive ? seqOff : 0.f) - seqOffSm) * (1.f - std::exp(-1.f / (0.003f * sr)));
-        float fenv = sm[FLT_ENV_PARAM] * std::fabs(sm[FLT_ENV_PARAM]);   // squared: fine sweeps around the middle, full range at the ends
+        float fenv = sm[FLT_ENV_PARAM] * std::fabs(sm[FLT_ENV_PARAM]);
         float fcut = clamp(sm[FILTER_PARAM] + seqOffSm + env * fenv, 0.f, 1.f);
-        // hits bark: resonance climbs a little with the envelope (still capped)
+
         float fres = sm[FLT_RES_PARAM] + 0.2f * env * std::fabs(fenv);
         master.process(mL, mR, fcut, fres, sr, sm[FLT_STAGES_PARAM], sm[FLT_MODE_PARAM]);
-        // big ENV sweeps run hot (the resonant peak rushes through the whole spectrum): pull the hit's peak
-        // down by up to ~5 dB at full ENV + RES, so it stays punchy instead of loud
+
         float ea = std::min(env, 1.f) * std::fabs(fenv);
         float tame = 1.f - ea * (0.25f + 0.2f * sm[FLT_RES_PARAM]);
         mL *= tame; mR *= tame;
-        float duck = 1.f - sm[FLT_AMP_PARAM] * (1.f - sm[FLT_BYPASS_PARAM]) * (1.f - std::min(envS2, 1.f));   // AMP: the envelope shapes the level too
-        mL *= duck; mR *= duck;   // DJ filter on the whole mix, before the limiter
+        float duck = 1.f - sm[FLT_AMP_PARAM] * (1.f - sm[FLT_BYPASS_PARAM]) * (1.f - std::min(envS2, 1.f));
+        mL *= duck; mR *= duck;
         oL = softLimit(mL * og);
         oR = softLimit(mR * og);
         float fall = std::exp(-args.sampleTime * 6.f);
@@ -661,23 +626,21 @@ struct SynTHBloKGrainForge : Module {
     }
 };
 
-// ---------------------------------------------------------------- widgets ----------------
-
 static std::shared_ptr<window::Font> uiFont() { return APP->window->uiFont; }
 
 struct GFLabel : TransparentWidget {
     std::string text;
     float size = 7.f;
-    bool white = false;    // (Nov 26 2026, Nick: GRAIN-FORGE labels white like the other free panels; FORGE FX in the paid modules keeps grey)
-    bool header = false;   // FONTS Nov 26: section header 1.22x bold #ececec (false = unchanged look)
-    float spacing = 0.6f;  // polish Nov 29 2026: FORGE FX's 9.6 mm knob columns use 0.25 (AMOUNT|REVERSE touched)
+    bool white = false;
+    bool header = false;
+    float spacing = 0.6f;
     void draw(const DrawArgs& args) override {
         auto font = uiFont(); if (!font) return;
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, size);
         nvgTextLetterSpacing(args.vg, spacing);
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        if (header) {   // FONTS Nov 26: real bold, 1.22x, #ececec (src/BoldFont.hpp)
+        if (header) {
             drawSectionHeader(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, text.c_str(), size);
             return;
         }
@@ -701,7 +664,6 @@ struct GFTitle : TransparentWidget {
     }
 };
 
-// Amber value arc around a knob (0..1 of the knob's range).
 struct GFRing : TransparentWidget {
     Module* module = NULL;
     int param = 0;
@@ -725,8 +687,7 @@ struct GFRing : TransparentWidget {
     }
 };
 
-// Stage header (MIDI + style): stage name and live status; click toggles the stage on/off.
-struct GFStageDisplay : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+struct GFStageDisplay : app::ParamWidget {
     SynTHBloKGrainForge* mod = NULL;
     int onParam = 0;
     const char* title = "";
@@ -767,10 +728,9 @@ struct GFStageDisplay : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP c
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-// Amber throw-step buttons.
 struct GFButton : app::ParamWidget {
     const char* label = "";
-    int playIdx = -1;                       // throw buttons: outline when this step plays
+    int playIdx = -1;
     SynTHBloKGrainForge* gf = NULL;
     void draw(const DrawArgs& args) override {
         ParamQuantity* pq = getParamQuantity();
@@ -792,7 +752,7 @@ struct GFButton : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);
             if (ParamQuantity* pq = getParamQuantity()) pq->setValue(pq->getValue() > 0.5f ? 0.f : 1.f);
             e.consume(this);
             return;
@@ -801,17 +761,16 @@ struct GFButton : app::ParamWidget {
     }
 };
 
-// Micro button beside the THROW STEPS label: every click deals a new random throw pattern.
 struct GFThrowRoll : OpaqueWidget {
     SynTHBloKGrainForge* module = NULL;
     float flash = 0.f;
     void roll() {
         if (!module) return;
-        float density = 0.2f + 0.3f * random::uniform();          // 20..50% of the steps lit
+        float density = 0.2f + 0.3f * random::uniform();
         bool on[SynTHBloKGrainForge::kThrowSteps];
         int count = 0;
         for (int i = 0; i < SynTHBloKGrainForge::kThrowSteps; i++) { on[i] = random::uniform() < density; count += on[i]; }
-        while (count < 2) {                                          // always throw something
+        while (count < 2) {
             int i = (int)(random::uniform() * SynTHBloKGrainForge::kThrowSteps) % SynTHBloKGrainForge::kThrowSteps;
             if (!on[i]) { on[i] = true; count++; }
         }
@@ -843,8 +802,6 @@ struct GFThrowRoll : OpaqueWidget {
     }
 };
 
-// Three-way picker, the active one lit; click a segment to pick it. PULSE mode (LP | BP | HP) side by
-// side, the master filter's stages (1 / 2 / 3) stacked.
 struct GFModeButton : app::ParamWidget {
     const char* const* names = kModeName;
     bool vertical = false;
@@ -874,7 +831,7 @@ struct GFModeButton : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);
             if (ParamQuantity* pq = getParamQuantity()) {
                 int sel = clamp((int)(vertical ? e.pos.y / (box.size.y / 3.f) : e.pos.x / (box.size.x / 3.f)), 0, 2);
                 pq->setValue((float)sel);
@@ -886,7 +843,6 @@ struct GFModeButton : app::ParamWidget {
     }
 };
 
-// Tempo / step / chain status, and the stereo output meter.
 struct GFStatus : TransparentWidget {
     SynTHBloKGrainForge* module = NULL;
     void drawLayer(const DrawArgs& args, int layer) override {
@@ -917,7 +873,6 @@ struct GFStatus : TransparentWidget {
         nvgText(args.vg, W * 0.5f, H * 0.7f, sub, NULL);
     }
 
-    // OUT L / OUT R: the same segmented dBFS bars as the MIX-24 levels display (full scale = 0 dB)
     void meters(const DrawArgs& args, float W, float H) {
         float lv[2] = {module ? module->meterL : 0.6f, module ? module->meterR : 0.5f};
         static const char* nm[2] = {"L", "R"};
@@ -938,10 +893,10 @@ struct GFStatus : TransparentWidget {
         }
     }
 
-    int part = 0;                     // 0 = BPM / step, 1 = output meters
+    int part = 0;
     float peak[2] = {};
     static float toDb(float v) { return v > 1e-5f ? 20.f * std::log10(v) : -120.f; }
-    // 24 segments, -48..+6 dB: light amber, amber above -9, red above -1; a peak-hold segment falls back slowly.
+
     void bar(const DrawArgs& a, float x, float y, float w, float h, float lvl, float& pk) {
         const int N = 24;
         const float DB_LO = -48.f, DB_HI = 6.f;
@@ -955,7 +910,7 @@ struct GFStatus : TransparentWidget {
             bool lit = segPos <= pos + 1e-4f;
             bool pkSeg = (int)std::ceil(ppos * N) == i + 1;
             NVGcolor c;
-            // LED COLOURS (Dec 17 2026, Nick): green, yellow from -18 dB, orange from -6, red from -1 (as the mixers + BLOKMASTER)
+
             if (segDb > -1.f)       c = nvgRGBA(255, 51, 38, 255);
             else if (segDb > -6.f)  c = nvgRGBA(255, 88, 0, 255);
             else if (segDb > -18.f) c = nvgRGBA(255, 217, 51, 255);
@@ -968,13 +923,11 @@ struct GFStatus : TransparentWidget {
             nvgFill(a.vg);
         }
     }
-    void onButton(const ButtonEvent& e) override {   // click resets the peak hold, like MIX-24
+    void onButton(const ButtonEvent& e) override {
         if (e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT) { peak[0] = peak[1] = 0.f; e.consume(this); }
     }
 };
 
-// RANDOM OLED: three segments, CYCLE | GLIDE | FREEZE. Click (or scroll) CYCLE/GLIDE to step through,
-// right-click steps back; click FREEZE to hold the current picks.
 struct GFRndPanel : TransparentWidget {
     SynTHBloKGrainForge* module = NULL;
     typedef SynTHBloKGrainForge G;
@@ -992,14 +945,14 @@ struct GFRndPanel : TransparentWidget {
         int dv = module ? clamp(module->slot(G::RND_DIV_PARAM), 0, kRndDivCount - 1) : 2;
         int gl = module ? clamp(module->slot(G::RND_GLIDE_PARAM), 0, kRndGlideCount - 1) : 2;
         bool fz = module && module->on(G::RND_FREEZE_PARAM);
-        // freeze segment lights up like the buttons
+
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 2.f * w + 2.f, 3.f, w - 4.f, H - 6.f, 1.5f);
         nvgFillColor(args.vg, fz ? oled::tRGBA(255, 112, 15, 235) : oled::tRGBA(40, 25, 8, 255));
         nvgFill(args.vg);
         nvgStrokeColor(args.vg, oled::tRGBA(255, 180, 90, fz ? 255 : 120));
         nvgStroke(args.vg);
-        for (int i = 1; i < 3; i++) {   // dividers
+        for (int i = 1; i < 3; i++) {
             nvgBeginPath(args.vg);
             nvgMoveTo(args.vg, i * w, 4.f); nvgLineTo(args.vg, i * w, H - 4.f);
             nvgStrokeColor(args.vg, oled::tRGBA(255, 180, 90, 50));
@@ -1045,18 +998,16 @@ struct GFRndPanel : TransparentWidget {
     }
 };
 
-// PRESET screen: a tiny 2-row matrix on top, one gradient-coloured cell per preset (click one to load
-// it), and the name below (click = next, right-click = list).
 struct GFPresetBar : TransparentWidget {
     SynTHBloKGrainForge* module = NULL;
     typedef SynTHBloKGrainForge G;
     static constexpr int kCells = kPresetCount + 1, kCols = (kCells + 1) / 2;
-    static constexpr float kMatH = 0.52f;   // share of the height for the matrix
+    static constexpr float kMatH = 0.52f;
     static const char* nameOf(int i) { return i >= kPresetCount ? "SMART RND" : kPreset[i].name; }
     int cur() { return module ? clamp(module->slot(G::PRESET_PARAM), 0, kPresetCount) : 0; }
-    static NVGcolor cellColor(int i, int alpha) {   // amber -> pink -> violet across the presets
+    static NVGcolor cellColor(int i, int alpha) {
         float t = i / float(kCells - 1);
-        NVGcolor c = nvgHSL(0.08f - 0.30f * t, 1.f, 0.55f);   // nanovg wraps the hue
+        NVGcolor c = nvgHSL(0.08f - 0.30f * t, 1.f, 0.55f);
         c.a = alpha / 255.f;
         return c;
     }
@@ -1099,10 +1050,10 @@ struct GFPresetBar : TransparentWidget {
         nvgFontFaceId(args.vg, font->handle);
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgFontSize(args.vg, 7.f);
-        nvgFillColor(args.vg, cellColor(cur(), 255));   // the name takes its cell's colour
+        nvgFillColor(args.vg, cellColor(cur(), 255));
         nvgText(args.vg, W * 0.5f, H * (kMatH + 1.f) * 0.5f + 0.5f, nameOf(cur()), NULL);
     }
-    // matrix cell = that preset (again = reload / re-roll SMART RND), name = next, right-click = list
+
     void onButton(const ButtonEvent& e) override {
         if (e.action != GLFW_PRESS || !module) return;
         SynTHBloKGrainForge* m = module;
@@ -1117,25 +1068,22 @@ struct GFPresetBar : TransparentWidget {
             menu->addChild(createMenuLabel("Preset"));
             for (int i = 0; i <= kPresetCount; i++)
                 menu->addChild(createCheckMenuItem(nameOf(i), "", [=]() { return cur() == i; }, [=]() {
-                    if (cur() == i) m->presetRequest.store(i);   // same one again: reload / re-roll
+                    if (cur() == i) m->presetRequest.store(i);
                     else m->params[G::PRESET_PARAM].setValue((float)i);
                 }));
         }
     }
 };
 
-// extra-small RGB LED, same as the main SynTHBloK synth's
 template <typename TBase>
 struct GFMicroLight : TinyLight<TBase> {
     GFMicroLight() { this->box.size = mm2px(Vec(0.9f, 0.9f)); }
 };
 
-// Filter SEQ screen: left, the TRIG source (click = next, right-click = menu); right, 16 bars.
-// Click a bar to switch its step on/off; drag up/down across bars to paint heights (notes).
 struct GFSeqScreen : TransparentWidget {
     SynTHBloKGrainForge* module = NULL;
     typedef SynTHBloKGrainForge G;
-    static constexpr float kTrigW = 0.17f;   // share of the width for the TRIG label
+    static constexpr float kTrigW = 0.17f;
     Vec drag, press; int pressStep = -1; bool moved = false;
     float barX0() { return box.size.x * kTrigW; }
     int stepAt(float x) { return clamp((int)((x - barX0()) / ((box.size.x - barX0()) / G::kSeqMax)), 0, G::kSeqMax - 1); }
@@ -1157,7 +1105,7 @@ struct GFSeqScreen : TransparentWidget {
         nvgStroke(args.vg);
         int trig = module ? clamp(module->slot(G::FLT_TRIG_PARAM), 0, kTrigCount - 1) : TRIG_SEQ;
         bool seqMode = trig == TRIG_SEQ;
-        // envelope level as a glow strip under the TRIG name
+
         float ev = module ? clamp(module->fltEnvOut, 0.f, 1.f) : 0.f;
         nvgBeginPath(args.vg);
         nvgRect(args.vg, 2.f, H - 3.f, (x0 - 4.f) * ev, 1.5f);
@@ -1180,13 +1128,13 @@ struct GFSeqScreen : TransparentWidget {
             bool on = module ? module->seqOn[i] : i % 2 == 0;
             float lv = module ? module->seqLvl[i] : 0.5f;
             float bx = x0 + i * bw + 0.6f, bh = 1.5f + lv * (H - 4.5f);
-            int a = i >= len ? 40 : seqMode ? 255 : 110;   // dim when SEQ isn't the trigger, dimmer past LENGTH
+            int a = i >= len ? 40 : seqMode ? 255 : 110;
             nvgBeginPath(args.vg);
             nvgRect(args.vg, bx, H - 1.5f - bh, bw - 1.2f, bh);
             if (on) nvgFillColor(args.vg, i == pos && seqMode ? oled::tRGBA(255, 240, 200, a) : oled::tRGBA(255, 112, 15, a * 9 / 10));
             else nvgFillColor(args.vg, oled::tRGBA(255, 180, 90, a / 5));
             nvgFill(args.vg);
-            if (i % 4 == 0) {   // beat ticks
+            if (i % 4 == 0) {
                 nvgBeginPath(args.vg);
                 nvgRect(args.vg, bx, H - 1.2f, bw - 1.2f, 0.6f);
                 nvgFillColor(args.vg, oled::tRGBA(255, 180, 90, 90));
@@ -1217,7 +1165,7 @@ struct GFSeqScreen : TransparentWidget {
         }
         if (e.button != GLFW_MOUSE_BUTTON_LEFT) return;
         e.consume(this);
-        if (e.pos.x < barX0()) {   // TRIG: next source
+        if (e.pos.x < barX0()) {
             int t = clamp(module->slot(G::FLT_TRIG_PARAM), 0, kTrigCount - 1);
             module->params[G::FLT_TRIG_PARAM].setValue((float)((t + 1) % kTrigCount));
             pressStep = -1;
@@ -1228,7 +1176,7 @@ struct GFSeqScreen : TransparentWidget {
     void onDragMove(const DragMoveEvent& e) override {
         if (pressStep < 0 || e.button != GLFW_MOUSE_BUTTON_LEFT) return;
         drag = drag.plus(e.mouseDelta.div(getAbsoluteZoom()));
-        if (!moved && drag.minus(press).norm() > 2.f) { moved = true; paint(press); }   // a little jitter is still a click
+        if (!moved && drag.minus(press).norm() > 2.f) { moved = true; paint(press); }
         if (moved) paint(drag);
     }
     void onDragEnd(const DragEndEvent& e) override {
@@ -1237,14 +1185,12 @@ struct GFSeqScreen : TransparentWidget {
     }
 };
 
-// Every GRAIN-FORGE control, `dx` mm to the right of where they sit on GRAIN-FORGE's own panel.
-// jacks = false leaves out the bottom jack row (the host module places its own).
 static void gfAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module, float dx, bool jacks) {
     using namespace rack::componentlibrary;
     auto at = [&](float x, float y) { return mm2px(Vec(x + dx, y)); };
     auto label = [&](float cx, float cy, const std::string& text) {
         GFLabel* l = createWidget<GFLabel>(at(cx - 10.f, cy - 2.f));
-        l->box.size = mm2px(Vec(20.f, 4.f)); l->text = text; l->white = true;   // white labels (Nov 26)
+        l->box.size = mm2px(Vec(20.f, 4.f)); l->text = text; l->white = true;
         mw->addChild(l);
     };
     auto knob = [&](float x, float y, int param, const char* name) {
@@ -1261,15 +1207,14 @@ static void gfAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module, float dx, 
         float x0 = 2.f + i * 39.75f;
         GFStageDisplay* d = createWidget<GFStageDisplay>(at(x0 + 1.5f, 10.5f));
         d->box.size = mm2px(Vec(29.3f, 10.f)); d->mod = module; d->onParam = onParam; d->title = name; d->status = status;
-        d->module = module; d->paramId = onParam; d->initParamQuantity();   // MIDI-MAP can learn the stage switch (Dec 3 2026)
+        d->module = module; d->paramId = onParam; d->initParamQuantity();
         mw->addParam(d);
         GFButton* r = createParam<GFButton>(at(x0 + 31.4f, 10.5f), module, G::RND_PARAM + i);
         r->box.size = mm2px(Vec(5.9f, 10.f)); r->label = "RND";
         mw->addParam(r);
-        return x0 + 19.4f;   // section centre
+        return x0 + 19.4f;
     };
 
-    // ---- five stages, left to right in signal order ----
     float c = stage(0, G::SH_ON_PARAM, "SHUFFLE", [m]() -> std::string {
         int p = m ? clamp(m->slot(G::SH_PATTERN_PARAM), 0, kShufCount - 1) : 0;
         int s = m ? m->shuffle.src : -1;
@@ -1314,22 +1259,21 @@ static void gfAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module, float dx, 
     });
     knob(c - 13.f, 29.f, G::DL_TIME_PARAM, "TIME");  knob(c, 29.f, G::DL_FDBK_PARAM, "FDBK");   knob(c + 13.f, 29.f, G::DL_WARP_PARAM, "WARP");
     knob(c - 13.f, 44.f, G::DL_ROUTE_PARAM, "ROUTE"); knob(c, 44.f, G::DL_TONE_PARAM, "TONE");  knob(c + 13.f, 44.f, G::DL_MIX_PARAM, "ECHO");
-    {   // FONTS Nov 26: section header 1.22x bold #ececec (same box / position as label(c, 56.f, ...))
+    {
         GFLabel* l = createWidget<GFLabel>(at(c - 10.f, 56.f - 2.f));
         l->box.size = mm2px(Vec(20.f, 4.f)); l->text = "THROW STEPS"; l->header = true;
         mw->addChild(l);
     }
-    GFThrowRoll* roll = createWidget<GFThrowRoll>(at(c + 12.f, 54.4f));   // right edge = throw grid's
+    GFThrowRoll* roll = createWidget<GFThrowRoll>(at(c + 12.f, 54.4f));
     roll->box.size = mm2px(Vec(5.8f, 3.2f)); roll->module = module;
     mw->addChild(roll);
     float bx0 = c - 17.4f;
-    for (int i = 0; i < G::kThrowSteps; i++) {   // two rows: 1-8, 9-16
+    for (int i = 0; i < G::kThrowSteps; i++) {
         GFButton* b = createParam<GFButton>(at(bx0 + (i % 8) * 4.4f, 58.5f + (i / 8) * 6.5f), module, G::throwParam(i));
         b->box.size = mm2px(Vec(4.f, 5.5f)); b->playIdx = i; b->gf = module;
         mw->addParam(b);
     }
 
-    // ---- bottom: status + meter, gains, jacks ----
     GFStatus* st = createWidget<GFStatus>(at(5.f, 79.5f));
     st->box.size = mm2px(Vec(20.f, 14.f)); st->module = module;
     mw->addChild(st);
@@ -1339,20 +1283,19 @@ static void gfAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module, float dx, 
     GFRndPanel* rp = createWidget<GFRndPanel>(at(59.f, 79.5f));
     rp->box.size = mm2px(Vec(36.f, 14.f)); rp->module = module;
     mw->addChild(rp);
-    GFPresetBar* pb = createWidget<GFPresetBar>(at(5.f, 95.5f));   // under BPM, same width
+    GFPresetBar* pb = createWidget<GFPresetBar>(at(5.f, 95.5f));
     pb->box.size = mm2px(Vec(20.f, 8.f)); pb->module = module;
     mw->addChild(pb);
-    GFSeqScreen* sq = createWidget<GFSeqScreen>(at(27.f, 95.5f));   // filter env TRIG + SEQ, under METER .. RANDOM
+    GFSeqScreen* sq = createWidget<GFSeqScreen>(at(27.f, 95.5f));
     sq->box.size = mm2px(Vec(68.f, 8.f)); sq->module = module;
-    GFButton* byb = createParam<GFButton>(at(97.f, 97.5f), module, G::FLT_BYPASS_PARAM);   // lit = filter bypassed
+    GFButton* byb = createParam<GFButton>(at(97.f, 97.5f), module, G::FLT_BYPASS_PARAM);
     byb->box.size = mm2px(Vec(5.f, 4.f)); byb->label = "BYP";
     mw->addParam(byb);
     mw->addChild(sq);
     knob(104.f, 86.5f, G::IN_GAIN_PARAM, "INPUT");
-    // master filter: cutoff, res, env depth on top; ADSR trimpots below
-    // FILTER and DRY/WET: one size up from the rest
+
     auto midKnob = [&](float x, float y, int param, const char* name) {
-        mw->addChild(KnobTicks::create(Vec(x + dx, y), 13.5f / 11.f));   // scaled with the ring
+        mw->addChild(KnobTicks::create(Vec(x + dx, y), 13.5f / 11.f));
         GFRing* r = createWidget<GFRing>(at(x - 6.75f, y - 6.75f));
         r->box.size = mm2px(Vec(13.5f, 13.5f)); r->module = module; r->param = param;
         mw->addChild(r);
@@ -1368,7 +1311,7 @@ static void gfAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module, float dx, 
     mw->addParam(stg);
     label(154.25f, 93.f, "STG");
     GFModeButton* typ = createParam<GFModeButton>(at(158.f, 77.5f), module, G::FLT_MODE_PARAM);
-    typ->box.size = mm2px(Vec(7.f, 13.5f)); typ->vertical = true;   // LP / BP / HP
+    typ->box.size = mm2px(Vec(7.f, 13.5f)); typ->vertical = true;
     mw->addParam(typ);
     label(161.5f, 93.f, "TYPE");
     const int adsr[4] = {G::FLT_ATK_PARAM, G::FLT_DEC_PARAM, G::FLT_SUS_PARAM, G::FLT_REL_PARAM};
@@ -1378,17 +1321,16 @@ static void gfAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module, float dx, 
         mw->addParam(createParamCentered<NztGK_T>(at(x, 98.5f), module, adsr[i]));
         label(x - 4.6f, 98.5f, an[i]);
     }
-    for (int i = 0; i < 4; i++)   // stage LEDs under the trimpots
+    for (int i = 0; i < 4; i++)
         mw->addChild(createLightCentered<GFMicroLight<RedGreenBlueLight>>(at(120.f + i * 10.f, 103.2f), module, G::ADSR_LED + i * 3));
-    mw->addParam(createParamCentered<NztGK_T>(at(161.f, 98.5f), module, G::FLT_AMP_PARAM));   // env -> level
+    mw->addParam(createParamCentered<NztGK_T>(at(161.f, 98.5f), module, G::FLT_AMP_PARAM));
     label(156.2f, 98.5f, "V");
     midKnob(174.f, 86.5f, G::DRYWET_PARAM, "DRY / WET");
     knob(191.f, 86.5f, G::OUT_GAIN_PARAM, "OUTPUT");
 
     if (!jacks) return;
     const char* jn[9] = {"IN L", "IN R", "CLOCK", "RESET", "OPEN", "GLITCH", "GATE", "L", "R"};
-    // (Nick, Nov 26 2026: audio ins and audio outs squeezed into pairs; the 5 control jacks evenly between them)
-    // (Nov 29 2026) outs at 10 mm on the house output plate, one "L OUT R" caption
+
     const float jx[9] = {12.f, 24.f, 46.f, 73.75f, 101.5f, 129.25f, 157.f, 181.2f, 191.2f};
     {
         NztOutPlate* pl = createWidget<NztOutPlate>(at(176.18f, 103.8f));
@@ -1405,4 +1347,4 @@ static void gfAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module, float dx, 
     }
 }
 
-} // namespace
+}

@@ -1,14 +1,8 @@
 #pragma once
-// FX TYPES (Dec 18 2026, Nick: "lets try it" on drum_fx_types_mock). The FX as a 6 HP section that runs itself:
-// each effect is a wide bar (its on / off, with its RND: a lit effect re-rolls every CYCLE), and under it a key for each of
-// its types. A lit key = the re-roll may pick that type (the engine's pool[], saved in the patch); the type playing has a
-// white outline. Then CYCLE, WET, THROW as one row of 16, FREEZE / ROLL / CLR. Right-click a bar: its settings as sliders.
-// HOW TO USE: include inside the module file's unnamed namespace, after its oled:: look (MTX-DRUM's, or PolishTheme.hpp)
-// and fes:: / kFxStage (FxEditScreen.hpp, ForgeFxUi.hpp); build it with ftxAddPanel() below.
 
 namespace ftx {
-static const float kW = 30.48f;   // 6 HP
-static const int kPer = 4;        // type keys per row
+static const float kW = 30.48f;
+static const int kPer = 4;
 static const float kBarH = 3.6f, kKeyH = 3.5f, kKeyG = 0.6f, kGap = 0.9f;
 static const char* const kTypes[5][16] = {
     {"SWAP", "BACK", "DBL", "HALF", "LOOP", "3RDS", "SCAT", "RND"},
@@ -16,8 +10,8 @@ static const char* const kTypes[5][16] = {
     {"HARM", "5TH", "MAJ", "MIN", "SUS4", "MAJ7", "MIN7", "CLST"},
     {"16TH", "8TH", "OFF", "TRNC", "DOT", "SYNC", "BUILD", "RND"},
     {"1/64", "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/4D", "1/2", "1BAR", "1/2T", "1/2D", "2BAR"}};
-static const int kCount[5] = {8, 8, 8, 8, 16};   // Dec 18 2026: GLITCH 8, WARP DLY 16 (full rows)
-// what the re-roll picks with no pool set (the engine's built-in picks), shown lit until a key is first pressed
+static const int kCount[5] = {8, 8, 8, 8, 16};
+
 static const uint32_t kDefault[5] = {0xffu, (1u << 0) | (1u << 1) | (1u << 3) | (1u << 5), 0xffu, 0xffu,
                                      (1u << 3) | (1u << 6) | (1u << 9) | (1u << 11) | (1u << 5) | (1u << 8) | (1u << 10)};
 inline uint32_t mask(FXG* m, int s) { return (m && m->pool[s]) ? m->pool[s] : kDefault[s]; }
@@ -32,9 +26,8 @@ inline void label(NVGcontext* vg, float x, float y, const char* s, NVGcolor c, f
     nvgFillColor(vg, c);
     nvgText(vg, x, y, s, NULL);
 }
-}  // namespace ftx
+}
 
-// An effect's wide bar: click = on / off, and its RND with it (a lit effect re-rolls every CYCLE). Right-click = settings.
 struct FtBar : app::ParamWidget {
     FXG* fm = NULL;
     int s = 0;
@@ -43,11 +36,11 @@ struct FtBar : app::ParamWidget {
         if (layer != 1) return;
         bool on = fm ? fm->on(kFxStage[s].on) : (s == 0 || s == 2 || s == 3);
         float W = box.size.x, H = box.size.y;
-        NztAccentOff accOff;   // BANK COLOURS (Dec 18 2026): SHUFFLE yellow ... WARP DLY red
+        NztAccentOff accOff;
         NVGcolor col = nztBankCol(s);
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
-        // PAD LOOK (Dec 18 2026, Nick: "the same color structure as the drum pad buttons"): as MTX-DRUM's voice keys
+
         nvgFillColor(args.vg, nvgLerpRGBA(nvgRGB(0x2e, 0x2e, 0x30), col, on ? 0.30f : 0.08f));
         nvgFill(args.vg);
         NVGcolor ink = on ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.2f) : nvgRGB(0x6e, 0x6e, 0x70);
@@ -61,7 +54,7 @@ struct FtBar : app::ParamWidget {
                 APP->scene->rack->setTouchedParam(this);
                 float v = pq->getValue() > 0.5f ? 0.f : 1.f;
                 pq->setValue(v);
-                if (fm) fm->params[FXG::RND_PARAM + s].setValue(v);   // hardwired: a lit effect re-rolls itself
+                if (fm) fm->params[FXG::RND_PARAM + s].setValue(v);
             }
             e.consume(this);
         } else if (e.button == GLFW_MOUSE_BUTTON_RIGHT && fm) {
@@ -92,7 +85,6 @@ struct FtBar : app::ParamWidget {
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-// A type key: lit = the re-roll may pick it; white outline = playing now. Click flips it (the last lit key stays lit).
 struct FtKey : OpaqueWidget {
     FXG* fm = NULL;
     int s = 0, k = 0;
@@ -102,8 +94,7 @@ struct FtKey : OpaqueWidget {
         bool lit = (ftx::mask(fm, s) >> k) & 1u;
         bool play = fm ? fm->slot(kFxStage[s].sel) == k : (k == 0 && s == 0);
         float W = box.size.x, H = box.size.y;
-        // PAD LOOK (Dec 18 2026, Nick): no borders; as MTX-DRUM's pad tiles: a soft wash of the effect's bank colour with a
-        // coloured label = the re-roll may pick it; bright + a soft glow = playing now; near-dark = left out, or the effect is off
+
         NztAccentOff accOff;
         NVGcolor col = nztBankCol(s), grey = nvgRGB(0x2e, 0x2e, 0x30);
         bool hot = play && on;
@@ -120,13 +111,11 @@ struct FtKey : OpaqueWidget {
     void onButton(const ButtonEvent& e) override {
         if (e.action != GLFW_PRESS || e.button != GLFW_MOUSE_BUTTON_LEFT || !fm) return;
         uint32_t m = ftx::mask(fm, s) ^ (1u << k);
-        if (m) fm->pool[s] = m;   // never empty
+        if (m) fm->pool[s] = m;
         e.consume(this);
     }
 };
 
-// A THROW step (PAD LOOK, Dec 18 2026, Nick: "the throw buttons to have the same lighting feel"): in WARP DLY's colour,
-// as THROW sends into the delay: near-dark = dry, soft wash = thrown, bright + a soft glow = the step playing now.
 struct FtThrow : app::ParamWidget {
     FXG* gf = NULL;
     int idx = 0;
@@ -155,15 +144,14 @@ struct FtThrow : app::ParamWidget {
             e.consume(this);
             return;
         }
-        ParamWidget::onButton(e);   // right-click: the param menu (MIDI-MAP etc.)
+        ParamWidget::onButton(e);
     }
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-// The FX title row: "FX" (the ON cell sits beside it), and the THROW box with the step playing.
 struct FtFace : TransparentWidget {
     FXG* fm = NULL;
-    float throwY = 0.f;   // mm, inside this widget
+    float throwY = 0.f;
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
         ftx::label(args.vg, mm2px(1.6f), mm2px(2.1f), "FX", oled::acc(), 11.f, NVG_ALIGN_LEFT);
@@ -182,7 +170,6 @@ struct FtFace : TransparentWidget {
     }
 };
 
-// CLR: every THROW step off (the FX TYPES section's own; MTX-DRUM's FX column has FcolClear).
 struct FtClear : OpaqueWidget {
     FXG* fm = NULL;
     float flash = 0.f;
@@ -203,13 +190,9 @@ struct FtClear : OpaqueWidget {
     }
 };
 
-// The whole FX TYPES section at X0 (mm), 6 HP wide, as on MTX-DRUM (Dec 18 2026, Nick: "apply that same logic ... to the other
-// MTX modules that carry the effects interface"). ThrowCellT / ThrowRollT: the file's THROW step cell and ROLL button
-// (members gf, idx / lab as MTX-DRUM's); knob(x, y, param, name): the file's small knob on the FX engine's param.
-// onParam < 0: no ON cell (the module's FX is always in).
 template <class ThrowCellT, class ThrowRollT, class KnobFn>
 static void ftxAddPanel(ModuleWidget* mw, FXG* fm, Module* onMod, int onParam, float X0, KnobFn knob) {
-    if (fm) fm->rndFollowsOn = true;   // a lit effect re-rolls every CYCLE (Dec 18 2026)
+    if (fm) fm->rndFollowsOn = true;
     const float W = ftx::kW;
     FtFace* face = createWidget<FtFace>(mm2px(Vec(X0, 10.2f)));
     face->box.size = mm2px(Vec(W, 112.f)); face->fm = fm;
@@ -233,7 +216,7 @@ static void ftxAddPanel(ModuleWidget* mw, FXG* fm, Module* onMod, int onParam, f
         }
         y += ftx::rows(s) * (ftx::kKeyH + ftx::kKeyG) + ftx::kGap;
     }
-    // THROW (one row of 16), FREEZE / ROLL / CLR, then CYCLE and WET on the bottom row
+
     const float ty = y + 0.6f;
     face->throwY = ty - 10.2f;
     const float gx = 0.25f, gg = 0.7f, bw = (W - 4.f - 1.6f - 12.f * gx - 3.f * gg) / 16.f;

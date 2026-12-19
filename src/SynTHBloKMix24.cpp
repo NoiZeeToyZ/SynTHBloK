@@ -1,10 +1,10 @@
-#include "BoldFont.hpp"   // FONTS Nov 26
+#include "BoldFont.hpp"
 #include "plugin.hpp"
 #include "SourceOled.hpp"
 #include "SynTHBloKMix24.hpp"
 #include "SynTHBloKMix24_layout.hpp"
 #pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wmisleading-indentation"   // the FX header packs statements onto one line
+#pragma GCC diagnostic ignored "-Wmisleading-indentation"
 #include "SynTHBloKMix24_fx.hpp"
 #pragma GCC diagnostic pop
 #include "OledUi.hpp"
@@ -13,11 +13,8 @@
 
 using namespace rack;
 
-// -------------------------------------------------------------
-// MODULE DEFINITION
-// -------------------------------------------------------------
 struct SynTHBloKMix24 : Module {
-    // Per-instance DSP state (was function-local static, shared by every MIX-24 in a patch)
+
     float tiltState[7][2] = {};
     float lpL[6] = {};
     float lpR[6] = {};
@@ -28,13 +25,12 @@ struct SynTHBloKMix24 : Module {
     float masterLLevel = 0.f;
     float masterRLevel = 0.f;
 
-    // Per‑channel meter buffers (for ChannelBarMeter)
     float chL[6] = {};
     float chR[6] = {};
-    MixFx fx;   // onboard aux FX bus
+    MixFx fx;
     float fxWetEnv = 0.f;
-    float chEnvLR[6][2] = {};   // per-side peak envelopes for the channel bars
-    float chEnv[6] = {};   // per-channel peak envelope for the display
+    float chEnvLR[6][2] = {};
+    float chEnv[6] = {};
 
     enum ParamIds {
         MAIN_LVL_PARAM,
@@ -97,7 +93,6 @@ struct SynTHBloKMix24 : Module {
         MASTER_GLUE_PARAM,
         MASTER_CLIP_PARAM,
 
-        // onboard FX (appended so existing patches keep their values)
         OB_FX_SEL_PARAM, OB_FX_P1_PARAM, OB_FX_P2_PARAM, OB_FX_P3_PARAM, OB_FX_RET_PARAM,
         OB_SEND_1_PARAM, OB_SEND_2_PARAM, OB_SEND_3_PARAM, OB_SEND_4_PARAM, OB_SEND_5_PARAM, OB_SEND_6_PARAM,
 
@@ -119,7 +114,7 @@ struct SynTHBloKMix24 : Module {
         EXT1_L_INPUT,   EXT1_R_INPUT,
         EXT2_L_INPUT,   EXT2_R_INPUT,
 
-        FX_RTN_L_INPUT, FX_RTN_R_INPUT,   // external FX return (appended)
+        FX_RTN_L_INPUT, FX_RTN_R_INPUT,
 
         INPUTS_LEN
     };
@@ -127,7 +122,7 @@ struct SynTHBloKMix24 : Module {
     enum OutputIds {
         MASTER_L_OUTPUT,
         MASTER_R_OUTPUT,
-        FX_SEND_L_OUTPUT, FX_SEND_R_OUTPUT,   // FX send bus (appended)
+        FX_SEND_L_OUTPUT, FX_SEND_R_OUTPUT,
         OUTPUTS_LEN
     };
 
@@ -160,7 +155,7 @@ struct SynTHBloKMix24 : Module {
         MASTER_GLUE_HALO_LIGHT, MASTER_CLIP_HALO_LIGHT,
 
         MASTER_L_BAR_LIGHT, MASTER_R_BAR_LIGHT,
-    // Per‑channel LVL LEDs (to the right of the LVL knob)
+
     CH1_LVL_LED_LIGHT,
     CH2_LVL_LED_LIGHT,
     CH3_LVL_LED_LIGHT,
@@ -168,11 +163,9 @@ struct SynTHBloKMix24 : Module {
     CH5_LVL_LED_LIGHT,
     CH6_LVL_LED_LIGHT,
 
-
         LIGHTS_LEN
     };
 
-    // PAN vs WIDTH per channel (right-click menu, saved with the patch). The defaults are the old fixed setup.
     const bool kWidthDefault[6] = {false, true, true, true, false, true};
     const int kPanParam[6] = {MAIN_PAN_PARAM, POLY_WID_PARAM, STEREO_WID_PARAM, FX_WID_PARAM, EXT1_PAN_PARAM, EXT2_WID_PARAM};
     bool widthMode[6] = {false, true, true, true, false, true};
@@ -196,7 +189,7 @@ struct SynTHBloKMix24 : Module {
     }
     void dataFromJson(json_t* root) override {
         json_t* a = json_object_get(root, "widthMode");
-        if (!a) return;   // older patches keep the fixed setup
+        if (!a) return;
         for (int c = 0; c < 6; c++) {
             json_t* v = json_array_get(a, c);
             setWidthMode(c, v ? json_is_true(v) : kWidthDefault[c]);
@@ -204,17 +197,11 @@ struct SynTHBloKMix24 : Module {
     }
 };
 
-// -------------------------------------------------------------
-// WIDGET DEFINITION
-// -------------------------------------------------------------
 struct SynTHBloKMix24Widget : ModuleWidget {
     SynTHBloKMix24Widget(SynTHBloKMix24* module);
     void appendContextMenu(Menu* menu) override;
 };
 
-// -------------------------------------------------------------
-// Small helpers
-// -------------------------------------------------------------
 static inline float dbToLin(float db) {
     return std::pow(10.f, db / 20.f);
 }
@@ -224,13 +211,9 @@ static inline float softClip(float x, float drive) {
     return std::tanh(x * g);
 }
 
-// -------------------------------------------------------------
-// MODULE IMPLEMENTATION
-// -------------------------------------------------------------
 SynTHBloKMix24::SynTHBloKMix24() {
     config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
 
-    // MAIN
     configParam(MAIN_LVL_PARAM,   0.f, 2.f, 1.f, "CH 1 level");
     configParam(MAIN_PAN_PARAM,  -1.f, 1.f, 0.f, "CH 1 pan");
     configParam(MAIN_TILT_PARAM, -1.f, 1.f, 0.f, "CH 1 tilt");
@@ -240,7 +223,6 @@ SynTHBloKMix24::SynTHBloKMix24() {
     configSwitch(MAIN_MUTE_PARAM, 0.f, 1.f, 0.f, "CH 1 mute", {"Off", "On"});
     configSwitch(MAIN_SOLO_PARAM, 0.f, 1.f, 0.f, "CH 1 solo", {"Off", "On"});
 
-    // POLY
     configParam(POLY_LVL_PARAM,   0.f, 2.f, 1.f, "CH 2 level");
     configParam(POLY_WID_PARAM,  -1.f, 1.f, 0.f, "CH 2 width");
     configParam(POLY_TILT_PARAM, -1.f, 1.f, 0.f, "CH 2 tilt");
@@ -250,7 +232,6 @@ SynTHBloKMix24::SynTHBloKMix24() {
     configSwitch(POLY_MUTE_PARAM, 0.f, 1.f, 0.f, "CH 2 mute", {"Off", "On"});
     configSwitch(POLY_SOLO_PARAM, 0.f, 1.f, 0.f, "CH 2 solo", {"Off", "On"});
 
-    // STEREO
     configParam(STEREO_LVL_PARAM,   0.f, 2.f, 1.f, "CH 3 level");
     configParam(STEREO_WID_PARAM,  -1.f, 1.f, 0.f, "CH 3 width");
     configParam(STEREO_TILT_PARAM, -1.f, 1.f, 0.f, "CH 3 tilt");
@@ -260,7 +241,6 @@ SynTHBloKMix24::SynTHBloKMix24() {
     configSwitch(STEREO_MUTE_PARAM, 0.f, 1.f, 0.f, "CH 3 mute", {"Off", "On"});
     configSwitch(STEREO_SOLO_PARAM, 0.f, 1.f, 0.f, "CH 3 solo", {"Off", "On"});
 
-    // FX
     configParam(FX_LVL_PARAM,   0.f, 2.f, 1.f, "CH 4 level");
     configParam(FX_WID_PARAM,  -1.f, 1.f, 0.f, "CH 4 width");
     configParam(FX_TILT_PARAM, -1.f, 1.f, 0.f, "CH 4 tilt");
@@ -270,7 +250,6 @@ SynTHBloKMix24::SynTHBloKMix24() {
     configSwitch(FX_MUTE_PARAM, 0.f, 1.f, 0.f, "CH 4 mute", {"Off", "On"});
     configSwitch(FX_SOLO_PARAM, 0.f, 1.f, 0.f, "CH 4 solo", {"Off", "On"});
 
-    // EXT1
     configParam(EXT1_LVL_PARAM,   0.f, 2.f, 1.f, "CH 5 level");
     configParam(EXT1_PAN_PARAM,  -1.f, 1.f, 0.f, "CH 5 pan");
     configParam(EXT1_TILT_PARAM, -1.f, 1.f, 0.f, "CH 5 tilt");
@@ -280,7 +259,6 @@ SynTHBloKMix24::SynTHBloKMix24() {
     configSwitch(EXT1_MUTE_PARAM, 0.f, 1.f, 0.f, "CH 5 mute", {"Off", "On"});
     configSwitch(EXT1_SOLO_PARAM, 0.f, 1.f, 0.f, "CH 5 solo", {"Off", "On"});
 
-    // EXT2
     configParam(EXT2_LVL_PARAM,   0.f, 2.f, 1.f, "CH 6 level");
     configParam(EXT2_WID_PARAM,  -1.f, 1.f, 0.f, "CH 6 width");
     configParam(EXT2_TILT_PARAM, -1.f, 1.f, 0.f, "CH 6 tilt");
@@ -290,7 +268,6 @@ SynTHBloKMix24::SynTHBloKMix24() {
     configSwitch(EXT2_MUTE_PARAM, 0.f, 1.f, 0.f, "CH 6 mute", {"Off", "On"});
     configSwitch(EXT2_SOLO_PARAM, 0.f, 1.f, 0.f, "CH 6 solo", {"Off", "On"});
 
-    // MASTER
     configParam(MASTER_LVL_PARAM,    0.f, 2.f, 1.f, "Master level");
     configParam(MASTER_WIDTH_PARAM, -1.f, 1.f, 0.f, "Master width");
     configParam(MASTER_TILT_PARAM,  -1.f, 1.f, 0.f, "Master tilt");
@@ -305,7 +282,6 @@ SynTHBloKMix24::SynTHBloKMix24() {
     for (int i = 0; i < 6; i++)
         configParam(OB_SEND_1_PARAM + i, 0.f, 1.f, 0.f, string::f("CH %d FX send", i + 1));
 
-    // GLOBAL CV INPUTS
     configInput(GLOBAL_1_CV_INPUT, "Global 1 (Level row)");
     configInput(GLOBAL_2_CV_INPUT, "Global 2 (Pan/Width row)");
     configInput(GLOBAL_3_CV_INPUT, "Global 3 (Tilt row)");
@@ -313,7 +289,6 @@ SynTHBloKMix24::SynTHBloKMix24() {
     configInput(GLOBAL_5_CV_INPUT, "Global 5 (Air row)");
     configInput(GLOBAL_6_CV_INPUT, "Global 6 (Glue row)");
 
-    // STEREO AUDIO INPUTS
     configInput(MAIN_L_INPUT,   "CH 1 L");
     configInput(MAIN_R_INPUT,   "CH 1 R");
     configInput(POLY_L_INPUT,   "CH 2 L");
@@ -334,13 +309,10 @@ SynTHBloKMix24::SynTHBloKMix24() {
     configInput(FX_RTN_L_INPUT, "FX return left (mono if R unpatched)");
     configInput(FX_RTN_R_INPUT, "FX return right");
 }
-// -------------------------------------------------------------
-// DSP
-// -------------------------------------------------------------
+
 void SynTHBloKMix24::process(const ProcessArgs& args) {
     float dt = args.sampleTime;
 
-    // --- STEREO INPUT HELPER (mono fallback) ---
     auto getStereo = [&](int Lid, int Rid) {
         float L = 0.f, R = 0.f;
 
@@ -356,7 +328,6 @@ void SynTHBloKMix24::process(const ProcessArgs& args) {
         return std::pair<float,float>(L, R);
     };
 
-    // --- RAW AUDIO INPUTS ---
     auto mainIn   = getStereo(MAIN_L_INPUT,   MAIN_R_INPUT);
     auto polyIn   = getStereo(POLY_L_INPUT,   POLY_R_INPUT);
     auto stereoIn = getStereo(STEREO_L_INPUT, STEREO_R_INPUT);
@@ -377,7 +348,6 @@ void SynTHBloKMix24::process(const ProcessArgs& args) {
     float ext2L   = ext2In.first;
     float ext2R   = ext2In.second;
 
-    // --- SOLO / MUTE ---
     bool solo[6] = {
         params[MAIN_SOLO_PARAM].getValue() > 0.5f,
         params[POLY_SOLO_PARAM].getValue() > 0.5f,
@@ -390,11 +360,10 @@ void SynTHBloKMix24::process(const ProcessArgs& args) {
 
     auto isMuted = [&](int idx, int muteParam) {
         bool m = params[muteParam].getValue() > 0.5f;
-        if (anySolo) return !solo[idx];   // a solo silences everything else and beats the channel's own mute
+        if (anySolo) return !solo[idx];
         return m;
     };
 
-    // --- PROCESS HELPERS ---
     auto processPan = [](float L, float R, float pan) {
         float p = (pan + 1.f) * 0.5f;
         float gL = std::cos(p * float(M_PI) * 0.5f);
@@ -409,7 +378,6 @@ void SynTHBloKMix24::process(const ProcessArgs& args) {
         side *= (1.f + width);
         return std::pair<float,float>(mid + side, mid - side);
     };
-
 
     auto processTilt = [&](float L, float R, float tilt, int idx) {
         float cutoff = 800.f;
@@ -449,14 +417,11 @@ auto processAir = [&](float L, float R, float air, int idx) {
     );
 };
 
-
-
     auto applyLevelCv = [&](float base, float cv) {
         float db = (cv - 5.f) * 0.6f;
         return base * dbToLin(db);
     };
 
-    // 5-LED meter helper
     auto update5LedMeter = [&](float v, int baseLightId) {
         float level = rack::math::clamp(std::fabs(v) * 0.5f, 0.f, 1.f);
         const float th[5] = {0.1f, 0.2f, 0.35f, 0.5f, 0.7f};
@@ -467,7 +432,6 @@ auto processAir = [&](float L, float R, float air, int idx) {
         }
     };
 
-    // --- GLOBAL CV READ ---
     float g1 = inputs[GLOBAL_1_CV_INPUT].isConnected() ? inputs[GLOBAL_1_CV_INPUT].getVoltage() : 0.f;
     float g2 = inputs[GLOBAL_2_CV_INPUT].isConnected() ? inputs[GLOBAL_2_CV_INPUT].getVoltage() : 0.f;
     float g3 = inputs[GLOBAL_3_CV_INPUT].isConnected() ? inputs[GLOBAL_3_CV_INPUT].getVoltage() : 0.f;
@@ -475,13 +439,11 @@ auto processAir = [&](float L, float R, float air, int idx) {
     float g5 = inputs[GLOBAL_5_CV_INPUT].isConnected() ? inputs[GLOBAL_5_CV_INPUT].getVoltage() : 0.f;
     float g6 = inputs[GLOBAL_6_CV_INPUT].isConnected() ? inputs[GLOBAL_6_CV_INPUT].getVoltage() : 0.f;
 
-    // --- PER-CHANNEL OUTPUT BUFFERS ---
     float sumL = 0.f;
     float sumR = 0.f;
     float sendL = 0.f;
     float sendR = 0.f;
 
-    // --- CHANNEL PROCESSOR ---
     auto doChannel = [&](int idx,
                          float inL, float inR,
                          int lvlP, int panP, bool usePan,
@@ -498,7 +460,6 @@ auto processAir = [&](float L, float R, float air, int idx) {
         float air   = params[airP].getValue();
         float glue  = params[glueP].getValue();
 
-        // --- APPLY GLOBAL CVs ---
         if (inputs[GLOBAL_1_CV_INPUT].isConnected())
             lvl = applyLevelCv(lvl, g1);
 
@@ -558,7 +519,6 @@ auto processAir = [&](float L, float R, float air, int idx) {
             R = R * (1.f - mix) + R * grR * mix;
         }
 
-        // WRITE INTO MODULE‑LEVEL ARRAYS (for ChannelBarMeter)
         chL[idx] = L;
         chR[idx] = R;
         {
@@ -577,7 +537,6 @@ auto processAir = [&](float L, float R, float air, int idx) {
         }
     };
 
-    // --- PROCESS ALL CHANNELS ---
     doChannel(0, mainL,   mainR,   MAIN_LVL_PARAM,   MAIN_PAN_PARAM,   !widthMode[0],
                                 MAIN_TILT_PARAM, MAIN_DRIVE_PARAM, MAIN_AIR_PARAM,
                                 MAIN_GLUE_PARAM, MAIN_MUTE_PARAM);
@@ -602,9 +561,6 @@ auto processAir = [&](float L, float R, float air, int idx) {
                                 EXT2_TILT_PARAM, EXT2_DRIVE_PARAM, EXT2_AIR_PARAM,
                                 EXT2_GLUE_PARAM, EXT2_MUTE_PARAM);
 
-    // -------------------------------------------------
-    // MASTER BUS: WIDTH, TILT, GLUE, CLIP
-    // -------------------------------------------------
     float masterLvl   = params[MASTER_LVL_PARAM].getValue();
     float masterWidth = params[MASTER_WIDTH_PARAM].getValue();
     float masterTilt  = params[MASTER_TILT_PARAM].getValue();
@@ -619,13 +575,12 @@ auto processAir = [&](float L, float R, float air, int idx) {
     L = mt.first;
     R = mt.second;
 
-    // onboard FX: aux bus fed by the per-channel sends, wet return added before bus glue and clip
     {
         float wl, wr;
         fx.process(sendL, sendR, args.sampleRate, (int) std::round(params[OB_FX_SEL_PARAM].getValue()),
                    params[OB_FX_P1_PARAM].getValue(), params[OB_FX_P2_PARAM].getValue(),
                    params[OB_FX_P3_PARAM].getValue(), wl, wr);
-        // external FX loop: send bus out, return in (added to the internal effect)
+
         outputs[FX_SEND_L_OUTPUT].setVoltage(sendL * 5.f);
         outputs[FX_SEND_R_OUTPUT].setVoltage(sendR * 5.f);
         {
@@ -661,7 +616,6 @@ auto processAir = [&](float L, float R, float air, int idx) {
     L *= masterLvl;
     R *= masterLvl;
 
-    // --- MASTER METER UPDATE ---
     float fall = std::exp(-dt * 40.f);
 
     float magL = std::fabs(L);
@@ -677,9 +631,6 @@ auto processAir = [&](float L, float R, float air, int idx) {
     lights[MASTER_L_BAR_LIGHT].setBrightness(norm(masterLLevel));
     lights[MASTER_R_BAR_LIGHT].setBrightness(norm(masterRLevel));
 
-    // -------------------------------------------------
-    // METERS (per-channel 5-LED L/R + master 5-LED L/R)
-    // -------------------------------------------------
     update5LedMeter(chL[0], MAIN_L_METER_1_LIGHT);
     update5LedMeter(chR[0], MAIN_R_METER_1_LIGHT);
 
@@ -701,9 +652,6 @@ auto processAir = [&](float L, float R, float air, int idx) {
     update5LedMeter(L, MASTER_L_METER_1_LIGHT);
     update5LedMeter(R, MASTER_R_METER_1_LIGHT);
 
-    // -------------------------------------------------
-    // HALOS (LEVEL knobs + MASTER knobs)
-    // -------------------------------------------------
     auto channelHalo = [&](int idx, int haloLightId) {
         float mag = 0.5f * (std::fabs(chL[idx]) + std::fabs(chR[idx]));
         lights[haloLightId].setBrightness(rack::math::clamp(mag * 0.5f, 0.f, 1.f));
@@ -719,7 +667,7 @@ auto processAir = [&](float L, float R, float air, int idx) {
     lights[MASTER_LVL_HALO_LIGHT].setBrightness(rack::math::clamp(masterMag * 0.5f, 0.f, 1.f));
 
     float midM = 0.5f * (L + R);
-    (void)midM; // avoid unused warning
+    (void)midM;
 
     float sideM = 0.5f * (L - R);
     float sideEnergy = rack::math::clamp(std::fabs(sideM) * 0.7f, 0.f, 1.f);
@@ -734,14 +682,10 @@ auto processAir = [&](float L, float R, float air, int idx) {
     float clipEnergy = rack::math::clamp(masterClip, 0.f, 1.f);
     lights[MASTER_CLIP_HALO_LIGHT].setBrightness(clipEnergy);
 
-// -------------------------------------------------
-// LVL LEDs (one per channel)
-// Brightness = knob value, but ONLY if left jack is connected
-// -------------------------------------------------
 auto setLvlLed = [&](int ch, int lvlParam, int inputId, int lightId) {
     bool connected = inputs[inputId].isConnected();
-    float knob = params[lvlParam].getValue();   // 0–2 range
-    float norm = rack::math::clamp(knob * 0.5f, 0.f, 1.f); // normalize to 0–1
+    float knob = params[lvlParam].getValue();
+    float norm = rack::math::clamp(knob * 0.5f, 0.f, 1.f);
     lights[lightId].setBrightness(connected ? norm : 0.f);
 };
 
@@ -751,33 +695,22 @@ setLvlLed(2, STEREO_LVL_PARAM, STEREO_L_INPUT, CH3_LVL_LED_LIGHT);
 setLvlLed(3, FX_LVL_PARAM,     FX_L_INPUT,     CH4_LVL_LED_LIGHT);
 setLvlLed(4, EXT1_LVL_PARAM,   EXT1_L_INPUT,   CH5_LVL_LED_LIGHT);
 setLvlLed(5, EXT2_LVL_PARAM,   EXT2_L_INPUT,   CH6_LVL_LED_LIGHT);
-    // -------------------------------------------------
-    // OUTPUT
-    // -------------------------------------------------
+
     outputs[MASTER_L_OUTPUT].setVoltage(L * 5.f);
     outputs[MASTER_R_OUTPUT].setVoltage(R * 5.f);
 }
 
-// -------------------------------------------------------------
-// FIRE EDITION UI  (amber OLED palette shared with BloKMaster / MIDI + Expansion)
-// -------------------------------------------------------------
-// ---- POLISH LOOK (Dec 17 2026, Nick's approved mock-up Mix24_polish_v1, mocks/POLISH_STANDARD.md) ----
-// Steps 1 + 2 on the ORIGINAL layout: one accent #ff7a00 (knob value arcs, MUTE / SOLO when on, the FX screen's bars),
-// everything else neutral grey, no frames; the one-line header title. The LEVELS screen and the FX screen's small WET
-// meter keep their exact colours (Nick: the meters must not change). PolishTheme.hpp needs the MTX parts
-// (Matrix8_ui.hpp), so its parts are copied here (pf*), local to this file. Like MTX-DRUM, the polished screens, switches
-// and arcs draw their colours as given (no light-panel remap); the panel captions still follow the light face.
 namespace {
 inline void pfFill(NVGcontext* vg, NVGcolor c) { nvgFillColorRaw(vg, c); }
-inline void pfStroke(NVGcontext* vg, NVGcolor c) { nvgStrokeColorRaw(vg, c); }   // (no light remap)
+inline void pfStroke(NVGcontext* vg, NVGcolor c) { nvgStrokeColorRaw(vg, c); }
 inline NVGcolor pfGrey(int v, int a = 255) { return nvgRGBA(v, v, v, a); }
-inline NVGcolor pfAcc(int a = 255) { return oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }   // the one accent (BACKDROP themes still turn it)
-inline NVGcolor pfTxt(int a = 255) { return pfGrey(0xd6, a); }   // screen values: light grey
-inline NVGcolor pfDim() { return pfGrey(0x9a); }                  // screen names: mid grey
-inline NVGcolor pfOff() { return nvgRGB(0x2c, 0x2c, 0x2e); }       // unlit track / cell
-inline NVGcolor pfIdle() { return nvgRGB(0x2a, 0x2a, 0x2d); }      // unlit button
-inline NVGcolor pfInk() { return nvgRGBA(20, 10, 2, 255); }        // text on a lit button
-// a screen body: near-black neutral, no outline
+inline NVGcolor pfAcc(int a = 255) { return oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }
+inline NVGcolor pfTxt(int a = 255) { return pfGrey(0xd6, a); }
+inline NVGcolor pfDim() { return pfGrey(0x9a); }
+inline NVGcolor pfOff() { return nvgRGB(0x2c, 0x2c, 0x2e); }
+inline NVGcolor pfIdle() { return nvgRGB(0x2a, 0x2a, 0x2d); }
+inline NVGcolor pfInk() { return nvgRGBA(20, 10, 2, 255); }
+
 inline void pfScreen(const widget::Widget::DrawArgs& a, float W, float H, float r = 2.f) {
     nvgBeginPath(a.vg);
     nvgRoundedRect(a.vg, 0.f, 0.f, W, H, r);
@@ -790,7 +723,6 @@ inline void pfDividerStroke(const widget::Widget::DrawArgs& a) {
     nvgStroke(a.vg);
 }
 
-// Knob scale dashes (KnobTicks), neutral: grey end ticks, dark grey in between (as PolishTheme.hpp's PTTicks).
 struct PFTicks : TransparentWidget {
     float scale = 1.f;
     static PFTicks* create(Vec centreMm, float scale = 1.f) {
@@ -819,7 +751,6 @@ struct PFTicks : TransparentWidget {
     }
 };
 
-// The house output plate: tonal lift + a SOLID orange edge (POLISH_STANDARD "JACK RINGS + OUT PLATE"; as PTOutPlate).
 struct PFOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
@@ -845,7 +776,6 @@ inline void pfOutPlate(app::ModuleWidget* mw, float x0, float y0, float x1, floa
     mw->addChild(p);
 }
 
-// The jack signal LED (JackLed: same light), with a neutral dark lens (was brown).
 struct PFJackLed : JackLed {
     static PFJackLed* make(Vec posMm, Module* m, int id, bool out) {
         PFJackLed* l = new PFJackLed;
@@ -863,8 +793,6 @@ struct PFJackLed : JackLed {
     }
 };
 
-// The strip's source screen (SourceOled::createBelow: same size, place and text fitting), neutral: near-black, no
-// outline; "UNPLUGGED" dim grey, a patched source's name light grey.
 struct PFSourceOled : SourceOled {
     static PFSourceOled* createBelow(float xMm, int number, app::PortWidget* l, app::PortWidget* r) {
         PFSourceOled* o = new PFSourceOled;
@@ -918,10 +846,8 @@ struct PFSourceOled : SourceOled {
     }
 };
 
-// The header title, one line (Nick, Dec 16 2026 21:17; as PolishTheme.hpp's PTTitle): the name in white bold, then a
-// small grey spaced description on the same baseline. Replaces the two-line "SynTHBloK" + orange name.
 struct PFTitle : TransparentWidget {
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, "MIX-6", "FIRE EDITION");
     }
     static PFTitle* create() {
@@ -930,12 +856,12 @@ struct PFTitle : TransparentWidget {
         return t;
     }
 };
-} // namespace
+}
 
 template <class K>
 struct ArcKnob : K {
-    float arcR = 4.4f;   // mm
-    std::function<float()> eff;   // effective 0..1 value (knob + CV / live signal) driving the halo
+    float arcR = 4.4f;
+    std::function<float()> eff;
     float sm = 0.f;
     bool init = false;
     void drawLayer(const typename K::DrawArgs& a, int layer) override {
@@ -946,7 +872,6 @@ struct ArcKnob : K {
         Vec c = this->box.size.div(2.f);
         float r = mm2px(arcR);
 
-        // ring colour follows the effective value (knob + CV / live signal), no glow
         float e = eff ? rack::math::clamp(eff(), 0.f, 1.f) : t;
         if (!init) { sm = e; init = true; }
         sm += (e - sm) * 0.30f;
@@ -958,9 +883,9 @@ struct ArcKnob : K {
         nvgBeginPath(a.vg);
         nvgArc(a.vg, c.x, c.y, r, a0, a1, NVG_CW);
         nvgStrokeWidth(a.vg, mm2px(0.55f));
-        pfStroke(a.vg, pfGrey(0xb4, 40));   // POLISH LOOK: dim grey track (was brown)
+        pfStroke(a.vg, pfGrey(0xb4, 40));
         nvgStroke(a.vg);
-        NVGcolor col = pfAcc();   // POLISH LOOK: one orange value (was the fire halo)
+        NVGcolor col = pfAcc();
         nvgBeginPath(a.vg);
         nvgArc(a.vg, c.x, c.y, r, a0, std::max(av, a0 + 0.02f), NVG_CW);
         nvgStrokeWidth(a.vg, mm2px(0.55f));
@@ -969,7 +894,6 @@ struct ArcKnob : K {
     }
 };
 
-// effective (post-CV) 0..1 value per channel knob / master knob, for the halos
 static float mixEffCh(SynTHBloKMix24* m, int c, int k) {
     static const int base[6] = {SynTHBloKMix24::MAIN_LVL_PARAM, SynTHBloKMix24::POLY_LVL_PARAM, SynTHBloKMix24::STEREO_LVL_PARAM,
                                 SynTHBloKMix24::FX_LVL_PARAM, SynTHBloKMix24::EXT1_LVL_PARAM, SynTHBloKMix24::EXT2_LVL_PARAM};
@@ -980,7 +904,7 @@ static float mixEffCh(SynTHBloKMix24* m, int c, int k) {
     bool cv = m->inputs[gin[k]].isConnected();
     float g = cv ? m->inputs[gin[k]].getVoltage() : 0.f;
     switch (k) {
-        case 0: {   // LVL: live signal level (knob + CV set the gain, the halo shows what comes out)
+        case 0: {
             float lv = rack::math::clamp(m->chEnv[c] / 1.3f, 0.f, 1.f);
             return std::sqrt(lv);
         }
@@ -1001,14 +925,14 @@ static float mixEffMaster(SynTHBloKMix24* m, int i) {
 struct MixSwitch : app::ParamWidget {
     NVGcolor onCol = nvgRGBA(255, 60, 40, 255);
     const char* label = "MUTE";
-    int partner = 1;   // param offset of the opposite switch: mute -> +1 (solo), solo -> -1 (mute)
+    int partner = 1;
     std::shared_ptr<window::Font> font;
-    MixSwitch() { box.size = mm2px(Vec(6.4f, 3.6f)); }   // small rectangular OLED
+    MixSwitch() { box.size = mm2px(Vec(6.4f, 3.6f)); }
     bool isOn() {
         auto* pq = getParamQuantity();
         return pq && pq->getValue() > 0.5f;
     }
-    // COLOUR PASS (Dec 18 2026, Nick): MUTE red, SOLO yellow; a soft wash when off, bright with a glow when on
+
     void draw(const DrawArgs& a) override {
         nvgSave(a.vg);
         nvgTranslate(a.vg, 0.5f, 0.5f);
@@ -1018,11 +942,11 @@ struct MixSwitch : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT && (e.mods & RACK_MOD_MASK) == 0) {
-            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);
             if (auto* pq = getParamQuantity()) {
                 bool turnOn = pq->getValue() <= 0.5f;
                 pq->setValue(turnOn ? 1.f : 0.f);
-                if (turnOn && pq->module) pq->module->params[pq->paramId + partner].setValue(0.f);   // solo releases the channel's mute (and vice versa)
+                if (turnOn && pq->module) pq->module->params[pq->paramId + partner].setValue(0.f);
             }
             e.consume(this);
             return;
@@ -1031,16 +955,13 @@ struct MixSwitch : app::ParamWidget {
     }
 };
 
-// Levels OLED (the MIX-12 design): 6 channel meters (L / R pairs) + master L / R as vertical bars, dBFS scale,
-// peak hold, master peak and clip lamp. Channel numbers: red = muted, yellow = solo, dim = unpatched or silenced by
-// a solo. Click = reset the peaks and clip.
 struct MixLevelsDisplay : TransparentWidget {
     SynTHBloKMix24* module = nullptr;
     float peak[14] = {};
     float peakMaster = 0.f;
     float clipHold = 0.f;
     static constexpr float DB_LO = -48.f, DB_HI = 6.f;
-    static constexpr int N = 48;   // (Dec 17 2026, Nick: tighter LEDs, like BLOKMASTER's meters)
+    static constexpr int N = 48;
 
     static float toDb(float v) { return v > 1e-5f ? 20.f * std::log10(v) : -120.f; }
     static float pos(float v) { return rack::math::clamp((toDb(v) - DB_LO) / (DB_HI - DB_LO), 0.f, 1.f); }
@@ -1063,7 +984,7 @@ struct MixLevelsDisplay : TransparentWidget {
             bool lit = segPos <= p + 1e-4f;
             bool pkSeg = (int) std::ceil(pp * N) == i + 1 && pp > 0.02f;
             NVGcolor c;
-            // FIRE (Dec 17 2026, Nick: "put mixers back to fire colours"): the original amber / orange / red, tighter LEDs kept
+
             if (segDb > -1.f) c = nvgRGBA(255, 40, 30, 255);
             else if (segDb > -9.f) c = nvgRGBA(255, 112, 15, 255);
             else c = nvgRGBA(255, 176, 60, 255);
@@ -1103,7 +1024,7 @@ struct MixLevelsDisplay : TransparentWidget {
                 mute[c] = module->params[muteP[c]].getValue() > 0.5f;
                 solo[c] = module->params[soloP[c]].getValue() > 0.5f;
                 anySolo = anySolo || solo[c];
-            } else {   // browser preview
+            } else {
                 static const float demo[6] = {0.55f, 0.30f, 0.42f, 0.12f, 0.0f, 0.20f};
                 envL[c] = demo[c]; envR[c] = demo[c] * 0.9f;
                 conn[c] = demo[c] > 0.f; stereo[c] = c % 3 != 1; mute[c] = false; solo[c] = false;
@@ -1112,7 +1033,6 @@ struct MixLevelsDisplay : TransparentWidget {
         if (module) { mL = module->masterLLevel; mR = module->masterRLevel; }
         else { mL = 0.62f; mR = 0.55f; }
 
-        // header
         const float yh = mm2px(oled::kRow * 0.5f);
         nvgFontSize(a.vg, 6.f);
         nvgFillColor(a.vg, oled::dim());
@@ -1121,7 +1041,6 @@ struct MixLevelsDisplay : TransparentWidget {
         nvgTextAlign(a.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         nvgText(a.vg, W - 4.f, yh, "dBFS", NULL);
 
-        // geometry
         const float x0 = 4.f, scaleW = mm2px(4.2f);
         const float y0 = mm2px(oled::kRow + 1.6f), y1 = H - mm2px(2.f * oled::kRow + 0.4f);
         const float inner = W - x0 - 4.f - scaleW;
@@ -1131,7 +1050,7 @@ struct MixLevelsDisplay : TransparentWidget {
         nvgBeginPath(a.vg);
         oled::divider(a, 4.f, mm2px(oled::kRow), W - 4.f, mm2px(oled::kRow));
         oled::divider(a, 4.f, H - mm2px(oled::kRow), W - 4.f, H - mm2px(oled::kRow));
-        // scale lines at 0 / -12 / -24 / -36 dB
+
         static const float marks[4] = {0.f, -12.f, -24.f, -36.f};
         for (float db : marks) {
             float y = y1 - (y1 - y0) * (db - DB_LO) / (DB_HI - DB_LO);
@@ -1148,20 +1067,19 @@ struct MixLevelsDisplay : TransparentWidget {
             nvgText(a.vg, W - 4.f, y, s, NULL);
         }
 
-        // channel bars + numbers
         const float numY = y1 + mm2px(1.9f);
         char buf[32];
         for (int c = 0; c < 6; c++) {
             float x = x0 + c * pc;
             bool off = anySolo ? !solo[c] : mute[c];
             bool dead = !conn[c] || off;
-            const float lrGap = mm2px(0.4f);   // a visible split, so each pair reads as L + R
+            const float lrGap = mm2px(0.4f);
             float bw = (pc - mm2px(0.7f) - lrGap) * 0.5f;
             float bx = x + mm2px(0.35f);
-            if (stereo[c]) {   // both jacks patched: L + R bars
+            if (stereo[c]) {
                 bar(a, bx, y0, y1, bw, dead ? 0.f : envL[c], peak[2 * c]);
                 bar(a, bx + bw + lrGap, y0, y1, bw, dead ? 0.f : envR[c], peak[2 * c + 1]);
-            } else {           // one jack (or none): a single mono bar
+            } else {
                 bar(a, bx, y0, y1, 2.f * bw + lrGap, dead ? 0.f : std::max(envL[c], envR[c]), peak[2 * c]);
                 peak[2 * c + 1] = 0.f;
             }
@@ -1173,7 +1091,7 @@ struct MixLevelsDisplay : TransparentWidget {
             nvgFillColor(a.vg, nc);
             nvgText(a.vg, x + pc * 0.5f, numY, buf, NULL);
         }
-        // master L / R
+
         float mxs[2] = {mL, mR};
         static const char* const mn[2] = {"L", "R"};
         for (int k = 0; k < 2; k++) {
@@ -1185,7 +1103,6 @@ struct MixLevelsDisplay : TransparentWidget {
             nvgText(a.vg, x + pm * 0.5f, numY, mn[k], NULL);
         }
 
-        // footer: master level, peak hold, clip lamp
         float mx = std::max(mL, mR);
         peakMaster = std::max(peakMaster, mx);
         if (mx >= 0.97f) clipHold = 1.f;
@@ -1219,8 +1136,6 @@ struct MixLevelsDisplay : TransparentWidget {
     }
 };
 
-// FX OLED (the MIX-12 design): program number + name with a wet meter, what P1..P3 do for it with values,
-// return, the 6 sends.
 struct MixFxDisplay : TransparentWidget {
     SynTHBloKMix24* module = nullptr;
     void bar(const DrawArgs& a, float x, float y, float w, float h, float v, NVGcolor c) {
@@ -1236,7 +1151,7 @@ struct MixFxDisplay : TransparentWidget {
     void drawLayer(const DrawArgs& a, int layer) override {
         if (layer != 1) return;
         const float W = box.size.x, H = box.size.y;
-        pfScreen(a, W, H);   // POLISH LOOK: neutral, no outline
+        pfScreen(a, W, H);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(a.vg, font->handle);
@@ -1260,7 +1175,6 @@ struct MixFxDisplay : TransparentWidget {
         char buf[32];
         const float u = mm2px(1.f);
 
-        // header: program number + name, wet meter
         const float yh = mm2px(oled::kRow * 0.5f);
         snprintf(buf, sizeof buf, "%d", sel);
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
@@ -1270,11 +1184,11 @@ struct MixFxDisplay : TransparentWidget {
         nvgFontSize(a.vg, 8.f);
         pfFill(a.vg, off ? pfDim() : pfTxt());
         nvgText(a.vg, 4.f + 2.6f * u, yh, names[sel], NULL);
-        for (int i = 0; i < 8; i++) {   // the WET meter: an audio meter, kept exactly as it was
+        for (int i = 0; i < 8; i++) {
             bool lit = !off && (i + 1) / 8.f <= std::sqrt(wet) + 1e-4f;
             nvgBeginPath(a.vg);
             nvgRect(a.vg, W - 4.f - (8 - i) * 1.2f * u + 0.2f * u, yh - 1.4f * u, 0.8f * u, 2.8f * u);
-            pfFill(a.vg, lit ? (i > 5 ? nvgRGBA(255, 60, 40, 255) : ORG) : nvgRGBA(46, 29, 10, 255));   // FIRE (back, Dec 17 2026)
+            pfFill(a.vg, lit ? (i > 5 ? nvgRGBA(255, 60, 40, 255) : ORG) : nvgRGBA(46, 29, 10, 255));
             nvgFill(a.vg);
         }
         nvgBeginPath(a.vg);
@@ -1282,7 +1196,6 @@ struct MixFxDisplay : TransparentWidget {
         oled::divider(a, 4.f, H - mm2px(7.4f), W - 4.f, H - mm2px(7.4f));
         pfDividerStroke(a);
 
-        // P1..P3 + return
         for (int i = 0; i < 4; i++) {
             float y = mm2px(oled::kRow + 2.6f + 3.9f * i);
             const char* nm = i < 3 ? pn[sel][i] : "RETURN";
@@ -1302,7 +1215,6 @@ struct MixFxDisplay : TransparentWidget {
             nvgText(a.vg, W - 4.f, y, buf, NULL);
         }
 
-        // channel sends 1..6
         const float sy1 = H - mm2px(1.4f), sh = mm2px(4.6f), sx0 = 9.f * u, sw = (W - 4.f - sx0) / 6;
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFontSize(a.vg, 6.f);
@@ -1326,11 +1238,9 @@ struct MixFxDisplay : TransparentWidget {
     }
 };
 
-// FX knob: the strips' fire arc on a bigger knob, inside MATRIX-DUO style dash marks. d = the mark ring's size
-// class (11 mm small, 19 mm big); the travel matches the marks' 270 deg. Returns the knob (e.g. to set snap).
 template <class K>
 static ArcKnob<K>* mixFxKnob(ModuleWidget* w, Module* m, float x, float y, float d, int param) {
-    w->addChild(PFTicks::create(Vec(x, y), d / 11.f));   // POLISH LOOK: neutral dashes
+    w->addChild(PFTicks::create(Vec(x, y), d / 11.f));
     auto* k = createParamCentered<ArcKnob<K>>(mm2px(Vec(x, y)), m, param);
     k->arcR = d * 0.5f - 0.5f;
     k->minAngle = -0.75f * float(M_PI);
@@ -1339,7 +1249,6 @@ static ArcKnob<K>* mixFxKnob(ModuleWidget* w, Module* m, float x, float y, float
     return k;
 }
 
-// Title + every static label on the panel, as on MIX-12 / MIX-8 (the SVG carries no text).
 struct MixPanelText : TransparentWidget {
     SynTHBloKMix24* module = nullptr;
     void text(const DrawArgs& a, float xMm, float yMm, const char* s, float size, NVGcolor c) {
@@ -1347,7 +1256,7 @@ struct MixPanelText : TransparentWidget {
         nvgFillColor(a.vg, c);
         nvgText(a.vg, mm2px(xMm), mm2px(yMm), s, NULL);
     }
-    // FONTS Nov 26: section header 1.22x, real bold, #ececec (src/BoldFont.hpp)
+
     void header(const DrawArgs& a, float xMm, float yMm, const char* s, float size) {
         drawSectionHeader(a.vg, mm2px(xMm), mm2px(yMm), s, size);
     }
@@ -1355,7 +1264,7 @@ struct MixPanelText : TransparentWidget {
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(a.vg, font->handle);
-        // (POLISH LOOK: the title is PFTitle's one line now)
+
         nvgTextLetterSpacing(a.vg, 0.6f);
 
         const NVGcolor LBL = nvgRGB(0xbb, 0xbb, 0xbb), SUB = nvgRGB(0x88, 0x88, 0x88);
@@ -1364,59 +1273,54 @@ struct MixPanelText : TransparentWidget {
         for (int c = 0; c < 6; c++) {
             float x = MXL::CX[c];
             snprintf(num, sizeof num, "%d", c + 1);
-            text(a, x, 12.2f, num, 8.f, nvgRGB(0xec, 0xec, 0xec));   // POLISH LOOK: a label, not a lit state (was orange)
+            text(a, x, 12.2f, num, 8.f, nvgRGB(0xec, 0xec, 0xec));
             bool w = module ? module->widthMode[c] : (c != 0 && c != 4);
             const char* kn[7] = {"LVL", w ? "WID" : "PAN", "TILT", "DRIVE", "AIR", "GLUE", "SEND"};
             for (int k = 0; k < 7; k++) text(a, x, MXL::KY[k] + 5.2f, kn[k], 5.5f, SUB);
             text(a, x - 5.2f, MXL::LJ_Y, "L", 6.f, LBL);
             text(a, x - 5.2f, MXL::RJ_Y, "R", 6.f, LBL);
         }
-        // master
+
         const float mc = MXL::MCOL + MXL::MCOL_W * 0.5f;
-        header(a, mc, 12.2f, "MASTER", 7.f);   // FONTS Nov 26: section header
+        header(a, mc, 12.2f, "MASTER", 7.f);
         static const char* const mk[5] = {"LVL", "WIDTH", "TILT", "GLUE", "CLIP"};
         for (int i = 0; i < 5; i++) text(a, MXL::MKX[i], MXL::MKY + 5.2f, mk[i], 5.5f, SUB);
-        header(a, mc, 94.4f, "ROW CV  /  MAIN OUT", 6.f);   // FONTS Nov 26: section header
+        header(a, mc, 94.4f, "ROW CV  /  MAIN OUT", 6.f);
         static const char* const jl[2][4] = {{"LVL", "PAN", "TILT", "DRIVE"}, {"AIR", "GLUE", "L", "R"}};
         for (int r = 0; r < 2; r++)
-            for (int i = 0; i < 4; i++) text(a, MXL::JX[i] + (r == 1 && i == 2 ? 0.7f : r == 1 && i == 3 ? -0.7f : 0.f), MXL::JY[r] - 4.8f, jl[r][i], 6.f, r == 1 && i >= 2 ? nvgRGB(0xff, 0xff, 0xff) : LBL);   // (Nov 29 2026) L / R of the 10 mm out pair
-        text(a, (MXL::JX[2] + MXL::JX[3]) * 0.5f, MXL::JY[1] - 4.8f, "OUT", 6.f, nvgRGB(0xff, 0xff, 0xff));   // one "L OUT R" caption on the output plate
-        // FX
-        header(a, MXL::FC, 12.2f, "AUX FX", 7.f);   // FONTS Nov 26: section header
+            for (int i = 0; i < 4; i++) text(a, MXL::JX[i] + (r == 1 && i == 2 ? 0.7f : r == 1 && i == 3 ? -0.7f : 0.f), MXL::JY[r] - 4.8f, jl[r][i], 6.f, r == 1 && i >= 2 ? nvgRGB(0xff, 0xff, 0xff) : LBL);
+        text(a, (MXL::JX[2] + MXL::JX[3]) * 0.5f, MXL::JY[1] - 4.8f, "OUT", 6.f, nvgRGB(0xff, 0xff, 0xff));
+
+        header(a, MXL::FC, 12.2f, "AUX FX", 7.f);
         static const char* const pl[3] = {"P1", "P2", "P3"};
         for (int i = 0; i < 3; i++) text(a, MXL::PX[i], MXL::PY + 7.f, pl[i], 6.f, LBL);
         text(a, MXL::FC, MXL::RET[1] + 12.f, "RETURN", 6.f, LBL);
         text(a, MXL::FC, MXL::FXC[1] + 7.f, "PROGRAM", 6.f, LBL);
-        static const char* const fj[4] = {"L", "R", "L", "R"};   // (Nov 29 2026) "L RTN R" | "L SND R" on the output plate
+        static const char* const fj[4] = {"L", "R", "L", "R"};
         for (int i = 0; i < 4; i++) text(a, MXL::FXJ_X[i], MXL::FXJ_Y - 4.8f, fj[i], 5.5f, i < 2 ? nvgRGB(0xff, 0xff, 0xff) : LBL);
         text(a, (MXL::FXJ_X[0] + MXL::FXJ_X[1]) * 0.5f, MXL::FXJ_Y - 4.8f, "SND", 5.5f, nvgRGB(0xff, 0xff, 0xff));
         text(a, (MXL::FXJ_X[2] + MXL::FXJ_X[3]) * 0.5f, MXL::FXJ_Y - 4.8f, "RTN", 5.5f, LBL);
     }
 };
 
-// -------------------------------------------------------------
-// WIDGET IMPLEMENTATION
-// -------------------------------------------------------------
 SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
     setModule(module);
     setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKMix24.svg")));
-    box.size = Vec(38 * RACK_GRID_WIDTH, RACK_GRID_HEIGHT);   // 38 HP (the FX column is as wide as on MIX-12 / MIX-8)
+    box.size = Vec(38 * RACK_GRID_WIDTH, RACK_GRID_HEIGHT);
 
     using namespace rack::componentlibrary;
     auto mm = [](float x, float y) { return mm2px(Vec(x, y)); };
 
-    // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
     addStdScrews(this);
     addNztFooter(this);
-    addLightSwap(this, "res/SynTHBloKMix24.svg");   // LIGHT PANEL (Dec 5 2026)
+    addLightSwap(this, "res/SynTHBloKMix24.svg");
 
     MixPanelText* t = createWidget<MixPanelText>(Vec(0.f, 0.f));
     t->box.size = mm(MXL::PANEL_W, 128.5f);
     t->module = module;
     addChild(t);
-    addChild(PFTitle::create());   // POLISH LOOK: the one-line header title
+    addChild(PFTitle::create());
 
-    // channel strips: param ids are 8 per channel (LVL, PAN|WID, TILT, DRIVE, AIR, GLUE, MUTE, SOLO)
     static const int base[6] = {SynTHBloKMix24::MAIN_LVL_PARAM, SynTHBloKMix24::POLY_LVL_PARAM, SynTHBloKMix24::STEREO_LVL_PARAM,
                                 SynTHBloKMix24::FX_LVL_PARAM, SynTHBloKMix24::EXT1_LVL_PARAM, SynTHBloKMix24::EXT2_LVL_PARAM};
     static const int inL[6] = {SynTHBloKMix24::MAIN_L_INPUT, SynTHBloKMix24::POLY_L_INPUT, SynTHBloKMix24::STEREO_L_INPUT,
@@ -1438,10 +1342,9 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
         app::PortWidget* pl = createInputCentered<SmallJack>(mm(x + MXL::JDX, MXL::LJ_Y), module, inL[c]);
         app::PortWidget* pr = createInputCentered<SmallJack>(mm(x + MXL::JDX, MXL::RJ_Y), module, inL[c] + 1);
         addInput(pl); addInput(pr);
-        addChild(PFSourceOled::createBelow(x, c + 1, pl, pr));   // what's plugged in: under MUTE / SOLO (Nov 12 2026)
+        addChild(PFSourceOled::createBelow(x, c + 1, pl, pr));
     }
 
-    // master
     static const int mp[5] = {SynTHBloKMix24::MASTER_LVL_PARAM, SynTHBloKMix24::MASTER_WIDTH_PARAM, SynTHBloKMix24::MASTER_TILT_PARAM,
                               SynTHBloKMix24::MASTER_GLUE_PARAM, SynTHBloKMix24::MASTER_CLIP_PARAM};
     for (int i = 0; i < 5; i++) {
@@ -1456,7 +1359,6 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
     d->box.size = mm2px(Vec(MXL::D1[2], MXL::D1[3]));
     addChild(d);
 
-    // onboard FX, as on MIX-12 / MIX-8: P1..P3 small ring knobs, the big RETURN, program selector (detented)
     {
         mixFxKnob<NztGK_S>(this, module, MXL::FXC[0], MXL::FXC[1], 11.f, SynTHBloKMix24::OB_FX_SEL_PARAM)->snap = true;
         static const int pp[3] = {SynTHBloKMix24::OB_FX_P1_PARAM, SynTHBloKMix24::OB_FX_P2_PARAM, SynTHBloKMix24::OB_FX_P3_PARAM};
@@ -1470,8 +1372,7 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
         addChild(fd);
     }
 
-    // external FX loop jacks
-    pfOutPlate(this, MXL::FXJ_X[0] - 4.275f, 111.3f, MXL::FXJ_X[1] + 4.275f, 121.6f);   // FX sends on the house output plate (Nov 29 2026)
+    pfOutPlate(this, MXL::FXJ_X[0] - 4.275f, 111.3f, MXL::FXJ_X[1] + 4.275f, 121.6f);
     addOutput(createOutputCentered<SmallJack>(mm(MXL::FXJ_X[0], MXL::FXJ_Y), module, SynTHBloKMix24::FX_SEND_L_OUTPUT));
     addOutput(createOutputCentered<SmallJack>(mm(MXL::FXJ_X[1], MXL::FXJ_Y), module, SynTHBloKMix24::FX_SEND_R_OUTPUT));
     addInput(createInputCentered<SmallJack>(mm(MXL::FXJ_X[2], MXL::FXJ_Y), module, SynTHBloKMix24::FX_RTN_L_INPUT));
@@ -1479,14 +1380,13 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
     addChild(PFJackLed::make(Vec(MXL::FXJ_X[0] + 3.6f, MXL::FXJ_Y), module, SynTHBloKMix24::FX_SEND_L_OUTPUT, true));
     addChild(PFJackLed::make(Vec(MXL::FXJ_X[1] + 3.6f, MXL::FXJ_Y), module, SynTHBloKMix24::FX_SEND_R_OUTPUT, true));
 
-    // global CV (row-wise) + master outputs share one 4 x 2 grid under the levels display
     static const int gcv[6] = {SynTHBloKMix24::GLOBAL_1_CV_INPUT, SynTHBloKMix24::GLOBAL_2_CV_INPUT, SynTHBloKMix24::GLOBAL_3_CV_INPUT,
                                SynTHBloKMix24::GLOBAL_4_CV_INPUT, SynTHBloKMix24::GLOBAL_5_CV_INPUT, SynTHBloKMix24::GLOBAL_6_CV_INPUT};
     for (int i = 0; i < 4; i++)
         addInput(createInputCentered<SmallJack>(mm(MXL::JX[i], MXL::JY[0]), module, gcv[i]));
     addInput(createInputCentered<SmallJack>(mm(MXL::JX[0], MXL::JY[1]), module, gcv[4]));
     addInput(createInputCentered<SmallJack>(mm(MXL::JX[1], MXL::JY[1]), module, gcv[5]));
-    pfOutPlate(this, MXL::JX[2] + 0.7f - 5.02f, MXL::JY[1] - 6.9f, MXL::JX[3] - 0.7f + 5.02f, MXL::JY[1] + 5.02f);   // output plate (Nov 29 2026): L OUT R at 10 mm
+    pfOutPlate(this, MXL::JX[2] + 0.7f - 5.02f, MXL::JY[1] - 6.9f, MXL::JX[3] - 0.7f + 5.02f, MXL::JY[1] + 5.02f);
     addOutput(createOutputCentered<SmallJack>(mm(MXL::JX[2] + 0.7f, MXL::JY[1]), module, SynTHBloKMix24::MASTER_L_OUTPUT));
     addOutput(createOutputCentered<SmallJack>(mm(MXL::JX[3] - 0.7f, MXL::JY[1]), module, SynTHBloKMix24::MASTER_R_OUTPUT));
     addChild(PFJackLed::make(Vec(MXL::JX[2] + 0.7f + 3.6f, MXL::JY[1]), module, SynTHBloKMix24::MASTER_L_OUTPUT, true));
@@ -1494,7 +1394,7 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
 }
 
 void SynTHBloKMix24Widget::appendContextMenu(Menu* menu) {
-    addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
+    addLightMenu(menu, module);
     SynTHBloKMix24* m = getModule<SynTHBloKMix24>();
     if (!m) return;
     menu->addChild(new MenuSeparator);
@@ -1508,7 +1408,4 @@ void SynTHBloKMix24Widget::appendContextMenu(Menu* menu) {
     }));
 }
 
-// -------------------------------------------------------------
-// MODEL
-// -------------------------------------------------------------
 Model* modelSynTHBloKMix24 = createModel<WithLight<SynTHBloKMix24>, SynTHBloKMix24Widget>("Mix24");

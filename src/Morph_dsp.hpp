@@ -1,7 +1,3 @@
-// MORPH engine (Nov 12 2026, docs/morph.md): no Rack headers, C++11. Classifies a knob from its name / unit / range
-// (curve, when a stepped knob jumps, locked or not, how far RAND B may move it), blends two values, makes a bounded
-// RAND B value, and drives a set of knobs from FROM to TO with touch override (a knob moved by hand drops out).
-// Offline test: tools/morph_test.sh (dev/morph_test.cpp).
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -17,7 +13,7 @@ enum Jump { J_CONT, J_HALF, J_END };
 enum Cls { K_OTHER, K_CUT, K_RES, K_TIME, K_LEVEL, K_WET, K_DRIVE, K_FDBK };
 static const int kSlots = 8;
 static const char* const kSlotName[kSlots] = {"A", "B", "C", "D", "E", "F", "G", "H"};
-// (Dec 6 2026, Nick: "make it go to 16 bars") 16 BARS added at the end, so saved patches keep their TIME setting
+
 static const int kTimes = 8;
 static const char* const kTimeName[kTimes] = {"INSTANT", "1/4 BEAT", "1 BEAT", "1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS"};
 static const float kTimeBeats[kTimes] = {0.f, 0.25f, 1.f, 4.f, 8.f, 16.f, 32.f, 64.f};
@@ -38,7 +34,6 @@ inline std::string lower(const std::string& s) {
 inline bool has(const std::string& s, const char* w) { return s.find(w) != std::string::npos; }
 inline bool hasAny(const std::string& s, const char* const* ws) { for (; *ws; ws++) if (has(s, *ws)) return true; return false; }
 
-// name: the param's display name; unit: its unit string; snap: snapEnabled; randomizable: the module allows randomize
 inline PInfo classify(const std::string& name, const std::string& unit, float lo, float hi, bool snap, bool randomizable) {
     PInfo p;
     p.lo = std::min(lo, hi); p.hi = std::max(lo, hi);
@@ -71,7 +66,6 @@ inline PInfo classify(const std::string& name, const std::string& unit, float lo
 
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-// a -> b at t (0..1)
 inline float blend(const PInfo& p, float a, float b, float t) {
     t = clampf(t, 0.f, 1.f);
     if (p.jump == J_HALF) return t < 0.5f ? a : b;
@@ -85,7 +79,6 @@ inline float blend(const PInfo& p, float a, float b, float t) {
 inline float rnd01(uint32_t& s) { s = s * 1664525u + 1013904223u; return (s >> 8) * (1.f / 16777216.f); }
 inline float rndBi(uint32_t& s) { return rnd01(s) * 2.f - 1.f; }
 
-// RAND B: a variation of a within the research limits (docs/morph.md); stepped / locked knobs keep a
 inline float randB(const PInfo& p, float a, uint32_t& s) {
     if (p.lock || p.jump != J_CONT) return a;
     float r = p.hi - p.lo, v = a;
@@ -113,27 +106,25 @@ struct Snap {
     }
 };
 
-// one knob being driven
 struct Track {
     int64_t mod = -1;
     int par = 0;
     PInfo info;
     float from = 0.f, to = 0.f;
-    float last = 0.f;        // what MORPH last wrote
+    float last = 0.f;
     bool wrote = false, touched = false;
 };
 
-// drives knobs between two value sets; read(mod, par, ok) gives a knob's value, write(mod, par, v) sets it
 struct Driver {
     std::vector<Track> t;
     float lastPos = -1.f;
     void clear() { t.clear(); lastPos = -1.f; }
-    // a knob not where MORPH left it was moved by hand: it drops out until the next setup
+
     static bool movedByHand(const Track& k, float cur) {
         float eps = std::max(1e-4f, 2e-3f * (k.info.hi - k.info.lo));
         return k.wrote && std::fabs(cur - k.last) > eps;
     }
-    // pos 0..1; force = write even if pos didn't change. Returns how many knobs were written.
+
     int apply(float pos, bool force,
               const std::function<float(int64_t, int, bool&)>& read,
               const std::function<void(int64_t, int, float)>& write) {
@@ -145,7 +136,7 @@ struct Driver {
             if (k.touched || k.info.lock) continue;
             bool ok = false;
             float cur = read(k.mod, k.par, ok);
-            if (!ok) continue;                      // the module is gone
+            if (!ok) continue;
             if (movedByHand(k, cur)) { k.touched = true; continue; }
             float v = blend(k.info, k.from, k.to, pos);
             if (!k.wrote || std::fabs(v - cur) > 1e-7f) { write(k.mod, k.par, v); n++; }
@@ -156,12 +147,11 @@ struct Driver {
     int touchedCount() const { int n = 0; for (size_t i = 0; i < t.size(); i++) n += t[i].touched; return n; }
 };
 
-// a timed glide: progress 0 -> 1 over beats at a given seconds-per-beat
 struct Glide {
     bool on = false;
     float beats = 4.f, done = 0.f;
     void start(float b) { beats = b; done = 0.f; on = true; }
-    // returns true the step it lands
+
     bool step(float dt, float secPerBeat) {
         if (!on) return false;
         if (beats <= 0.f) { done = 1.f; on = false; return true; }
@@ -172,4 +162,4 @@ struct Glide {
     float pos() const { return on ? done : 1.f; }
 };
 
-}  // namespace mph
+}

@@ -1,8 +1,6 @@
 #include "plugin.hpp"
-#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
+#include "BoldFont.hpp"
 
-// SynTHBloK Morph Filter (slug kept as NoizeeFlagshipFilter so old patches load).
-// Stereo drive -> TPT state-variable filter per side -> LP/BP/HP morph.
 struct NoizeeFlagshipFilter : Module {
     enum ParamIds {
         CUTOFF_PARAM,
@@ -69,7 +67,6 @@ struct NoizeeFlagshipFilter : Module {
         NUM_LIGHTS
     };
 
-    // Zavalishin TPT state-variable filter: stable at any cutoff, tuned to the cutoff in Hz
     struct Svf {
         float s1 = 0.f, s2 = 0.f;
         float lp = 0.f, bp = 0.f, hp = 0.f;
@@ -82,7 +79,7 @@ struct NoizeeFlagshipFilter : Module {
             float v2 = g * bp;
             lp = v2 + s2;
             s2 = lp + v2;
-            // a NaN or inf input would otherwise stick in the state for good
+
             if (!std::isfinite(s1) || !std::isfinite(s2))
                 reset();
         }
@@ -90,7 +87,7 @@ struct NoizeeFlagshipFilter : Module {
     };
 
     Svf svf[2];
-    float fmLP = 0.f;                       // DC tracker for the FM input
+    float fmLP = 0.f;
     float chaosPhase = 0.f, chaosTarget = 0.f, chaosVal = 0.f;
     dsp::ClockDivider lightDivider;
 
@@ -98,7 +95,6 @@ struct NoizeeFlagshipFilter : Module {
         config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
         lightDivider.setDivision(32);
 
-        // cutoff knob is 20 Hz * 2^(10 x)
         configParam(CUTOFF_PARAM, 0.f, 1.f, 0.5f, "Cutoff", " Hz", 1024.f, 20.f);
         configParam(RES_PARAM, 0.f, 1.f, 0.f, "Resonance", "%", 0.f, 100.f);
         configParam(MORPH_PARAM, 0.f, 1.f, 0.5f, "Morph (LP - BP - HP)", "%", 0.f, 100.f);
@@ -138,7 +134,6 @@ struct NoizeeFlagshipFilter : Module {
         configOutput(AUDIO_R_OUT, "Right out");
     }
 
-    // deep yellow -> yellow-orange -> orange -> orange-red -> red -> deep red -> deep dark red -> darker reds -> ember
     static void ledRamp(float w, float& r, float& g, float& b) {
         static const float C[10][3] = {
             {1.00f, 0.72f, 0.00f}, {1.00f, 0.55f, 0.00f}, {1.00f, 0.38f, 0.00f},
@@ -184,26 +179,22 @@ struct NoizeeFlagshipFilter : Module {
 
     void process(const ProcessArgs& args) override {
 
-        // a mono source on IN L feeds both sides
         float inL = inputs[IN_L].getVoltage();
         float inR = inputs[IN_R].isConnected() ? inputs[IN_R].getVoltage() : inL;
 
-        // === WIDTH: 0 .. 0.5 narrows the input to mono, 0.5 .. 1 spreads the two cutoffs apart ===
         float width = params[WIDTH_PARAM].getValue() + cv(WIDTH_IN, 0.1f, -1.f, 1.f);
         width = clamp(width, 0.f, 1.f);
         float wEff = clamp(width + cv(NWIDTH_IN, 0.025f, -0.25f, 0.25f), 0.f, 1.f);
         float sideGain = std::min(wEff * 2.f, 1.f);
-        float spread = std::max(wEff - 0.5f, 0.f);            // 0 .. 0.5 -> up to +-0.5 octave
+        float spread = std::max(wEff - 0.5f, 0.f);
         float mid = 0.5f * (inL + inR), side = 0.5f * (inL - inR);
-        float x[2] = {(mid + side * sideGain) * 0.2f, (mid - side * sideGain) * 0.2f};   // +-5 V -> +-1
+        float x[2] = {(mid + side * sideGain) * 0.2f, (mid - side * sideGain) * 0.2f};
 
-        // === DRIVE (asymmetry from OFFSET, without passing its DC on) ===
         float drive = clamp(params[DRIVE_PARAM].getValue() + cv(DRIVE_IN, 0.1f, -1.f, 1.f), 0.f, 1.f);
         float driveGain = (1.f + drive * 4.f) * (1.f + cv(DTONE_IN, 0.04f, -0.4f, 0.4f));
         float offset = cv(OFFSET_IN, 0.1f, -1.f, 1.f);
         float dcOff = std::tanh(offset * driveGain);
 
-        // === CUTOFF, in octaves above 20 Hz ===
         float oct = params[CUTOFF_PARAM].getValue() * 10.f;
         oct += cv(CUTOFF_IN, 1.f, -10.f, 10.f);
         float keyAmt = params[KEY_PARAM].getValue();
@@ -212,7 +203,6 @@ struct NoizeeFlagshipFilter : Module {
         float chaosAmt = params[CHAOS_PARAM].getValue();
         oct += cv(CHAOS_IN, 0.2f, -2.f, 2.f) * chaosAmt;
 
-        // internal chaos: smoothed random steps, 2 Hz by default, C RATE 0.6 oct/V (0.25 .. 16 Hz)
         float rate = 2.f * std::pow(2.f, cv(CRATE_IN, 0.6f, -3.f, 3.f));
         chaosPhase += rate * args.sampleTime;
         if (chaosPhase >= 1.f) {
@@ -220,9 +210,8 @@ struct NoizeeFlagshipFilter : Module {
             chaosTarget = random::uniform() * 2.f - 1.f;
         }
         chaosVal += (chaosTarget - chaosVal) * std::min(2.f * float(M_PI) * rate * args.sampleTime, 1.f);
-        oct += chaosVal * chaosAmt;                              // up to +-1 octave
+        oct += chaosVal * chaosAmt;
 
-        // audio-rate FM, DC blocked at ~5 Hz, up to 0.6 oct/V
         float fmIn = inputs[FM_IN].getVoltage();
         fmLP += (fmIn - fmLP) * (2.f * float(M_PI) * 5.f * args.sampleTime);
         float fmAmt = params[FM_PARAM].getValue();
@@ -230,16 +219,13 @@ struct NoizeeFlagshipFilter : Module {
 
         float fMax = std::min(20000.f, 0.45f * args.sampleRate);
 
-        // === RESONANCE: k is the SVF damping (1 = Q 0.5 .. 0.05 = Q 20) ===
         float res = clamp(params[RES_PARAM].getValue() + cv(RES_IN, 0.1f, -1.f, 1.f), 0.f, 1.f);
         float resBoosted = clamp(res + cv(RBOOST_IN, 0.1f, 0.f, 0.5f), 0.f, 1.f);
         float k = clamp(1.f - resBoosted * 0.95f + cv(PDECAY_IN, 0.1f, -0.5f, 0.5f), 0.05f, 1.5f);
 
-        // === MORPH + MODE BIAS ===
         float morph = params[MORPH_PARAM].getValue() + cv(MORPH_IN, 0.1f, -1.f, 1.f) + cv(MODE_IN, 0.12f, -1.f, 1.f);
         morph = clamp(morph, 0.f, 1.f);
 
-        // tilt between the LP and HP outputs (P TONE)
         float tilt = std::tanh(cv(PTONE_IN, 0.1f, -0.5f, 0.5f) * 1.2f) * 0.5f;
         float tiltNorm = 1.f / (1.f + std::fabs(tilt) * 0.5f);
 
@@ -263,19 +249,17 @@ struct NoizeeFlagshipFilter : Module {
                 ? lp * (1.f - morph * 2.f) + f.bp * (morph * 2.f)
                 : f.bp * (1.f - (morph - 0.5f) * 2.f) + hp * ((morph - 0.5f) * 2.f);
 
-            float wet = 5.f * std::tanh(out);                    // back to +-5 V, soft-limited
+            float wet = 5.f * std::tanh(out);
             outV[c] = clamp(dry[c] * (1.f - mix) + wet * mix, -12.f, 12.f);
         }
 
         outputs[AUDIO_L_OUT].setVoltage(outV[0]);
         outputs[AUDIO_R_OUT].setVoltage(outV[1]);
 
-        // 60 lights: update them every 32 samples, not every sample
         if (!lightDivider.process())
             return;
         float dt = args.sampleTime * lightDivider.getDivision();
 
-        // log position of the cutoff (20 Hz .. 20 kHz)
         setWidthStyleLED(CUTOFF_LED_RED, std::log2(clamp(cutoffHz, 20.f, 20000.f) / 20.f) / 9.966f, dt);
         setWidthStyleLED(RES_LED_RED, res, dt);
         setWidthStyleLED(MORPH_LED_RED, morph, dt);
@@ -303,14 +287,11 @@ struct NoizeeFlagshipFilter : Module {
     }
 };
 
-namespace {   // POLISH LOOK (Dec 16 2026, approved mock-up; mocks/POLISH_STANDARD.md)
+namespace {
 
-// ---- POLISH LOOK parts (local copies of PolishTheme.hpp's PTOutPlate / PTTitle and the knob value ring) ----
-// Knob value ring (NztGrayKnob's ring: same radius, width and panel-ring lookup), grey track, orange value.
 template <int K>
 struct PolGK : nztgk::GrayKnob<K> {
-    // tick-only panels (nztgk::ringTickOnly): GrayKnob's scan runs in onAdd, before the widget knows its model, so a knob
-    // without a panel ring (MORPH FILTER's MIX trimpot) never got its ring; look again once the model is known.
+
     bool polTickChecked = false;
     void draw(const widget::Widget::DrawArgs& args) override {
         nztgk::GrayKnob<K>::draw(args);
@@ -334,21 +315,21 @@ struct PolGK : nztgk::GrayKnob<K> {
         nvgStrokeWidth(args.vg, this->ringW);
         nvgBeginPath(args.vg);
         nvgArc(args.vg, cx, cy, this->ringR, a0, a1, NVG_CW);
-        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));   // neutral track
+        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));
         nvgStroke(args.vg);
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
-            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));
             nvgStroke(args.vg);
         }
     }
 };
-// The house output plate: tonal lift + a SOLID orange edge (JACK RINGS + OUT PLATE rule, Dec 16 2026 21:44).
+
 struct PolOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -365,12 +346,10 @@ inline NztOutPlate* polOutPlate(app::ModuleWidget* mw, float x0, float y0, float
     return p;
 }
 
-// The header title, narrow-module form (POLISH_STANDARD TITLE rule): the name in white bold centred (shrunk only if it would
-// crowd a screw spot: 38 px each side), the description small and grey, centred on a second line under it.
 struct PolTitleN : TransparentWidget {
     const char* name = "";
     const char* desc = "";
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, name, desc);
     }
     static PolTitleN* create(app::ModuleWidget* mw, const char* name, const char* desc) {
@@ -381,19 +360,18 @@ struct PolTitleN : TransparentWidget {
         return t;
     }
 };
-} // namespace
+}
 
 struct NoizeeFlagshipFilterWidget : ModuleWidget {
     NoizeeFlagshipFilterWidget(NoizeeFlagshipFilter* module) {
         setModule(module);
         setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/NoizeeFlagshipFilter.svg")));
-        // Panel polish (Nov 29 2026): VCV screw spots (it had none) + NoiZee ToYz lettering; grid centred (x -0.73),
-        // IN/OUT row on the 14 mm step (112.95 -> 112.59), MIX + LEDs clear of the frame bottom (122.9).
+
         addStdScrews(this);
         addNztFooter(this);
-        addLightSwap(this, "res/NoizeeFlagshipFilter.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
-        PolTitleN::create(this, "MORPH FILTER", "STEREO MORPHING FILTER");   // POLISH LOOK: the header title (narrow form; was baked into the SVG)
-        polOutPlate(this, 38.0f, 107.81f, 58.0f, 122.51f);   // output plate: audio outs OUT L / OUT R (Nov 29 2026; Dec 17 2026: bottom row +3.01 mm, jacks on DELAY's row y 115.6)
+        addLightSwap(this, "res/NoizeeFlagshipFilter.svg");
+        PolTitleN::create(this, "MORPH FILTER", "STEREO MORPHING FILTER");
+        polOutPlate(this, 38.0f, 107.81f, 58.0f, 122.51f);
 
         addParam(createParamCentered<PolGK<2>>(mm2px(Vec(10.52, 24)), module, NoizeeFlagshipFilter::CUTOFF_PARAM));
         addParam(createParamCentered<PolGK<2>>(mm2px(Vec(25.52, 24)), module, NoizeeFlagshipFilter::RES_PARAM));
@@ -427,15 +405,11 @@ struct NoizeeFlagshipFilterWidget : ModuleWidget {
         addInput(createInputCentered<BlackJack>(mm2px(Vec(40.52, 98.59)), module, NoizeeFlagshipFilter::DTONE_IN));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(55.52, 98.59)), module, NoizeeFlagshipFilter::NWIDTH_IN));
 
-        // Audio I/O row
         addInput(createInputCentered<BlackJack>(mm2px(Vec(13.02, 115.6)), module, NoizeeFlagshipFilter::IN_L));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(23.02, 115.6)), module, NoizeeFlagshipFilter::IN_R));
         addOutput(createOutputCentered<BlackJack>(mm2px(Vec(43.02, 115.6)), module, NoizeeFlagshipFilter::AUDIO_L_OUT));
         addOutput(createOutputCentered<BlackJack>(mm2px(Vec(53.02, 115.6)), module, NoizeeFlagshipFilter::AUDIO_R_OUT));
 
-        // === LEDS ===
-
-        // Top LEDs (Small, WIDTH-style)
         addChild(createLightCentered<SmallLight<RedGreenBlueLight>>(mm2px(Vec(10.52, 31)), module, NoizeeFlagshipFilter::CUTOFF_LED_RED));
         addChild(createLightCentered<SmallLight<RedGreenBlueLight>>(mm2px(Vec(25.52, 31)), module, NoizeeFlagshipFilter::RES_LED_RED));
         addChild(createLightCentered<SmallLight<RedGreenBlueLight>>(mm2px(Vec(40.52, 31)), module, NoizeeFlagshipFilter::MORPH_LED_RED));
@@ -446,7 +420,6 @@ struct NoizeeFlagshipFilterWidget : ModuleWidget {
         addChild(createLightCentered<SmallLight<RedGreenBlueLight>>(mm2px(Vec(40.52, 61)), module, NoizeeFlagshipFilter::CHAOS_LED_RED));
         addChild(createLightCentered<SmallLight<RedGreenBlueLight>>(mm2px(Vec(55.52, 61)), module, NoizeeFlagshipFilter::WIDTH_LED_RED));
 
-        // Middle CV LEDs (Tiny, 2 mm below jacks)
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(10.52, 90)), module, NoizeeFlagshipFilter::MODE_LED_RED));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(25.52, 90)), module, NoizeeFlagshipFilter::PDECAY_LED_RED));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(40.52, 90)), module, NoizeeFlagshipFilter::CRATE_LED_RED));
@@ -457,13 +430,12 @@ struct NoizeeFlagshipFilterWidget : ModuleWidget {
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(40.52, 104)), module, NoizeeFlagshipFilter::DTONE_LED_RED));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(55.52, 104)), module, NoizeeFlagshipFilter::NWIDTH_LED_RED));
 
-        // Bottom audio LEDs (Tiny, under audio jacks)
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(13.02, 121.01)), module, NoizeeFlagshipFilter::IN_L_LED_RED));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(23.02, 121.01)), module, NoizeeFlagshipFilter::IN_R_LED_RED));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(43.02, 121.01)), module, NoizeeFlagshipFilter::OUT_L_LED_RED));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(53.02, 121.01)), module, NoizeeFlagshipFilter::OUT_R_LED_RED));
     }
-    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }
 };
 
 Model* modelNoizeeFlagshipFilter =

@@ -1,12 +1,5 @@
 #pragma once
-// JAM PROBE's LEARN: builds a controller profile (GridController.hpp Def) by asking the user to press things.
-//   1. the four corner pads (top-left, top-right, bottom-left, bottom-right). Most grids number their pads in a
-//      straight line, so the corners give all 64; if they don't fit a line, LEARN asks for every pad instead.
-//   2. the buttons, one by one: PLAY, REC, CLEAR, SHIFT, the arrows, scenes 1-8, groups A-H, faders 1-8, knob.
-//      Any of them can be skipped (menu), and FINISH saves whatever has been learned so far.
-// Lights: the user picks the style (colour palette / red-green / one colour); the file can be edited afterwards.
-// Pure C++ (tools/gridctl_test/ tests it). The caller locks around feed() / skip() and writes the file itself.
-// GPL-3.0-or-later.
+
 #include "GridProfiles.hpp"
 
 namespace gridctl {
@@ -41,8 +34,8 @@ struct Learner {
     int padCh = 0;
     int lights = L_PALETTE;
     Def d;
-    std::vector<std::string> out;   // lines for the log (the caller takes them)
-    // the last control taken, so a held button / a key's release does not count twice
+    std::vector<std::string> out;
+
     int lastKey = -1;
 
     bool active() const { return step != OFF; }
@@ -67,14 +60,12 @@ struct Learner {
     }
     void cancel() { if (step != OFF) say("cancelled"); step = OFF; }
 
-    // a control already in the profile? (pads or buttons)
     bool used(uint8_t type, int num) const {
         if (type == d.padType && (step == BUTTONS || step == ALLPADS) && d.padAt[num] >= 0) return true;
         for (const Bind& b : d.binds) if (b.type == type && b.num == num) return true;
         return false;
     }
 
-    // a MIDI message from the controller. true = LEARN used it.
     bool feed(const uint8_t* b, int n) {
         if (step == OFF || n < 3) return false;
         int st = b[0] & 0xf0, ch = b[0] & 15, num = b[1] & 127, v = b[2] & 127;
@@ -83,8 +74,8 @@ struct Learner {
         uint8_t type = isNote ? C_NOTE : C_CC;
         int key = type * 128 + num;
         bool fader = step == BUTTONS && ask < (int)asks().size() && Translator::isFaderTarget(asks()[ask].target);
-        if (!fader && v == 0) return false;               // releases
-        if (key == lastKey) return false;                 // the same control again (held, or a fader still moving)
+        if (!fader && v == 0) return false;
+        if (key == lastKey) return false;
         switch (step) {
             case CORNERS: {
                 if (corner == 0) { padType = type; padCh = ch; }
@@ -156,10 +147,9 @@ struct Learner {
         else if (step == CORNERS || step == ALLPADS) say("the grid can't be skipped: " + prompt());
     }
 
-    // The finished profile for a device: file text, plus its id / label. false = not ready (grid not learned).
     bool finish(const std::string& deviceName, std::string* text, std::string* id, std::string* label) {
         if (step != BUTTONS) { say("learn the grid first: " + prompt()); return false; }
-        // id / label / match from the device name
+
         std::string base;
         for (char c : deviceName) {
             char l = (char)std::tolower((unsigned char)c);
@@ -180,9 +170,9 @@ struct Learner {
         p.portHint = deviceName.empty() ? "the controller's MIDI port" : deviceName;
         p.playHint = "see the file";
         for (const Bind& b : p.binds) if (b.normal == T_BTN + jam::PLAY) p.playHint = std::string(b.type == C_CC ? "CC " : "note ") + std::to_string(b.num);
-        // lights
+
         p.colors.clear();
-        if (lights == L_REDGREEN) {   // velocity = 16 x green + red + 12 (old Launchpads and many clones)
+        if (lights == L_REDGREEN) {
             p.padLed = PL_LIST; p.btnLed = BL_LIST; p.offVel = 12;
             for (int g = 0; g < 4; g++) for (int r = 0; r < 4; r++)
                 if (g || r) p.colors.push_back({(uint8_t)(16 * g + r + 12), (uint32_t)((r * 85) << 16 | (g * 85) << 8)});
@@ -197,4 +187,4 @@ struct Learner {
     }
 };
 
-}  // namespace gridctl
+}

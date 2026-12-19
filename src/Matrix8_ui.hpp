@@ -1,21 +1,16 @@
 #pragma once
-// Shared JAM constants and panel widgets for SynTHBloK MATRIX-8 and MATRIX FORGE.
+
 #include "plugin.hpp"
-#include "OledUi.hpp"   // (BLOX THEMES: MTX parts themed)
+#include "OledUi.hpp"
 #include <cmath>
 #include <string>
 
 namespace {
 
-// JAM Indexed-palette values matching the panel's yellow -> deep dark red colours
-// (each JAM hue is 4 values dim -> bright: red 4-7, orange 8-11, light orange 12-15,
-// warm yellow 16-19, yellow 20-23). Index = pattern 1..8 / strip bank A..H.
-static const int kJamBright[8] = {23, 19, 15, 11, 7, 7, 6, 7};   // 8 uses full red so it can be seen
+static const int kJamBright[8] = {23, 19, 15, 11, 7, 7, 6, 7};
 static const int kJamDim[8] = {21, 17, 13, 9, 5, 4, 4, 4};
 static const int kJamWhite = 71;
 
-// JAM side and bottom buttons ("JAM Template 4 Rack" numbers). Each one's light is driven
-// by sending its CC back: 127 = on, 0 = off.
 enum JamButtonCC {
     CC_SONG = 16, CC_CLEAR = 19, CC_DUPLICATE = 20,
     CC_UP = 21, CC_LEFT = 22, CC_RIGHT = 23, CC_DOWN = 24,
@@ -25,33 +20,26 @@ enum JamButtonCC {
 static const int kBtnCC[] = {CC_SONG, CC_CLEAR, CC_DUPLICATE, CC_UP, CC_LEFT, CC_RIGHT, CC_DOWN,
                              CC_PLAY, CC_REC, CC_PREV, CC_NEXT, CC_TEMPO, CC_GRID, CC_SOLO, CC_MUTE};
 static const int kNumBtn = sizeof(kBtnCC) / sizeof(kBtnCC[0]);
-// "JAM Template 1 Live" (the Ableton template) sends the bottom row as Mackie notes instead:
-// {note, the CC it stands for}. Its grid sits on page 1 (notes 0-63), so these never clash there.
+
 static const int kBtnNote[][2] = {{91, CC_PREV}, {92, CC_NEXT}, {93, CC_TEMPO}, {94, CC_PLAY}, {95, CC_REC}};
 static int btnNoteFor(int cc) {
     for (auto& n : kBtnNote) if (n[1] == cc) return n[0];
     return -1;
 }
-// JAM knob: turning sends CC 42..45 (one per MST/GRP/IN1/CUE page), push sends CC 46.
-// The JAM's level meter lights follow the same CC, so sending the value back shows it there.
+
 static const int kKnobFirstCC = 42, kKnobLastCC = 45, kKnobPushCC = 46;
 static const int kKnobLed = 88 + kNumBtn;
-static const int kNumLed = kKnobLed + 1;   // 0..63 pads, 64..71 scenes, 72..79 strips, 80..87 groups, buttons, knob
+static const int kNumLed = kKnobLed + 1;
 
-// Yellow -> deep dark red, one colour per pattern 1..8 and per strip bank A..H
-// (same order as the JAM scene row).
 static const NVGcolor kPatColor[8] = {
     oled::tRGB(0xff, 0xd7, 0x14), oled::tRGB(0xff, 0xb0, 0x00), oled::tRGB(0xff, 0x8c, 0x00), oled::tRGB(0xff, 0x6a, 0x00),
     oled::tRGB(0xf0, 0x40, 0x00), oled::tRGB(0xcc, 0x1a, 0x00), oled::tRGB(0x99, 0x00, 0x00), oled::tRGB(0x5c, 0x00, 0x00)};
-// On state (selected button, pad hit, strip fill): same as kPatColor, except 7 and 8 use
-// shades of page 6's red instead of the deep reds, bright enough to read when lit.
+
 static const NVGcolor kPatOnColor[8] = {
     oled::tRGB(0xff, 0xd7, 0x14), oled::tRGB(0xff, 0xb0, 0x00), oled::tRGB(0xff, 0x8c, 0x00), oled::tRGB(0xff, 0x6a, 0x00),
     oled::tRGB(0xf0, 0x40, 0x00), oled::tRGB(0xcc, 0x1a, 0x00), oled::tRGB(0xb3, 0x17, 0x00), oled::tRGB(0xc2, 0x1a, 0x00)};
 static const NVGcolor kIdle = nvgRGB(0x1c, 0x1c, 0x1c);
-// (polish pass, Nov 29 2026) Label ink. Idle: 1-4 = kPatColor; 5-8 = lighter reds that read on kIdle
-// (old deep reds were 4.4 / 3.0 / 1.9 / 1.2:1, now 5.5 / 4.7 / 4.6 / 4.6:1, red -> crimson, Gemini's pick: no salmon). The outline keeps kPatColor.
-// Selected: dark ink on 1-5, light ink on the reds 6-8 (dark ink there was 2.8-3.4:1, light is 5.2-6.4:1).
+
 static const NVGcolor kPatInk[8] = {
     oled::tRGB(0xff, 0xd7, 0x14), oled::tRGB(0xff, 0xb0, 0x00), oled::tRGB(0xff, 0x8c, 0x00), oled::tRGB(0xff, 0x6a, 0x00),
     oled::tRGB(0xff, 0x5a, 0x1e), oled::tRGB(0xff, 0x38, 0x14), oled::tRGB(0xff, 0x2d, 0x24), oled::tRGB(0xff, 0x26, 0x4e)};
@@ -60,7 +48,6 @@ static inline NVGcolor patInk(int i, bool sel) {
     return i >= 5 ? oled::tRGB(0xff, 0xf4, 0xe8) : oled::tRGB(0x10, 0x10, 0x10);
 }
 
-// Selected = filled in its on colour with a dark label; others = outline in its colour, label in patInk.
 static void drawColorButton(const widget::Widget::DrawArgs& args, Vec size, int i, bool sel, char ch, float fontSize) {
     NVGcolor col = sel ? kPatOnColor[i] : kPatColor[i];
     nvgBeginPath(args.vg);
@@ -80,8 +67,6 @@ static void drawColorButton(const widget::Widget::DrawArgs& args, Vec size, int 
     nvgText(args.vg, size.x * 0.5f, size.y * 0.5f, label, NULL);
 }
 
-// RAND, after pattern 8 over the jack column: a momentary button shaped like the pattern buttons,
-// outlined in the FX button's green, filled green while held (1 while held, so a SchmittTrigger sees it).
 struct JRandBtn : app::ParamWidget {
     void drawLayer(const DrawArgs& args, int layer) override {
         ParamWidget::drawLayer(args, layer);
@@ -104,9 +89,7 @@ struct JRandBtn : app::ParamWidget {
         nvgFillColor(args.vg, held ? oled::tRGB(0x10, 0x10, 0x10) : g);
         nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, "RAND", NULL);
     }
-    // UNDO (Nov 16 2026, Gemini's QA: "RANDOM can't be undone"): the module as it was before the press is kept, and a
-    // few frames after the release (the audio thread has run the RANDOM by then) one Ctrl+Z step "Random grooves" is
-    // pushed with the module before and after. Covers every MTX module with this button (MTX-8, FORGE, DUO, DRUM, FX, Quad).
+
     json_t* undoOld = NULL;
     int undoWait = -1;
     ~JRandBtn() { if (undoOld) json_decref(undoOld); }
@@ -123,13 +106,13 @@ struct JRandBtn : app::ParamWidget {
                 h->oldModuleJ = undoOld;
                 h->newModuleJ = m->toJson();
                 APP->history->push(h);
-                undoOld = NULL;   // the history owns it now
+                undoOld = NULL;
             }
         }
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);
             if (module) { if (undoOld) json_decref(undoOld); undoOld = module->toJson(); undoWait = -1; }
             if (ParamQuantity* pq = getParamQuantity()) pq->setValue(1.f);
             e.consume(this);
@@ -144,7 +127,7 @@ struct JRandBtn : app::ParamWidget {
             if (undoOld) undoWait = 3;
         }
     }
-    // centred on the jack column x (mm), level with the pattern buttons at y (mm)
+
     static JRandBtn* create(float x, float y, Module* module, int param) {
         JRandBtn* b = createParam<JRandBtn>(mm2px(Vec(x - 3.3f, y)), module, param);
         b->box.size = mm2px(Vec(6.6f, 6.6f));
@@ -152,8 +135,6 @@ struct JRandBtn : app::ParamWidget {
     }
 };
 
-// MIDI IN and OUT in one display, in the SynTHBloK MIDI + amber style.
-// Click the top half to pick the input port, the bottom half for the output port.
 struct JMidiDisplay : TransparentWidget {
     midi::Port* in = NULL;
     midi::Port* out = NULL;
@@ -215,7 +196,6 @@ struct JMidiDisplay : TransparentWidget {
     }
 };
 
-// Panel caption drawn by the module (so labels follow the layout), centred on its box.
 struct JLabel : TransparentWidget {
     std::string text;
     void draw(const DrawArgs& args) override {
@@ -230,10 +210,6 @@ struct JLabel : TransparentWidget {
     }
 };
 
-// LEARN / CLEAR / RUN / RESET: shaped like the page and bank buttons, coloured like the
-// SynTHBloK MIDI + display (amber on dark brown, lit = orange, RUN lit = green).
-// A trigger at `jack` presses the button (RUN toggles, RESET fires); a dot in the corner
-// shows the jack is patched. M = the module (needs RESET_INPUT and resetFlash).
 template <class M>
 struct JAmberBtn : app::ParamWidget, oled::StateRedirect {
     M* jam = NULL;
@@ -246,7 +222,7 @@ struct JAmberBtn : app::ParamWidget, oled::StateRedirect {
     bool lit() {
         if (!jam) return green;
         if (jack == M::RESET_INPUT && jam->resetFlash > 0.f) return true;
-        if (stateId >= 0) return jam->params[stateId].getValue() > 0.5f;   // (Dec 3 2026: RUN shows its state)
+        if (stateId >= 0) return jam->params[stateId].getValue() > 0.5f;
         ParamQuantity* pq = getParamQuantity();
         return pq && pq->getValue() > 0.5f;
     }
@@ -276,7 +252,7 @@ struct JAmberBtn : app::ParamWidget, oled::StateRedirect {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);
             if (ParamQuantity* pq = getParamQuantity()) pq->setValue(latch && stateId < 0 ? (pq->getValue() > 0.5f ? 0.f : 1.f) : 1.f);
             e.consume(this);
             return;
@@ -290,7 +266,6 @@ struct JAmberBtn : app::ParamWidget, oled::StateRedirect {
     }
 };
 
-// Amber value arc around the knob (MIDI + colours), so its position reads like the JAM's meter.
 template <class M>
 struct JKnobRing : TransparentWidget {
     M* module = NULL;
@@ -316,14 +291,11 @@ struct JKnobRing : TransparentWidget {
     }
 };
 
-// LOOP column: the JAM cross pad's UP / DOWN (pattern length) on the panel.
-// M = the module (needs LEN_PARAM, step and running).
-// Arrow buttons step the length; the display shows the looped steps and the playhead.
 template <class M>
-struct JLoopArrow : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+struct JLoopArrow : app::ParamWidget {
     M* mod = NULL;
-    int dir = 1;                  // +1 = UP (longer), -1 = DOWN (shorter)
-    int maxLen = 8;               // MTX QUAD: 16
+    int dir = 1;
+    int maxLen = 8;
     float flash = 0.f;
     void draw(const DrawArgs& args) override {
         float W = box.size.x, H = box.size.y;
@@ -344,11 +316,11 @@ struct JLoopArrow : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can l
         nvgFillColor(args.vg, on ? oled::tRGBA(20, 10, 2, 255) : oled::tRGBA(255, 190, 90, 255));
         nvgFill(args.vg);
         flash = std::max(0.f, flash - 0.1f);
-        ParamWidget::draw(args);   // MIDI-MAP indicator
+        ParamWidget::draw(args);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            mmPress();   // process() steps the length (MIDI-MAP can learn it)
+            mmPress();
             flash = 1.f;
             e.consume(this);
         }
@@ -361,7 +333,7 @@ struct JLoopArrow : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can l
 template <class M>
 struct JLoopDisplay : OpaqueWidget {
     M* module = NULL;
-    int maxLen = 8;               // MTX QUAD: 16 (the 8 cells show the half the playhead is in)
+    int maxLen = 8;
     int len() { return module ? clamp((int)module->params[M::LEN_PARAM].getValue(), 1, maxLen) : 6; }
     int half() { return (maxLen > 8 && module && module->step >= 8) ? 8 : 0; }
     void draw(const DrawArgs& args) override {
@@ -384,7 +356,7 @@ struct JLoopDisplay : OpaqueWidget {
             nvgText(args.vg, W * 0.5f, top, b, NULL);
             top += 12.f;
         }
-        // steps 1..8 top to bottom: lit = inside the loop, white = playhead
+
         float ch = (H - top - 2.f) / 8.f;
         int off = half();
         for (int i = 0; i < 8; i++) {
@@ -400,13 +372,13 @@ struct JLoopDisplay : OpaqueWidget {
         nvgStrokeColor(args.vg, oled::tRGBA(255, 180, 90, 80));
         nvgStroke(args.vg);
     }
-    // click a step cell to loop up to it
+
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
             float top = 14.f, ch = (box.size.y - top - 2.f) / 8.f;
             if (module && e.pos.y >= top) {
                 int i = clamp((int)((e.pos.y - top) / ch), 0, 7);
-                // past 8: a click on the first cell of the other half reaches 9-16 (the cells show one half)
+
                 module->paramQuantities[M::LEN_PARAM]->setValue((float)(i + 1 + half()));
             }
             e.consume(this);
@@ -414,4 +386,4 @@ struct JLoopDisplay : OpaqueWidget {
     }
 };
 
-} // namespace
+}

@@ -1,7 +1,5 @@
 #pragma once
-// Onboard aux FX bus for MIX24 (header-only, no Rack deps).
-// Programs: 0 OFF, 1 ROOM, 2 HALL, 3 PLATE, 4 ECHO, 5 PING-PONG, 6 CHORUS, 7 FLANGER.
-// process() takes the summed channel sends and returns the WET signal only.
+
 #include <vector>
 #include <cmath>
 #include <algorithm>
@@ -100,26 +98,26 @@ struct MixFx {
         float mono = 0.5f * (inL + inR);
         if (prog <= 3) {
             float size, damp, pr;
-            if (prog == 1)      { size = 0.05f + 0.30f * p1; damp = p2;        pr = 0.5f * p3; }   // ROOM
-            else if (prog == 2) { size = 0.55f + 0.45f * p1; damp = p2;        pr = p3; }          // HALL
-            else                { size = 0.30f + 0.60f * p1; damp = 1.f - p2;  pr = 0.25f * p3; }  // PLATE (p2 = tone)
+            if (prog == 1)      { size = 0.05f + 0.30f * p1; damp = p2;        pr = 0.5f * p3; }
+            else if (prog == 2) { size = 0.55f + 0.45f * p1; damp = p2;        pr = p3; }
+            else                { size = 0.30f + 0.60f * p1; damp = 1.f - p2;  pr = 0.25f * p3; }
             reverb(mono, size, damp, pr, wl, wr);
             return;
         }
-        if (prog <= 5) {                                   // ECHO / PING-PONG: p1 time, p2 feedback, p3 tone
+        if (prog <= 5) {
             float target = (0.02f + 1.18f * p1 * p1) * sr;
             dTime += (target - dTime) * 0.0008f;
             float tL = rd(dL, dW, dTime), tR = rd(dR, dW, dTime);
             float a = 0.05f + 0.9f * p3 * p3;
             lpL += (tL - lpL) * a; lpR += (tR - lpR) * a;
             float fb = 0.95f * p2;
-            if (prog == 5) { dL[dW] = mono + lpR * fb; dR[dW] = lpL * fb; }   // ping-pong
+            if (prog == 5) { dL[dW] = mono + lpR * fb; dR[dW] = lpL * fb; }
             else           { dL[dW] = inL + lpL * fb;  dR[dW] = inR + lpR * fb; }
             if (++dW >= (int) dL.size()) dW = 0;
             wl = tL; wr = tR;
             return;
         }
-        // CHORUS (p1 rate, p2 depth, p3 spread) / FLANGER (p1 rate, p2 depth, p3 feedback)
+
         float rate = 0.05f + 5.f * p1 * p1;
         lfo += rate / sr; if (lfo >= 1.f) lfo -= 1.f;
         const float TP = 6.2831853f;

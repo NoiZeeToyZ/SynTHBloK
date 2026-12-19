@@ -1,6 +1,6 @@
 #pragma once
 #include "rack.hpp"
-#include "SynTHBloK.hpp"   // gives access to MainToStereo struct
+#include "SynTHBloK.hpp"
 
 using namespace rack;
 

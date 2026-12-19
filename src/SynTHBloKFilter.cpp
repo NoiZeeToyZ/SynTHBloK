@@ -1,5 +1,5 @@
 #include "plugin.hpp"
-#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
+#include "BoldFont.hpp"
 
 struct SynTHBloKFILTERModule : Module {
 
@@ -42,13 +42,11 @@ struct SynTHBloKFILTERModule : Module {
 
     enum LightIds {
 
-        // KNOB LEDs (RGB groups)
         CUTOFF_LIGHT_R, CUTOFF_LIGHT_G, CUTOFF_LIGHT_B,
         RES_LIGHT_R,    RES_LIGHT_G,    RES_LIGHT_B,
         DRIVE_LIGHT_R,  DRIVE_LIGHT_G,  DRIVE_LIGHT_B,
         MIX_LIGHT_R,    MIX_LIGHT_G,    MIX_LIGHT_B,
 
-        // JACK LEDs (RGB groups)
         IN_L_LED_R, IN_L_LED_G, IN_L_LED_B,
         IN_R_LED_R, IN_R_LED_G, IN_R_LED_B,
         CUTOFF_CV_LED_R, CUTOFF_CV_LED_G, CUTOFF_CV_LED_B,
@@ -64,14 +62,12 @@ struct SynTHBloKFILTERModule : Module {
         ENV_LED_R,   ENV_LED_G,   ENV_LED_B,
         HP_OUT_LED_R, HP_OUT_LED_G, HP_OUT_LED_B,
 
-        // BUTTON LEDs (RGB groups)
         DRIVE_MODE_LIGHT_R, DRIVE_MODE_LIGHT_G, DRIVE_MODE_LIGHT_B,
         BODY_MODE_LIGHT_R,  BODY_MODE_LIGHT_G,  BODY_MODE_LIGHT_B,
 
         NUM_LIGHTS
     };
 
-    // --- State ---
     bool modeButtonPrev = false;
     int bodyType = 0;
 
@@ -79,12 +75,10 @@ struct SynTHBloKFILTERModule : Module {
     dsp::SchmittTrigger strikeGateTrig;
     float exciteEnv = 0.f;
 
-    // Coefficients are recomputed only when their inputs move
     float cBase = -1.f, cRes = -1.f, cDecay = -1.f, cSr = -1.f;
     int cBody = -1;
     float exciteLED = 0.f;
 
-    // LED smoothing
     float cutoffLED = 0.f;
     float resLED    = 0.f;
     float driveLED  = 0.f;
@@ -105,19 +99,14 @@ struct SynTHBloKFILTERModule : Module {
     float envOutLED = 0.f;
     float hpOutLED  = 0.f;
 
-    // Modal resonator
     static constexpr int NUM_MODES = 4;
     float modalYL[NUM_MODES][2] = {};
     float modalYR[NUM_MODES][2] = {};
 
-    // Membrane LPF states
     float memLP_L = 0.f;
     float memLP_R = 0.f;
 
-    // ------------------------------------------------------------
-    // LED helper functions (Noizee-style)
-    // ------------------------------------------------------------
-    inline void setRampMonoLED(int baseId, float v) {   // same brightness behaviour as setMonoLED, ramp colour
+    inline void setRampMonoLED(int baseId, float v) {
         float b = clamp(v, 0.f, 1.f);
         float rr, gg, bb; ledRamp(b, rr, gg, bb);
         lights[baseId + 0].setSmoothBrightness(rr * b, 1.f);
@@ -145,7 +134,6 @@ struct SynTHBloKFILTERModule : Module {
         }
     }
 
-    // deep yellow -> yellow-orange -> orange -> orange-red -> red -> deep red -> deep dark red -> darker reds -> ember
     static void ledRamp(float w, float& r, float& g, float& b) {
         static const float C[10][3] = {
             {1.00f, 0.72f, 0.00f}, {1.00f, 0.55f, 0.00f}, {1.00f, 0.38f, 0.00f},
@@ -197,12 +185,9 @@ configInput(MIX_KNOB_CV_INPUT,    "Mix knob CV");
         configOutput(OUT_R_OUTPUT, "Out R");
         configOutput(ENV_OUTPUT, "Excitation env");
         configOutput(HP_OUTPUT, "Body tap");
-        
+
     }
 
-    // ------------------------------------------------------------
-    // Modal resonator helpers
-    // ------------------------------------------------------------
     struct ModalCoeffs {
         float a1[NUM_MODES];
         float a2[NUM_MODES];
@@ -277,9 +262,6 @@ configInput(MIX_KNOB_CV_INPUT,    "Mix knob CV");
         return out;
     }
 
-    // ------------------------------------------------------------
-    // Exciter
-    // ------------------------------------------------------------
     float randomNoise() {
         return random::uniform() * 2.f - 1.f;
     }
@@ -307,10 +289,6 @@ configInput(MIX_KNOB_CV_INPUT,    "Mix knob CV");
         return base + exc;
     }
 
-    // ------------------------------------------------------------
-    // PROCESS
-    // ------------------------------------------------------------
-    // Save / load the body type (Metal/Wood/Membrane/Tube) with the patch
     json_t* dataToJson() override {
         json_t* rootJ = json_object();
         json_object_set_new(rootJ, "bodyType", json_integer(bodyType));
@@ -334,7 +312,7 @@ configInput(MIX_KNOB_CV_INPUT,    "Mix knob CV");
         if (inputs[RES_CV_INPUT].isConnected())    res    += inputs[RES_CV_INPUT].getVoltage() * 0.1f;
         if (inputs[DRIVE_CV_INPUT].isConnected())  drive  += inputs[DRIVE_CV_INPUT].getVoltage() * 0.1f;
         if (inputs[DECAY_CV_INPUT].isConnected())  decay  += inputs[DECAY_CV_INPUT].getVoltage() * 0.1f;
-// New dedicated knob CV row (placed after main CVs, before clamping)
+
 if (inputs[CUTOFF_KNOB_CV_INPUT].isConnected())
     cutoff += inputs[CUTOFF_KNOB_CV_INPUT].getVoltage() * 0.1f;
 
@@ -358,7 +336,7 @@ if (inputs[MIX_KNOB_CV_INPUT].isConnected())
         modeButtonPrev = pressed;
 
         bool strikeButton = params[STRIKE_PARAM].getValue() > 0.5f;
-        // Rising edge only, so a held gate strikes once
+
         bool strikeGate   = strikeGateTrig.process(inputs[STRIKE_CV_INPUT].getVoltage(), 0.1f, 1.f);
         bool strike = (strikeButton && !strikeLast) || strikeGate;
         strikeLast = strikeButton;
@@ -367,7 +345,7 @@ if (inputs[MIX_KNOB_CV_INPUT].isConnected())
         float inR = inputs[IN_R_INPUT].isConnected() ? inputs[IN_R_INPUT].getVoltage() : inL;
 
         float baseFreq = 20.f * powf(400.f, cutoff);
-        // V/Oct: 1 V doubles the body pitch
+
         if (inputs[VOCT_INPUT].isConnected())
             baseFreq *= dsp::exp2_taylor5(clamp(inputs[VOCT_INPUT].getVoltage(), -5.f, 5.f));
 
@@ -414,11 +392,6 @@ if (inputs[MIX_KNOB_CV_INPUT].isConnected())
         outputs[ENV_OUTPUT].setVoltage(clamp(exciteEnv, 0.f, 1.f) * 5.f);
         outputs[HP_OUTPUT].setVoltage(bodyL);
 
-        // ------------------------------------------------------------
-        // LED LOGIC (using helpers)
-        // ------------------------------------------------------------
-
-        // KNOB LEDs
         cutoffLED = 0.15f * cutoffLED + 0.85f * cutoff;
         resLED    = 0.15f * resLED    + 0.85f * res;
         driveLED  = 0.15f * driveLED  + 0.85f * drive;
@@ -429,13 +402,11 @@ if (inputs[MIX_KNOB_CV_INPUT].isConnected())
         setRampMonoLED(DRIVE_LIGHT_R,  driveLED);
         setWidthStyleLED(MIX_LIGHT_R, mixLED);
 
-        // JACK LEDs — inputs
         inL_LED = 0.2f * inL_LED + 0.8f * clamp(fabs(inL) * 0.1f, 0.f, 1.f);
         inR_LED = 0.2f * inR_LED + 0.8f * clamp(fabs(inR) * 0.1f, 0.f, 1.f);
         setBipolarLED(IN_L_LED_R, inL);
         setBipolarLED(IN_R_LED_R, inR);
 
-        // CV presence LEDs
         cutoffCV_LED = 0.2f * cutoffCV_LED + 0.8f * (inputs[CUTOFF_CV_INPUT].isConnected() ? 1.f : 0.f);
         resCV_LED    = 0.2f * resCV_LED    + 0.8f * (inputs[RES_CV_INPUT].isConnected() ? 1.f : 0.f);
         voctLED      = 0.2f * voctLED      + 0.8f * (inputs[VOCT_INPUT].isConnected() ? 1.f : 0.f);
@@ -450,7 +421,6 @@ if (inputs[MIX_KNOB_CV_INPUT].isConnected())
         setMonoLED(DECAY_CV_LED_R,  decayCV_LED);
         setMonoLED(STRIKE_CV_LED_R, strikeCV_LED);
 
-        // Outputs / env / HP
         outL_LED  = 0.2f * outL_LED  + 0.8f * clamp(fabs(outL) * 0.1f, 0.f, 1.f);
         outR_LED  = 0.2f * outR_LED  + 0.8f * clamp(fabs(outR) * 0.1f, 0.f, 1.f);
         envOutLED = 0.2f * envOutLED + 0.8f * clamp(exciteEnv, 0.f, 1.f);
@@ -461,30 +431,25 @@ if (inputs[MIX_KNOB_CV_INPUT].isConnected())
         setMonoLED(ENV_LED_R,      envOutLED);
         setBipolarLED(HP_OUT_LED_R, bodyL);
 
-        // MODE BUTTON LEDs
-
-        // DRIVE_MODE_LIGHT: excitation level (mono)
         exciteLED = 0.2f * exciteLED + 0.8f * clamp(exciteEnv, 0.f, 1.f);
         setMonoLED(DRIVE_MODE_LIGHT_R, exciteLED);
 
-        // BODY_MODE_LIGHT: color per mode
         float r = 0.f, g = 0.f, b = 0.f;
         switch (bodyType) {
-            case 0: // METAL → Blue
+            case 0:
                 r = 0.f; g = 0.f; b = 1.f;
                 break;
-            case 1: // WOOD → Green
+            case 1:
                 r = 0.f; g = 1.f; b = 0.f;
                 break;
-            case 2: // MEMBRANE → Yellow
+            case 2:
                 r = 1.f; g = 1.f; b = 0.f;
                 break;
-            case 3: // TUBE → Red
+            case 3:
                 r = 1.f; g = 0.f; b = 0.f;
                 break;
         }
 
-        // Always shows the body colour; full while MODE is held
         float on = pressed ? 1.f : 0.35f;
 
         lights[BODY_MODE_LIGHT_R].setSmoothBrightness(r * on, 1.f);
@@ -492,14 +457,11 @@ if (inputs[MIX_KNOB_CV_INPUT].isConnected())
         lights[BODY_MODE_LIGHT_B].setSmoothBrightness(b * on, 1.f);
     }
 };
-namespace {   // POLISH LOOK (Dec 16 2026, approved mock-up; mocks/POLISH_STANDARD.md)
+namespace {
 
-// ---- POLISH LOOK parts (local copies of PolishTheme.hpp's PTOutPlate / PTTitle and the knob value ring) ----
-// Knob value ring (NztGrayKnob's ring: same radius, width and panel-ring lookup), grey track, orange value.
 template <int K>
 struct PolGK : nztgk::GrayKnob<K> {
-    // tick-only panels (nztgk::ringTickOnly): GrayKnob's scan runs in onAdd, before the widget knows its model, so a knob
-    // without a panel ring (MORPH FILTER's MIX trimpot) never got its ring; look again once the model is known.
+
     bool polTickChecked = false;
     void draw(const widget::Widget::DrawArgs& args) override {
         nztgk::GrayKnob<K>::draw(args);
@@ -523,21 +485,21 @@ struct PolGK : nztgk::GrayKnob<K> {
         nvgStrokeWidth(args.vg, this->ringW);
         nvgBeginPath(args.vg);
         nvgArc(args.vg, cx, cy, this->ringR, a0, a1, NVG_CW);
-        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));   // neutral track
+        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));
         nvgStroke(args.vg);
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
-            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));
             nvgStroke(args.vg);
         }
     }
 };
-// The house output plate: tonal lift + a SOLID orange edge (JACK RINGS + OUT PLATE rule, Dec 16 2026 21:44).
+
 struct PolOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -554,12 +516,10 @@ inline NztOutPlate* polOutPlate(app::ModuleWidget* mw, float x0, float y0, float
     return p;
 }
 
-// The header title, narrow-module form (POLISH_STANDARD TITLE rule): the name in white bold centred (shrunk only if it would
-// crowd a screw spot: 38 px each side), the description small and grey, centred on a second line under it.
 struct PolTitleN : TransparentWidget {
     const char* name = "";
     const char* desc = "";
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, name, desc);
     }
     static PolTitleN* create(app::ModuleWidget* mw, const char* name, const char* desc) {
@@ -570,27 +530,21 @@ struct PolTitleN : TransparentWidget {
         return t;
     }
 };
-} // namespace
+}
 
-// ------------------------------------------------------------
-// OLED BODY DISPLAY
-// ------------------------------------------------------------
 struct FilterModeOLED : TransparentWidget {
     SynTHBloKFILTERModule* module;
     std::shared_ptr<Font> font;
 
     FilterModeOLED(SynTHBloKFILTERModule* m) {
         module = m;
-        // the font loads at the first draw (Nov 24 2026): a headless Rack has no window, and loading it here crashed
-        // Rack -h as soon as a patch with a Resonator was opened
+
         box.size = Vec(36.6, 14);
     }
 
     void draw(const DrawArgs& args) override {
         NVGcontext* vg = args.vg;
 
-        // POLISH LOOK (Dec 16 2026): near-black neutral body, no outline; light-grey text, neutral scan lines. Drawn as
-        // given on the light face too (it is a screen), hence the (nvgFillColor) / (nvgStrokeColor) raw calls.
         nvgBeginPath(vg);
         nvgRoundedRect(vg, 0, 0, box.size.x, box.size.y, 3.f);
         nvgFillColorRaw(vg, nvgRGB(0x0f, 0x0f, 0x10));
@@ -603,7 +557,6 @@ struct FilterModeOLED : TransparentWidget {
             "TUBE"
         };
 
-        // Module browser preview has no module: show the default body
         int bt = module ? clamp(module->bodyType, 0, 3) : 0;
         const char* text = bodyNames[bt];
 
@@ -626,10 +579,6 @@ struct FilterModeOLED : TransparentWidget {
     }
 };
 
-
-// ------------------------------------------------------------
-// WIDGET
-// ------------------------------------------------------------
 struct SynTHBloKFILTERWidget : ModuleWidget {
     SynTHBloKFILTERWidget(SynTHBloKFILTERModule* module) {
         setModule(module);
@@ -637,30 +586,24 @@ struct SynTHBloKFILTERWidget : ModuleWidget {
 
         using namespace rack::componentlibrary;
 
-        // Screws
-        // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
-        addLightSwap(this, "res/SynTHBloKFilter.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
-        PolTitleN::create(this, "RESONATOR", "PHYSICAL MODEL RESONATOR");   // POLISH LOOK: the header title (narrow form; was baked into the SVG)
-        polOutPlate(this, 22.15f, 107.8f, 62.19f, 122.2f);   // (Nov 28 2026, Nick; Dec 17 2026: bottom row +2.6 mm, jacks on DELAY's row y 115.6) bottom row like MORPH: L IN R, then the plate: L OUT R + ENV + BODY, 10 mm pitch
-           // output plate: audio out BODY
+        addLightSwap(this, "res/SynTHBloKFilter.svg");
+        PolTitleN::create(this, "RESONATOR", "PHYSICAL MODEL RESONATOR");
+        polOutPlate(this, 22.15f, 107.8f, 62.19f, 122.2f);
 
-        const float x0 = 10.52f;   // polish Nov 29 2026: grid centred on the 66.04 mm panel (was 0.73 mm right)
+        const float x0 = 10.52f;
         const float x1 = 25.52f;
         const float x2 = 40.52f;
         const float x3 = 55.52f;
 
-        // ROW 1 — KNOBS (y = 22)
         addParam(createParamCentered<PolGK<2>>(mm2px(Vec(x0, 22)), module, SynTHBloKFILTERModule::CUTOFF_PARAM));
         addParam(createParamCentered<PolGK<2>>(mm2px(Vec(x1, 22)), module, SynTHBloKFILTERModule::RES_PARAM));
         addParam(createParamCentered<PolGK<2>>(mm2px(Vec(x2, 22)), module, SynTHBloKFILTERModule::DRIVE_PARAM));
         addParam(createParamCentered<PolGK<2>>(mm2px(Vec(x3, 22)), module, SynTHBloKFILTERModule::MIX_PARAM));
 
-        // ROW 2 — DECAY / MODE / STRIKE (y = 37)
         addParam(createParamCentered<PolGK<2>>(mm2px(Vec(x0, 39)), module, SynTHBloKFILTERModule::DECAY_PARAM));
-        
-        // MODE BUTTON LEDs + BUTTON
+
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(
             mm2px(Vec(x2, 39)), module, SynTHBloKFILTERModule::BODY_MODE_LIGHT_R));
         addParam(createParamCentered<TL1105>(mm2px(Vec(x2, 39)), module, SynTHBloKFILTERModule::MODE_PARAM));
@@ -669,71 +612,53 @@ struct SynTHBloKFILTERWidget : ModuleWidget {
             mm2px(Vec(x3, 39)), module, SynTHBloKFILTERModule::DRIVE_MODE_LIGHT_R));
         addParam(createParamCentered<TL1105>(mm2px(Vec(x3, 39)), module, SynTHBloKFILTERModule::STRIKE_PARAM));
 
-        // OLED
         auto* modeOLED = new FilterModeOLED(module);
         modeOLED->box.pos = mm2px(Vec(23.07, 35.3));
         addChild(modeOLED);
 
-// NEW ROW — KNOB CV INPUTS (2 mm below DECAY row)
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x0, 54.0)), module, SynTHBloKFILTERModule::CUTOFF_KNOB_CV_INPUT));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x1, 54.0)), module, SynTHBloKFILTERModule::RES_KNOB_CV_INPUT));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x2, 54.0)), module, SynTHBloKFILTERModule::DRIVE_KNOB_CV_INPUT));
 
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x3, 54.0)), module, SynTHBloKFILTERModule::MIX_KNOB_CV_INPUT));
 
-        // ROW 3 — INPUTS (y = 66)
 addInput(createInputCentered<BlackJack>(mm2px(Vec(7.17f, 115.6)), module, SynTHBloKFILTERModule::IN_L_INPUT));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(17.17f, 115.6)), module, SynTHBloKFILTERModule::IN_R_INPUT));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x1, 70.5)), module, SynTHBloKFILTERModule::CUTOFF_CV_INPUT));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x2, 70.5)), module, SynTHBloKFILTERModule::RES_CV_INPUT));
 
-        // ROW 4 — MORE INPUTS (y = 81)
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x0, 89)), module, SynTHBloKFILTERModule::VOCT_INPUT));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x1, 89)), module, SynTHBloKFILTERModule::DRIVE_CV_INPUT));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x2, 89)), module, SynTHBloKFILTERModule::DECAY_CV_INPUT));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x3, 89)), module, SynTHBloKFILTERModule::STRIKE_CV_INPUT));
 
-        // ROW 5 — OUTPUTS (y = 108)
 addOutput(createOutputCentered<BlackJack>(mm2px(Vec(27.17f, 115.6)), module, SynTHBloKFILTERModule::OUT_L_OUTPUT));
 addOutput(createOutputCentered<BlackJack>(mm2px(Vec(37.17f, 115.6)), module, SynTHBloKFILTERModule::OUT_R_OUTPUT));
 addOutput(createOutputCentered<BlackJack>(mm2px(Vec(47.17f, 115.6)), module, SynTHBloKFILTERModule::ENV_OUTPUT));
 
-        // HP OUT (y = 118)
         addOutput(createOutputCentered<BlackJack>(mm2px(Vec(57.17f, 115.6)), module, SynTHBloKFILTERModule::HP_OUTPUT));
 
-        // ------------------------------------------------------------
-        // KNOB LEDs (tiny RGB) — above knobs
-        // ------------------------------------------------------------
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x0, 15)), module, SynTHBloKFILTERModule::CUTOFF_LIGHT_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x1, 15)), module, SynTHBloKFILTERModule::RES_LIGHT_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x2, 15)), module, SynTHBloKFILTERModule::DRIVE_LIGHT_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x3, 15)), module, SynTHBloKFILTERModule::MIX_LIGHT_R));
 
-        // ------------------------------------------------------------
-        // JACK LEDs — ROW 3 (y = 69)
-        // ------------------------------------------------------------
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(7.17f, 120.6)), module, SynTHBloKFILTERModule::IN_L_LED_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(17.17f, 120.6)), module, SynTHBloKFILTERModule::IN_R_LED_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x1, 76.5)), module, SynTHBloKFILTERModule::CUTOFF_CV_LED_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x2, 76.5)), module, SynTHBloKFILTERModule::RES_CV_LED_R));
 
-        // ------------------------------------------------------------
-        // JACK LEDs — ROW 4 (y = 83)
-        // ------------------------------------------------------------
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x0, 95)), module, SynTHBloKFILTERModule::VOCT_LED_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x1, 95)), module, SynTHBloKFILTERModule::DRIVE_CV_LED_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x2, 95)), module, SynTHBloKFILTERModule::DECAY_CV_LED_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x3, 95)), module, SynTHBloKFILTERModule::STRIKE_CV_LED_R));
 
-        // ------------------------------------------------------------
-        // JACK LEDs — ROW 5 (y = 110)
-        // ------------------------------------------------------------
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(27.17f, 120.6)), module, SynTHBloKFILTERModule::OUT_L_LED_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(37.17f, 120.6)), module, SynTHBloKFILTERModule::OUT_R_LED_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(47.17f, 120.6)), module, SynTHBloKFILTERModule::ENV_LED_R));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(57.17f, 120.6)), module, SynTHBloKFILTERModule::HP_OUT_LED_R));
     }
-    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }
 };
 
 Model* modelSynTHBloKFilter =

@@ -1,11 +1,6 @@
-// ============================================================================
-// SynTHBloK-K  KICK MODULE
-//  Pitch-swept sine kick with click, drive and tone, plus a separate schranz
-//  "rumble" tail that is ducked by the kick. Envelope output for sidechaining.
-// ============================================================================
 #include "plugin.hpp"
 #include "SynTHBloKKick_layout.hpp"
-#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
+#include "BoldFont.hpp"
 #include <cmath>
 #include <atomic>
 
@@ -23,8 +18,6 @@ struct SynTHBloKKick : Module {
 
     dsp::SchmittTrigger trig;
     std::atomic<bool> manual{false};
-    // LIGHT PANEL: since Dec 7 2026 KICK uses the shared light face (WithLight / addLightSwap in plugin.hpp) like every
-    // other module, same "lightPanel" key, so saved patches keep their choice
 
     float phase = 0.25f, rPhase = 0.25f;
     float pEnv = 0.f, ampE = 0.f, atk = 1.f, clickE = 0.f, clickLp = 0.f;
@@ -53,7 +46,6 @@ struct SynTHBloKKick : Module {
         configOutput(ENV_OUTPUT, "Envelope (0 to 10 V) for ducking");
     }
 
-    // deep yellow -> yellow-orange -> orange -> orange-red -> red -> deep red -> deep dark red -> darker reds -> ember
     static void ledRamp(float w, float& r, float& g, float& b) {
         static const float C[10][3] = {
             {1.00f, 0.72f, 0.00f}, {1.00f, 0.55f, 0.00f}, {1.00f, 0.38f, 0.00f},
@@ -99,7 +91,6 @@ struct SynTHBloKKick : Module {
         const float dt = args.sampleTime;
         const float TWO_PI = 6.28318530718f;
 
-        // ---------------- trigger ----------------
         bool go = trig.process(inputs[TRIG_INPUT].getVoltage());
         if (manual.exchange(false)) go = true;
 
@@ -117,7 +108,6 @@ struct SynTHBloKKick : Module {
             phase = 0.25f; rPhase = 0.25f; rAtk = 0.f; rDec = 1.f;
         }
 
-        // ---------------- kick body ----------------
         float pDecS = 0.004f * std::pow(62.5f, params[PDEC_PARAM].getValue());
         float decS = 0.06f * std::pow(20.f, params[DECAY_PARAM].getValue());
         float octs = params[SWEEP_PARAM].getValue() * 5.f;
@@ -130,7 +120,6 @@ struct SynTHBloKKick : Module {
         phase += f * dt; phase -= std::floor(phase);
         float body = std::sin(TWO_PI * phase) * ampE * atk;
 
-        // click: short high-passed noise burst
         clickE *= std::exp(-dt / 0.0012f);
         float n = random::uniform() * 2.f - 1.f;
         clickLp += (n - clickLp) * 0.25f;
@@ -138,11 +127,9 @@ struct SynTHBloKKick : Module {
 
         float x = (body + click) * vel;
 
-        // drive
         float g = std::pow(10.f, params[DRIVE_PARAM].getValue() * 30.f / 20.f);
         x = std::tanh(g * x) / std::tanh(g);
 
-        // tone: two cascaded one-pole low-passes
         float fc = 300.f * std::pow(66.f, params[TONE_PARAM].getValue());
         fc = std::min(fc, 0.45f * args.sampleRate);
         float a = 1.f - std::exp(-TWO_PI * fc * dt);
@@ -150,7 +137,6 @@ struct SynTHBloKKick : Module {
         tone2 += (tone1 - tone2) * a;
         float kick = tone2 * 5.f;
 
-        // ---------------- rumble tail ----------------
         float rdecS = 0.15f * std::pow(10.f, params[RDEC_PARAM].getValue());
         rAtk += (1.f - rAtk) * (1.f - std::exp(-dt / 0.03f));
         rDec *= std::exp(-6.9078f * dt / rdecS);
@@ -170,10 +156,8 @@ struct SynTHBloKKick : Module {
         outputs[ENV_OUTPUT].setVoltage(10.f * ampE * vel);
         lights[TRIG_LIGHT].setSmoothBrightness(ampE, dt);
 
-        // ---- LEDs: identical behaviour and colours to the FX module ----
-        // knobs: blue (low) -> yellow (mid) -> red/orange (high)
         for (int i = 0; i < 12; i++) setParamLED(KNOB_LIGHT + i * 3, paramQuantities[i]->getScaledValue());
-        // jacks: orange for positive signal, blue for negative
+
         setSignalLED(JACK_LIGHT + 0 * 3, inputs[TRIG_INPUT].getVoltage());
         setSignalLED(JACK_LIGHT + 1 * 3, inputs[ACC_INPUT].isConnected() ? inputs[ACC_INPUT].getVoltage() * 0.5f : 0.f);
         setSignalLED(JACK_LIGHT + 2 * 3, inputs[VOCT_INPUT].isConnected() ? inputs[VOCT_INPUT].getVoltage() : 0.f);
@@ -183,21 +167,13 @@ struct SynTHBloKKick : Module {
     }
 };
 
-// extra-small LED (about 60% of a TinyLight)
 template <typename TBase>
 struct MicroLight : TinyLight<TBase> {
     MicroLight() { this->box.size = mm2px(Vec(0.9f, 0.9f)); }
 };
 
-// ---- POLISH LOOK (Dec 16 2026, Nick's approved mock-up mocks/Kick_polish_v1, rules mocks/POLISH_STANDARD.md): one accent
-// #ff7a00 for lit / on things and the knob value arcs, everything else neutral grey, no frames; the one-line header title.
-// Local copies of PolishTheme.hpp's parts (that header needs the MTX UI headers), so the shared headers stay as they are.
-// Jack rings keep RingPort's colouring (src/JackRings.hpp: audio out orange, audio in gold, the rest grey). ----
 namespace {
-// GrayKnob (same knob, same ring found from the panel's orange circle / tick-only ring), its value ring drawn on a NEUTRAL
-// dim track (was dim orange): grey all round, orange from the minimum up to the value.
-// The "tick-only" ring (NztGrayKnob.hpp's ringTickOnly modules: a thin ring just outside the knob) is looked up here once
-// the module widget knows its model: GrayKnob looks while the widget is still being built, before Rack sets the model.
+
 template <int K>
 struct PLKnob : nztgk::GrayKnob<K> {
     bool plTickTried = false;
@@ -242,8 +218,6 @@ using PLK_S = PLKnob<1>;
 using PLK_M = PLKnob<2>;
 using PLK_MSnap = PLSnapKnob<2>;
 
-// An RGB status LED (same light ids) in the one orange: brightness = its knob's value (paramId set) or the brightest of
-// its three channels; a neutral light-grey lens while off (and in the module browser's preview).
 struct PLValueLight : GrayModuleLightWidget {
     int paramId = -1;
     PLValueLight() {
@@ -262,7 +236,7 @@ struct PLValueLight : GrayModuleLightWidget {
         setBrightnesses({b});
     }
 };
-// A light of the given diameter, centred on posPx (a fresh widget's box is infinite, so the size is set before centring).
+
 template <class W>
 inline W* plLight(Vec posPx, float dMm, engine::Module* m, int firstLightId) {
     W* l = createWidget<W>(Vec(0.f, 0.f));
@@ -277,7 +251,7 @@ inline PLValueLight* plValueLight(Vec posMm, float dMm, engine::Module* m, int f
     l->paramId = paramId;
     return l;
 }
-// A single-colour status light (was red / green / yellow): orange when lit, a dark grey lens when off.
+
 struct PLOrangeLight : GrayModuleLightWidget {
     PLOrangeLight() {
         bgColor = nvgRGB(0x3a, 0x3a, 0x3d);
@@ -285,12 +259,10 @@ struct PLOrangeLight : GrayModuleLightWidget {
     }
 };
 
-// The house output plate: tonal lift + a SOLID orange 0.3 mm edge (Nick, Dec 16 2026 21:44). Still an NztOutPlate, so
-// the LIGHT PANEL swap keeps switching it.
 struct PLOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -307,31 +279,28 @@ inline PLOutPlate* plOutPlate(app::ModuleWidget* mw, float x0, float y0, float x
     return p;
 }
 
-// The header title (approved 21:17). One line (PolishTheme.hpp's PTTitle): the name in white bold at x 11.5 mm, then a
-// small grey spaced description on the same baseline. Narrow form (`narrow`): the name centred on the panel, the
-// description centred on a small second line under it (POLISH_STANDARD TITLE rule for narrow modules).
 struct PLTitle : TransparentWidget {
     const char* name = "";
     const char* desc = "";
     bool narrow = false;
-    float nameSize = 13.2f, nameLs = 2.6f, nameBase = 12.3f;   // narrow form: SVG font size, spacing, baseline (px)
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    float nameSize = 13.2f, nameLs = 2.6f, nameBase = 12.3f;
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, name, desc);
     }
-    static PLTitle* create(const char* name, const char* desc) {   // one line, at mm (11.5, 0)
+    static PLTitle* create(const char* name, const char* desc) {
         PLTitle* t = createWidget<PLTitle>(mm2px(Vec(11.5f, 0.f)));
         t->box.size = mm2px(Vec(130.f, 7.f));
         t->name = name; t->desc = desc;
         return t;
     }
-    static PLTitle* createNarrow(float panelWmm, const char* name, const char* desc) {   // centred, two lines
+    static PLTitle* createNarrow(float panelWmm, const char* name, const char* desc) {
         PLTitle* t = createWidget<PLTitle>(Vec(0.f, 0.f));
         t->box.size = Vec(mm2px(panelWmm), mm2px(7.f));
         t->name = name; t->desc = desc; t->narrow = true;
         return t;
     }
 };
-} // namespace
+}
 
 struct SynTHBloKKickWidget : ModuleWidget {
     SynTHBloKKickWidget(SynTHBloKKick* module) {
@@ -339,26 +308,23 @@ struct SynTHBloKKickWidget : ModuleWidget {
         setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKKick.svg")));
         using namespace rack::componentlibrary;
 
-        // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
-        plOutPlate(this, 3.0f, 109.0f, 42.7f, 122.4f);   // POLISH LOOK: solid orange edge;   // output plate: everything under OUTPUTS (KICK / RUMBLE / ENV), like SNARE / HAT (Nov 28 2026)
-        addLightSwap(this, "res/SynTHBloKKick.svg");   // LIGHT PANEL (shared since Dec 7 2026): the menu's light face
-        addChild(PLTitle::createNarrow(KKL::PANEL_W, "KICK", "BASS DRUM"));   // POLISH LOOK: the header title (was in the panel SVG)
-        addChild(plLight<PLOrangeLight>(mm2px(Vec(KKL::PANEL_W - 10.4f, 4.6f))   /* HEADER TITLE (Dec 17 2026): just left of the top-right screw, clear of the centred name */, 0.9f, module, SynTHBloKKick::TRIG_LIGHT));   // POLISH LOOK: orange (was red)
+        plOutPlate(this, 3.0f, 109.0f, 42.7f, 122.4f);
+        addLightSwap(this, "res/SynTHBloKKick.svg");
+        addChild(PLTitle::createNarrow(KKL::PANEL_W, "KICK", "BASS DRUM"));
+        addChild(plLight<PLOrangeLight>(mm2px(Vec(KKL::PANEL_W - 10.4f, 4.6f))    , 0.9f, module, SynTHBloKKick::TRIG_LIGHT));
 
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 3; c++)
-                addChild(plValueLight(Vec(KKL::KX[c], KKL::KY[r] - 4.8f), 0.9f, module, SynTHBloKKick::KNOB_LIGHT + (r * 3 + c) * 3, r * 3 + c));   // POLISH LOOK: orange = the knob's value
+                addChild(plValueLight(Vec(KKL::KX[c], KKL::KY[r] - 4.8f), 0.9f, module, SynTHBloKKick::KNOB_LIGHT + (r * 3 + c) * 3, r * 3 + c));
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 3; c++)
                 addParam(createParamCentered<PLK_T>(mm2px(Vec(KKL::KX[c], KKL::KY[r])), module, r * 3 + c));
 
-        // ALIGN (Dec 17 2026, Nick): the OUTPUTS row sits on DELAY's bottom-row line, 115.6 mm (was KKL::OUT_Y 113.2); its
-        // LEDs go just above the jacks (DELAY's CV-LED spacing, 4.6 mm) so the captions under them still fit in the plate.
         const float kOutY = 115.6f;
         for (int j = 0; j < 6; j++)
-            addChild(plValueLight(Vec(KKL::KX[j % 3], j < 3 ? KKL::IN_Y + 5.2f : kOutY - 4.6f), 0.9f, module, SynTHBloKKick::JACK_LIGHT + j * 3));   // POLISH LOOK: orange = the signal
+            addChild(plValueLight(Vec(KKL::KX[j % 3], j < 3 ? KKL::IN_Y + 5.2f : kOutY - 4.6f), 0.9f, module, SynTHBloKKick::JACK_LIGHT + j * 3));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(KKL::KX[0], KKL::IN_Y)), module, SynTHBloKKick::TRIG_INPUT));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(KKL::KX[1], KKL::IN_Y)), module, SynTHBloKKick::ACC_INPUT));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(KKL::KX[2], KKL::IN_Y)), module, SynTHBloKKick::VOCT_INPUT));
@@ -372,7 +338,7 @@ struct SynTHBloKKickWidget : ModuleWidget {
         if (!m) return;
         menu->addChild(new MenuSeparator);
         menu->addChild(createMenuItem("Trigger kick (audition)", "", [=]() { m->manual = true; }));
-        addLightMenu(menu, module);   // LIGHT PANEL (shared, Dec 7 2026)
+        addLightMenu(menu, module);
     }
 };
 

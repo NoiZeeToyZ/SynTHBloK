@@ -1,8 +1,5 @@
 #pragma once
-// BACKDROP's DREAM LAB engine: the styles of tools/make_backdrop_art.py (the art BACKDROP ships), ported to C++ so
-// they can draw new backgrounds inside Rack, in colours read from the user's own pictures. No Rack code in here:
-// it draws into a float RGB buffer (0..255) and can be tested on its own (tools/dream_test.cpp).
-// Every style is laid out for 1920 x 1200 and scales to any size (the 4 previews are drawn small, KEEP draws full size).
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -18,22 +15,19 @@ inline RGB rgb(float r, float g, float b) { RGB c; c.r = r; c.g = g; c.b = b; re
 inline RGB mix(RGB a, RGB b, float t) { return rgb(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t); }
 inline float luma(RGB c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; }
 
-// five colours, darkest first (what the user's pictures gave, mixed with the style's own by STEER)
 struct Palette { RGB c[5]; };
 
 struct Img {
     int w = 0, h = 0;
-    std::vector<float> p;   // r g b per pixel, 0..255 (may run over while drawing; clamped on save)
+    std::vector<float> p;
     Img() {}
     Img(int w_, int h_) : w(w_), h(h_), p((size_t) w_ * h_ * 3, 0.f) {}
     float* at(int x, int y) { return &p[((size_t) y * w + x) * 3]; }
 };
-typedef std::vector<float> Field;   // one float per pixel
+typedef std::vector<float> Field;
 
-// ---- helpers ----
 inline float clamp01(float v) { return v < 0.f ? 0.f : v > 1.f ? 1.f : v; }
 
-// Catmull-Rom weights
 inline void cubicW(float t, float w[4]) {
     float t2 = t * t, t3 = t2 * t;
     w[0] = -0.5f * t3 + t2 - 0.5f * t;
@@ -41,7 +35,7 @@ inline void cubicW(float t, float w[4]) {
     w[2] = -1.5f * t3 + 2.f * t2 + 0.5f * t;
     w[3] = 0.5f * t3 - 0.5f * t2;
 }
-// grid (gw x gh) zoomed smoothly to (w x h), corners on corners (like scipy's zoom)
+
 inline Field zoom(const std::vector<float>& g, int gw, int gh, int w, int h) {
     std::vector<float> rows((size_t) gh * w);
     for (int x = 0; x < w; x++) {
@@ -70,7 +64,7 @@ inline void normalize(Field& f) {
     float k = hi > lo ? 1.f / (hi - lo) : 0.f;
     for (float& v : f) v = (v - lo) * k;
 }
-// fractal value noise 0..1 (make_backdrop_art.py's noise(); base and grids keep the 1920 x 1200 look at any size)
+
 inline Field noise(uint32_t seed, int octaves, int base, float persistence, int w, int h) {
     std::mt19937 rng(seed);
     std::uniform_real_distribution<float> U(0.f, 1.f);
@@ -78,7 +72,7 @@ inline Field noise(uint32_t seed, int octaves, int base, float persistence, int 
     float amp = 1.f, total = 0.f;
     for (int o = 0; o < octaves; o++) {
         int gh = base * (1 << o) + 1, gw = (int) (base * (1 << o) * (float) w / h) + 1;
-        if (gh > h || gw > w) break;   // finer than the picture: nothing left to add
+        if (gh > h || gw > w) break;
         std::vector<float> g((size_t) gw * gh);
         for (float& v : g) v = U(rng);
         Field z = zoom(g, gw, gh, w, h);
@@ -88,7 +82,7 @@ inline Field noise(uint32_t seed, int octaves, int base, float persistence, int 
     normalize(out);
     return out;
 }
-// gaussian blur, close enough: three box blurs (sigma in pixels)
+
 inline void boxPass(float* d, int n, int stride, int r, std::vector<float>& tmp) {
     if (r < 1) return;
     tmp.resize(n);
@@ -117,7 +111,7 @@ inline void blurImg(Img& im, float sigma) {
         for (size_t i = 0; i < c.size(); i++) im.p[i * 3 + ch] = c[i];
     }
 }
-// colour ramp through (pos, colour) stops
+
 struct Stop { float t; RGB c; };
 inline RGB ramp(float t, const Stop* s, int n) {
     t = clamp01(t);
@@ -133,7 +127,7 @@ inline void vignette(Img& im, float strength) {
         float* p = im.at(x, y); p[0] *= k; p[1] *= k; p[2] *= k;
     }
 }
-// darken an oval in the middle so the rack stays readable; the edges keep their colour
+
 inline void calmCentre(Img& im, float kk) {
     for (int y = 0; y < im.h; y++) for (int x = 0; x < im.w; x++) {
         float dx = (x - im.w / 2.f) / (im.w * 0.46f), dy = (y - im.h / 2.f) / (im.h * 0.44f);
@@ -157,7 +151,7 @@ inline void stars(Img& im, uint32_t seed, int n) {
         im.p[i * 3] += v * 255.f; im.p[i * 3 + 1] += v * 242.f; im.p[i * 3 + 2] += v * 230.f;
     }
 }
-// a glowing polyline layer: lines drawn sharp, plus soft blurred copies (make_backdrop_art.py's glow_layer)
+
 struct Lines {
     Img im;
     explicit Lines(int w, int h) : im(w, h) {}
@@ -181,62 +175,55 @@ struct Lines {
     }
 };
 
-// ---- the styles: each draws w x h from a palette (darkest first) and a seed ----
-// (new styles go at the END: nothing saves their numbers yet, but keep the habit)
 enum Style { NEBULA, AURORA, MARBLE, LIQUID, FLOW, CLOUDS, FIBRES, INK,
              KALEIDO, MANDALA, FLOWER, JULIA, MANDEL, TUNNEL, PRISM, TOPO, CRYSTAL, LAVA, TESSEL, EYES, HYPER, STICKER, BUBBLES,
              MOUNTAINS, WAVES, TREES, FERN, RIPPLES, PICTURE, GENESIS, NUM_STYLES };
-// GENESIS (Nov 9 2026): the mathematical generator (DreamMath.hpp): every roll a new genome of symmetry, field, colour
-// and layers, shaped by the criteria; drawn by render(), like PICTURE
-// PICTURE: not drawn: one of the art pieces / bank pictures BACKDROP ships (or a dropped one), warped and graded
-static const int NUM_DRAWN = PICTURE;   // the styles drawn from nothing
+
+static const int NUM_DRAWN = PICTURE;
 static const char* const kStyleName[NUM_STYLES] = {"NEBULA", "AURORA", "MARBLE", "LIQUID", "FLOW", "CLOUDS", "FIBRES", "INK",
     "KALEIDO", "MANDALA", "FLOWER", "JULIA", "MANDEL", "TUNNEL", "PRISM", "TOPO", "CRYSTAL", "LAVA", "TESSEL", "EYES", "HYPER", "STICKER", "BUBBLES",
     "MOUNTAINS", "WAVES", "TREES", "FERN", "RIPPLES", "PICTURE", "GENESIS"};
 
-// TRIPPY (Nick, Nov 9 2026): DREAM LAB and DREAM CV only draw psychedelic patterns, sacred geometry, 3D geometry and
-// fractals. The nature styles, the soft ones and PICTURE stay in the code (their numbers never move) but are never picked.
 static const int kTrippy[] = {GENESIS, KALEIDO, MANDALA, FLOWER, TESSEL, JULIA, MANDEL, HYPER, TUNNEL, PRISM, CRYSTAL,
                               EYES, LIQUID, MARBLE, FLOW, LAVA};
 static const int NUM_TRIPPY = (int) (sizeof(kTrippy) / sizeof(kTrippy[0]));
 inline bool isTrippy(int s) { for (int t : kTrippy) if (t == s) return true; return false; }
 inline int anyTrippy(float u01) { return kTrippy[std::min(NUM_TRIPPY - 1, std::max(0, (int) (u01 * NUM_TRIPPY)))]; }
-// the classic trippy styles: all but GENESIS (kTrippy[0]); DREAM LAB gives GENESIS one preview of four (Nov 9 2026)
+
 inline int anyClassic(float u01) { return kTrippy[1 + std::min(NUM_TRIPPY - 2, std::max(0, (int) (u01 * (NUM_TRIPPY - 1))))]; }
 
-// the style's own colours (as make_backdrop_art.py drew it), for STEER 0
 inline Palette stylePalette(int s) {
     static const float P[NUM_STYLES][5][3] = {
-        {{3, 3, 9}, {40, 10, 70}, {10, 80, 110}, {150, 60, 120}, {255, 150, 60}},          // NEBULA
-        {{1, 2, 6}, {4, 10, 26}, {180, 90, 255}, {40, 200, 255}, {60, 255, 170}},          // AURORA
-        {{6, 6, 8}, {26, 24, 28}, {120, 80, 40}, {230, 170, 70}, {255, 220, 160}},          // MARBLE
-        {{10, 6, 12}, {16, 130, 150}, {220, 40, 110}, {250, 110, 30}, {240, 196, 110}},     // LIQUID
-        {{4, 4, 7}, {20, 30, 50}, {40, 210, 255}, {255, 120, 20}, {255, 200, 120}},         // FLOW
-        {{6, 4, 16}, {70, 30, 150}, {40, 170, 120}, {60, 110, 230}, {240, 220, 255}},       // CLOUDS
-        {{6, 4, 2}, {80, 50, 20}, {255, 150, 40}, {255, 196, 90}, {255, 236, 180}},         // FIBRES
-        {{4, 4, 4}, {40, 90, 240}, {230, 40, 150}, {40, 210, 200}, {250, 190, 60}},         // INK
-        {{6, 4, 12}, {138, 60, 255}, {25, 227, 255}, {255, 47, 168}, {255, 210, 58}},       // KALEIDO (the NEON set)
-        {{8, 6, 4}, {40, 120, 110}, {150, 90, 40}, {220, 150, 70}, {255, 220, 150}},        // MANDALA (bronze, verdigris)
-        {{4, 4, 10}, {25, 227, 255}, {138, 60, 255}, {255, 47, 168}, {255, 210, 58}},       // FLOWER
-        {{3, 2, 8}, {25, 227, 255}, {255, 47, 168}, {138, 60, 255}, {255, 210, 58}},        // JULIA
-        {{2, 2, 6}, {138, 60, 255}, {255, 47, 168}, {255, 122, 26}, {25, 227, 255}},        // MANDEL
-        {{6, 4, 10}, {138, 60, 255}, {255, 47, 168}, {255, 122, 26}, {25, 227, 255}},       // TUNNEL
-        {{4, 4, 8}, {138, 60, 255}, {25, 227, 255}, {182, 255, 42}, {255, 47, 168}},        // PRISM
-        {{6, 5, 4}, {26, 16, 6}, {120, 60, 15}, {255, 130, 30}, {255, 200, 120}},           // TOPO
-        {{4, 8, 14}, {20, 40, 64}, {60, 110, 150}, {90, 200, 255}, {200, 240, 255}},        // CRYSTAL
-        {{8, 4, 10}, {255, 47, 168}, {255, 122, 26}, {138, 60, 255}, {25, 227, 255}},       // LAVA
-        {{8, 6, 14}, {40, 30, 90}, {120, 30, 80}, {40, 200, 220}, {240, 120, 40}},          // TESSEL
-        {{8, 4, 12}, {138, 60, 255}, {25, 227, 255}, {255, 47, 168}, {182, 255, 42}},       // EYES
-        {{6, 4, 12}, {255, 47, 168}, {25, 227, 255}, {182, 255, 42}, {255, 210, 58}},       // HYPER
-        {{10, 10, 10}, {232, 48, 42}, {26, 122, 208}, {42, 176, 74}, {255, 210, 58}},       // STICKER (cartoon primaries)
-        {{4, 4, 10}, {138, 60, 255}, {255, 47, 168}, {25, 227, 255}, {255, 210, 58}},       // BUBBLES
-        {{6, 6, 14}, {40, 30, 70}, {90, 60, 110}, {230, 110, 80}, {255, 200, 140}},         // MOUNTAINS (dusk)
-        {{2, 6, 12}, {10, 40, 70}, {20, 110, 140}, {120, 200, 220}, {255, 220, 170}},       // WAVES
-        {{4, 8, 6}, {20, 50, 30}, {60, 130, 60}, {170, 210, 90}, {255, 230, 140}},          // TREES
-        {{2, 6, 4}, {20, 60, 30}, {50, 160, 70}, {140, 230, 110}, {220, 255, 190}},         // FERN
-        {{2, 8, 14}, {10, 50, 80}, {30, 120, 150}, {110, 200, 210}, {220, 250, 255}},       // RIPPLES
-        {{0, 0, 0}, {60, 60, 60}, {120, 120, 120}, {180, 180, 180}, {240, 240, 240}},       // PICTURE (its own colours)
-        {{4, 2, 10}, {40, 8, 60}, {255, 40, 160}, {40, 220, 255}, {255, 230, 80}},          // GENESIS (its own made-up schemes when there is no picture)
+        {{3, 3, 9}, {40, 10, 70}, {10, 80, 110}, {150, 60, 120}, {255, 150, 60}},
+        {{1, 2, 6}, {4, 10, 26}, {180, 90, 255}, {40, 200, 255}, {60, 255, 170}},
+        {{6, 6, 8}, {26, 24, 28}, {120, 80, 40}, {230, 170, 70}, {255, 220, 160}},
+        {{10, 6, 12}, {16, 130, 150}, {220, 40, 110}, {250, 110, 30}, {240, 196, 110}},
+        {{4, 4, 7}, {20, 30, 50}, {40, 210, 255}, {255, 120, 20}, {255, 200, 120}},
+        {{6, 4, 16}, {70, 30, 150}, {40, 170, 120}, {60, 110, 230}, {240, 220, 255}},
+        {{6, 4, 2}, {80, 50, 20}, {255, 150, 40}, {255, 196, 90}, {255, 236, 180}},
+        {{4, 4, 4}, {40, 90, 240}, {230, 40, 150}, {40, 210, 200}, {250, 190, 60}},
+        {{6, 4, 12}, {138, 60, 255}, {25, 227, 255}, {255, 47, 168}, {255, 210, 58}},
+        {{8, 6, 4}, {40, 120, 110}, {150, 90, 40}, {220, 150, 70}, {255, 220, 150}},
+        {{4, 4, 10}, {25, 227, 255}, {138, 60, 255}, {255, 47, 168}, {255, 210, 58}},
+        {{3, 2, 8}, {25, 227, 255}, {255, 47, 168}, {138, 60, 255}, {255, 210, 58}},
+        {{2, 2, 6}, {138, 60, 255}, {255, 47, 168}, {255, 122, 26}, {25, 227, 255}},
+        {{6, 4, 10}, {138, 60, 255}, {255, 47, 168}, {255, 122, 26}, {25, 227, 255}},
+        {{4, 4, 8}, {138, 60, 255}, {25, 227, 255}, {182, 255, 42}, {255, 47, 168}},
+        {{6, 5, 4}, {26, 16, 6}, {120, 60, 15}, {255, 130, 30}, {255, 200, 120}},
+        {{4, 8, 14}, {20, 40, 64}, {60, 110, 150}, {90, 200, 255}, {200, 240, 255}},
+        {{8, 4, 10}, {255, 47, 168}, {255, 122, 26}, {138, 60, 255}, {25, 227, 255}},
+        {{8, 6, 14}, {40, 30, 90}, {120, 30, 80}, {40, 200, 220}, {240, 120, 40}},
+        {{8, 4, 12}, {138, 60, 255}, {25, 227, 255}, {255, 47, 168}, {182, 255, 42}},
+        {{6, 4, 12}, {255, 47, 168}, {25, 227, 255}, {182, 255, 42}, {255, 210, 58}},
+        {{10, 10, 10}, {232, 48, 42}, {26, 122, 208}, {42, 176, 74}, {255, 210, 58}},
+        {{4, 4, 10}, {138, 60, 255}, {255, 47, 168}, {25, 227, 255}, {255, 210, 58}},
+        {{6, 6, 14}, {40, 30, 70}, {90, 60, 110}, {230, 110, 80}, {255, 200, 140}},
+        {{2, 6, 12}, {10, 40, 70}, {20, 110, 140}, {120, 200, 220}, {255, 220, 170}},
+        {{4, 8, 6}, {20, 50, 30}, {60, 130, 60}, {170, 210, 90}, {255, 230, 140}},
+        {{2, 6, 4}, {20, 60, 30}, {50, 160, 70}, {140, 230, 110}, {220, 255, 190}},
+        {{2, 8, 14}, {10, 50, 80}, {30, 120, 150}, {110, 200, 210}, {220, 250, 255}},
+        {{0, 0, 0}, {60, 60, 60}, {120, 120, 120}, {180, 180, 180}, {240, 240, 240}},
+        {{4, 2, 10}, {40, 8, 60}, {255, 40, 160}, {40, 220, 255}, {255, 230, 80}},
     };
     Palette p;
     for (int i = 0; i < 5; i++) p.c[i] = rgb(P[s][i][0], P[s][i][1], P[s][i][2]);
@@ -334,7 +321,6 @@ inline Img liquid(int w, int h, const Palette& P, uint32_t seed, float busy) {
     return im;
 }
 
-// streamlines through a noise angle field (FLOW: two colours, FIBRES: fine golden strands)
 inline Img streams(int w, int h, const Palette& P, uint32_t seed, int count, int steps, float stepLen, float field,
                    float jitter, std::initializer_list<float> blurs, float gain, bool fibres) {
     float s = w / 1920.f;
@@ -347,7 +333,7 @@ inline Img streams(int w, int h, const Palette& P, uint32_t seed, int count, int
     std::normal_distribution<float> N(0.f, 1.f);
     Lines L(w, h);
     RGB cols[3] = {P.c[4], P.c[3], P.c[2]};
-    int n = count;   // the same strands at any size, so KEEP draws exactly the preview
+    int n = count;
     for (int i = 0; i < n; i++) {
         float px = U(rng) * w, py = U(rng) * h;
         RGB c = fibres ? cols[i % 3] : (U(rng) < 0.55f ? P.c[3] : P.c[2]);
@@ -424,17 +410,13 @@ inline Img ink(int w, int h, const Palette& P, uint32_t seed, float busy) {
     return im;
 }
 
-
-// ---- sacred geometry, fractals, op art and psychedelics (make_backdrop_art.py's rounds 3-6), every shape rolled
-// from the seed: fold counts, scales, centres, the fractal's constant, how many of each ----
-// a looping ramp through the palette's 4 colours (for hue cycles)
 inline RGB cyc(float t, const Palette& P) {
     t = t - std::floor(t);
     float f = t * 4.f; int i = (int) f % 4; float k = f - std::floor(f);
     return mix(P.c[1 + i], P.c[1 + (i + 1) % 4], k);
 }
 inline float line01(float v, float width) { return clamp01(1.f - std::fabs(v) / width); }
-struct Ctx {   // per-style random numbers
+struct Ctx {
     std::mt19937 rng;
     explicit Ctx(uint32_t s) : rng(s) {}
     float u(float a = 0.f, float b = 1.f) { return std::uniform_real_distribution<float>(a, b)(rng); }
@@ -500,7 +482,6 @@ inline Img flower(int w, int h, const Palette& P, uint32_t seed, float busy) {
     return im;
 }
 
-// smooth escape-time count for z -> z^2 + c (0 inside)
 inline float escapeN(float zx, float zy, float cx, float cy, int it) {
     for (int i = 0; i < it; i++) {
         float x2 = zx * zx, y2 = zy * zy;
@@ -513,7 +494,7 @@ inline Img fractal(int w, int h, const Palette& P, uint32_t seed, float busy, bo
     Ctx R(seed);
     Img im(w, h);
     if (julia) {
-        // c on (near) the edge of the main cardioid: always an interesting Julia set
+
         float th = R.u(0, 6.2832f), rad = R.u(0.96f, 1.02f);
         float mx = 0.5f * std::cos(th) - 0.25f * std::cos(2 * th), my = 0.5f * std::sin(th) - 0.25f * std::sin(2 * th);
         float cx = mx * rad, cy = my * rad, zoom = R.u(2.0f, 2.8f), rot = R.u(0, 6.2832f), co = std::cos(rot), si = std::sin(rot);
@@ -521,7 +502,7 @@ inline Img fractal(int w, int h, const Palette& P, uint32_t seed, float busy, bo
             float ax = (x - w / 2.f) / h * zoom, ay = (y - h / 2.f) / h * zoom;
             float n = escapeN(ax * co - ay * si, ax * si + ay * co, cx, cy, 220);
             float t = std::log1p(std::max(n, 0.f)) * 0.22f;
-            RGB c = cyc(t, P); float k = n > 0 ? std::pow(clamp01(t * 1.4f), 1.8f) : 0.f;   // far outside stays dark
+            RGB c = cyc(t, P); float k = n > 0 ? std::pow(clamp01(t * 1.4f), 1.8f) : 0.f;
             float* p = im.at(x, y); p[0] = c.r * k; p[1] = c.g * k; p[2] = c.b * k;
         }
         glowAdd(im, 6.f * w / 1920.f, 0.5f);
@@ -529,7 +510,7 @@ inline Img fractal(int w, int h, const Palette& P, uint32_t seed, float busy, bo
         calmCentre(im, 0.6f);
     }
     else {
-        // a spot on the Mandelbrot set's edge, zoomed in a little or a lot
+
         static const float spots[6][2] = {{-0.745f, 0.113f}, {-0.1528f, 1.0397f}, {-1.25066f, 0.02012f}, {0.2549f, 0.0005f}, {-0.7453f, 0.1127f}, {-0.62f, 0.f}};
         int k0 = R.i(0, 5); float scale = k0 == 5 ? 3.6f : R.u(0.02f, 0.4f) * (1.5f - busy);
         float cx0 = spots[k0][0], cy0 = spots[k0][1], sc = scale / w;
@@ -546,55 +527,50 @@ inline Img fractal(int w, int h, const Palette& P, uint32_t seed, float busy, bo
     return im;
 }
 
-// TUNNEL (rewritten Nov 9 2026: "more math"): a real 3D tunnel. Each pixel is a point on the tunnel wall: depth z = k / r
-// (r the distance from the vanishing point, measured in an n-gon norm so the cross-section is a triangle .. octagon or a
-// circle) and the angle round the wall. The walls twist with depth, the vanishing point drifts like a wormhole, and a
-// mathematical pattern is wrapped on the wall (a glowing grid, a 3-way hex lattice, Truchet arcs, spiral ribs, or a
-// quasicrystal); fog by depth, light at the far end.
 inline Img tunnel(int w, int h, const Palette& P, uint32_t seed, float busy) {
     Ctx R(seed);
     const float PI_ = 3.14159265f, TAU_ = 6.2831853f;
-    int sides = R.i(0, 7); if (sides < 3) sides = sides == 0 ? 0 : 6;   // 0: round; else 3..7 sides (6 more often)
+    int sides = R.i(0, 7); if (sides < 3) sides = sides == 0 ? 0 : 6;
     int pattern = R.i(0, 4);
-    float k = R.u(0.35f, 0.7f);                          // how fast it runs away
+    float k = R.u(0.35f, 0.7f);
     float twist = R.u(-0.9f, 0.9f) * (R.u() < 0.75f ? 1.f : 0.f);
     float bendA = R.u() < 0.6f ? R.u(0.08f, 0.22f) : 0.f, bendF = R.u(0.25f, 0.7f);
-    int segs = sides ? sides * R.i(1, 3) : R.i(6, 16);  // tiles round the wall
+    int segs = sides ? sides * R.i(1, 3) : R.i(6, 16);
     if (pattern == 1 && segs % 2) segs *= 2;
-    float zRate = R.u(1.5f, 3.f) * (0.7f + 0.8f * busy); // tiles along the depth
+    float zRate = R.u(1.5f, 3.f) * (0.7f + 0.8f * busy);
     float fog = R.u(0.06f, 0.16f), lineW = R.u(0.05f, 0.11f), phase = R.u();
-    float hue = R.u(0.04f, 0.12f);                       // colour runs along the depth
+    float hue = R.u(0.04f, 0.12f);
     uint32_t hseed = seed * 2654435761u;
     auto hash = [&](int a, int b) { uint32_t x = (uint32_t) a * 73856093u ^ (uint32_t) b * 19349663u ^ hseed; x ^= x >> 13; x *= 0x5bd1e995u; x ^= x >> 15; return (x & 0xffff) / 65535.f; };
     Img im(w, h);
     float sc = 2.f / h;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
         float px = (x - w * 0.5f) * sc, py = (y - h * 0.5f) * sc;
-        // a first guess at the depth, so the wormhole can bend the centre by depth
+
         float r0 = std::sqrt(px * px + py * py) + 1e-4f, z0 = k / r0;
         float cx = bendA * std::sin(z0 * bendF + phase * TAU_), cy = bendA * 0.7f * std::cos(z0 * bendF * 0.8f + phase * 5.f);
         float qx = px - cx * (1.f - std::exp(-z0 * 0.15f)), qy = py - cy * (1.f - std::exp(-z0 * 0.15f));
         float a = std::atan2(qy, qx), r = std::sqrt(qx * qx + qy * qy) + 1e-4f;
-        if (sides) {   // the n-gon norm: r at angle a, scaled so the polygon's edge is r = 1
+        if (sides) {
             float seg = TAU_ / sides, am = std::fmod(a + 100.f * seg, seg) - seg * 0.5f;
             r *= std::cos(am) / std::cos(PI_ / sides);
         }
-        float z = k / r;                                 // depth along the tunnel
-        float v = a / TAU_ + twist * z * 0.15f;          // round the wall (0..1), twisting
+        float z = k / r;
+        float v = a / TAU_ + twist * z * 0.15f;
         float U = z * zRate, V = v * segs;
         float lit = 0.f;
         switch (pattern) {
-            case 0: {   // a glowing grid: ribs and seams
+            case 0: {
                 float fu = std::fabs(U - std::round(U)), fv = std::fabs(V - std::round(V));
                 lit = std::max(line01(fu, lineW), line01(fv, lineW * 0.8f));
                 break;
             }
-            case 1: {   // a 3-way lattice: hex / triangle mesh on the wall
-                float t1 = V, t2 = U + V * 0.5f, t3 = U - V * 0.5f;   // whole steps round the wall: no seam (segs is even here)
+            case 1: {
+                float t1 = V, t2 = U + V * 0.5f, t3 = U - V * 0.5f;
                 lit = std::max(line01(std::fabs(t1 - std::round(t1)), lineW), std::max(line01(std::fabs(t2 - std::round(t2)), lineW), line01(std::fabs(t3 - std::round(t3)), lineW)));
                 break;
             }
-            case 2: {   // Truchet: quarter arcs in each tile, turned by a hash: a maze of curves
+            case 2: {
                 int iu = (int) std::floor(U), iv = (int) std::floor(V);
                 float fu = U - iu, fv = V - iv;
                 if (hash(iu, ((iv % segs) + segs) % segs) < 0.5f) fu = 1.f - fu;
@@ -602,15 +578,15 @@ inline Img tunnel(int w, int h, const Palette& P, uint32_t seed, float busy) {
                 lit = line01(std::min(d1, d2), lineW * 1.1f);
                 break;
             }
-            case 3: {   // spiral ribs: rings and arms crossing, a beat between them
-                float arms = (float) (2 * std::max(1, segs / 4));   // even, so the half-speed arms close up too
+            case 3: {
+                float arms = (float) (2 * std::max(1, segs / 4));
                 float s1 = std::sin((U + v * arms) * TAU_), s2 = std::sin((U * 0.5f - v * arms * 0.5f) * TAU_);
                 lit = std::max(line01(s1, lineW * 2.f), 0.6f * line01(s2, lineW * 2.f));
                 break;
             }
-            default: {   // a quasicrystal wrapped on the wall (5- or 7-fold), contoured
+            default: {
                 int n = seed % 2 ? 5 : 7; float q = 0.f;
-                for (int d = 0; d < n; d++) {   // round the wall each wave turns a whole number of times: no seam
+                for (int d = 0; d < n; d++) {
                     float ang = PI_ * d / n, turns = std::round(segs * 0.5f * std::sin(ang));
                     q += std::cos(U * std::cos(ang) * TAU_ * 0.5f + v * turns * TAU_);
                 }
@@ -619,12 +595,12 @@ inline Img tunnel(int w, int h, const Palette& P, uint32_t seed, float busy) {
                 break;
             }
         }
-        float f = std::exp(-z * fog);                    // fog: the far end fades
-        float near = clamp01(r * 1.4f);                  // nothing right at the vanishing point
-        RGB c = cyc(z * hue + (pattern == 3 ? 0.12f * std::sin(v * TAU_) : 0.f) + phase, P);   // round the wall: a wave, so it closes up
-        float wall = 0.10f + 0.20f * (0.5f + 0.5f * std::sin(V * TAU_) * std::sin(U * PI_));   // whole turns round the wall: no seam   // the wall between the lines, faintly
+        float f = std::exp(-z * fog);
+        float near = clamp01(r * 1.4f);
+        RGB c = cyc(z * hue + (pattern == 3 ? 0.12f * std::sin(v * TAU_) : 0.f) + phase, P);
+        float wall = 0.10f + 0.20f * (0.5f + 0.5f * std::sin(V * TAU_) * std::sin(U * PI_));
         float L = (lit * 1.1f + wall * 0.5f) * f * (0.25f + 0.75f * near);
-        float end = std::exp(-r * r * 40.f) * 0.9f;      // the light at the end
+        float end = std::exp(-r * r * 40.f) * 0.9f;
         float* o = im.at(x, y);
         o[0] = c.r * L + P.c[4].r * end; o[1] = c.g * L + P.c[4].g * end; o[2] = c.b * L + P.c[4].b * end;
     }
@@ -634,7 +610,6 @@ inline Img tunnel(int w, int h, const Palette& P, uint32_t seed, float busy) {
     return im;
 }
 
-// cells: jittered-grid Voronoi (nearest and second-nearest point, fast at any size)
 struct Cells {
     int gw, gh; float cs; std::vector<float> px, py, val, val2;
     Cells(int w, int h, float cellSize, Ctx& R) : cs(cellSize) {
@@ -808,12 +783,11 @@ inline Img hyper(int w, int h, const Palette& P, uint32_t seed, float busy) {
     return im;
 }
 
-// ---- cartoons: flat colours with fat black outlines (stickers), and glossy bubbles ----
 inline void paint(Img& im, int x, int y, RGB c, float a = 1.f) {
     if (x < 0 || y < 0 || x >= im.w || y >= im.h) return;
     float* p = im.at(x, y); p[0] += (c.r - p[0]) * a; p[1] += (c.g - p[1]) * a; p[2] += (c.b - p[2]) * a;
 }
-// a shape given by a signed distance (negative inside): fill, then a black outline of width ow
+
 template <class F> inline void shape(Img& im, float x0, float y0, float x1, float y1, F sd, RGB fill, float ow, RGB ink) {
     for (int y = std::max(0, (int) y0); y <= std::min(im.h - 1, (int) y1); y++)
         for (int x = std::max(0, (int) x0); x <= std::min(im.w - 1, (int) x1); x++) {
@@ -830,14 +804,14 @@ inline Img sticker(int w, int h, const Palette& P, uint32_t seed, float busy) {
     float s = w / 1920.f; Ctx R(seed);
     Img im(w, h); addFill(im, P.c[0]);
     RGB ink = rgb(P.c[0].r * 0.3f, P.c[0].g * 0.3f, P.c[0].b * 0.3f), cream = rgb(240, 232, 214);
-    int n = (int) (110 + busy * 140);   // the same at any size, so KEEP draws exactly the preview
+    int n = (int) (110 + busy * 140);
     float ow = std::max(1.f, 4.f * s);
     for (int i = 0; i < n; i++) {
         float x = R.u(0, (float) w), y = R.u(0, (float) h);
         float qx = (x - w / 2.f) / (w * 0.36f), qy = (y - h / 2.f) / (h * 0.34f);
-        if (qx * qx + qy * qy < 1) continue;   // the middle stays clear
+        if (qx * qx + qy * qy < 1) continue;
         float z = R.u(36, 110) * s; int kind = R.i(0, 4); RGB c = P.c[1 + R.i(0, 3)];
-        if (kind == 0) {   // a sun, sometimes smiling
+        if (kind == 0) {
             for (int k = 0; k < 12; k++) {
                 float a = k * 3.14159f / 6, ex = x + std::cos(a) * z * 1.1f, ey = y + std::sin(a) * z * 1.1f;
                 shape(im, std::min(x, ex) - 6, std::min(y, ey) - 6, std::max(x, ex) + 6, std::max(y, ey) + 6,
@@ -849,22 +823,22 @@ inline Img sticker(int w, int h, const Palette& P, uint32_t seed, float busy) {
                 shape(im, x - z * 0.4f, y, x + z * 0.4f, y + z * 0.4f, [&](float px, float py) { float d = std::fabs(std::hypot(px - x, py - (y + z * 0.02f)) - z * 0.26f) - std::max(1.f, 2.f * s); return py < y + z * 0.08f ? 1e3f : d; }, ink, 0.f, ink);
             }
         }
-        else if (kind == 1) {   // a crescent moon
+        else if (kind == 1) {
             float ox = z * 0.25f, oy = -z * 0.1f;
             shape(im, x - z, y - z, x + z, y + z, [&](float px, float py) { return std::max(std::hypot(px - x, py - y) - z * 0.6f, -(std::hypot(px - x - ox, py - y - oy) - z * 0.5f)); }, cream, ow, ink);
         }
-        else if (kind == 2) {   // a rainbow
+        else if (kind == 2) {
             for (int k = 0; k < 4; k++) {
                 float rr = z - k * z * 0.18f, bw = z * 0.08f;
                 shape(im, x - z - 4, y - z - 4, x + z + 4, y + 2, [&](float px, float py) { return py > y ? 1e3f : std::fabs(std::hypot(px - x, py - y) - rr) - bw; }, P.c[4 - k], ow * 0.6f, ink);
             }
         }
-        else if (kind == 3) {   // a mushroom
+        else if (kind == 3) {
             shape(im, x - z * 0.3f, y - 2, x + z * 0.3f, y + z * 0.7f, [&](float px, float py) { return std::max(std::fabs(px - x) - z * 0.16f, std::fabs(py - (y + z * 0.3f)) - z * 0.3f); }, cream, ow * 0.8f, ink);
             shape(im, x - z * 0.7f, y - z * 0.6f, x + z * 0.7f, y + 2, [&](float px, float py) { return py > y ? 1e3f : std::hypot((px - x) / 1.2f, py - y) - z * 0.5f; }, c, ow, ink);
             for (int k = -1; k <= 1; k++) shape(im, x + k * z * 0.3f - 8, y - z * 0.36f, x + k * z * 0.3f + 8, y - z * 0.2f, [&](float px, float py) { return std::hypot(px - (x + k * z * 0.3f), py - (y - z * 0.28f)) - z * 0.07f; }, cream, 0.f, ink);
         }
-        else {   // a star
+        else {
             shape(im, x - z, y - z, x + z, y + z, [&](float px, float py) {
                 float a = std::atan2(py - y, px - x), r = std::hypot(px - x, py - y);
                 float k = std::fabs(std::fmod(a * 5.f / 6.2832f + 10.f, 1.f) - 0.5f) * 2.f;
@@ -906,9 +880,9 @@ inline Img bubbles(int w, int h, const Palette& P, uint32_t seed, float busy) {
     return im;
 }
 
-inline void relief(Img& im, float amount, float scale);   // (below)
-// ---- nature: mountains in fading layers, the sea, trees, a fern, ripples on water ----
-inline float noise1(std::mt19937& rng, int n, std::vector<float>& g, float x) {   // 1D value noise over n cells
+inline void relief(Img& im, float amount, float scale);
+
+inline float noise1(std::mt19937& rng, int n, std::vector<float>& g, float x) {
     if ((int) g.size() != n + 4) { std::uniform_real_distribution<float> U(0.f, 1.f); g.resize(n + 4); for (float& v : g) v = U(rng); }
     float f = x * n; int i = (int) std::floor(f); float t = f - i, wt[4]; cubicW(t, wt);
     float s = 0; for (int k = 0; k < 4; k++) s += wt[k] * g[std::max(0, std::min(n + 3, i + k))];
@@ -917,7 +891,7 @@ inline float noise1(std::mt19937& rng, int n, std::vector<float>& g, float x) { 
 inline Img mountains(int w, int h, const Palette& P, uint32_t seed, float busy) {
     Ctx R(seed); Img im(w, h);
     float sunx = R.u(0.2f, 0.8f) * w, suny = R.u(0.18f, 0.4f) * h, sunr = R.u(0.04f, 0.09f) * w;
-    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {   // sky: dark top to the glow at the horizon, and a sun
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
         float t = (float) y / h; RGB c = mix(P.c[0], P.c[2], std::pow(t, 1.6f));
         float d = std::hypot(x - sunx, y - suny) / sunr;
         float sun = d < 1 ? 1.f : std::exp(-(d - 1) * 1.6f) * 0.45f;
@@ -926,15 +900,15 @@ inline Img mountains(int w, int h, const Palette& P, uint32_t seed, float busy) 
     if (R.u() < 0.5f) stars(im, seed + 9, 500);
     int layers = 4 + (int) (busy * 3);
     for (int L = 0; L < layers; L++) {
-        float near = (float) (L + 1) / layers;   // 0 far .. 1 near
+        float near = (float) (L + 1) / layers;
         std::vector<float> g; std::mt19937 rr(seed + 100 + L);
         int cells = 4 + L * 3 + (int) (busy * 6);
         float base = h * (0.42f + 0.45f * near), amp = h * (0.22f - 0.1f * near);
-        RGB c = mix(mix(P.c[2], P.c[1], 0.4f), rgb(P.c[0].r * 0.6f, P.c[0].g * 0.6f, P.c[0].b * 0.6f), near);   // far: hazy, near: dark
+        RGB c = mix(mix(P.c[2], P.c[1], 0.4f), rgb(P.c[0].r * 0.6f, P.c[0].g * 0.6f, P.c[0].b * 0.6f), near);
         for (int x = 0; x < w; x++) {
             float u = (float) x / w, top = base - amp * (noise1(rr, cells, g, u) * 0.7f + 0.3f * std::fabs(std::sin(u * cells * 2.1f)));
             for (int y = std::max(0, (int) top); y < h; y++) {
-                float fog = clamp01((y - top) / (h * 0.25f)) * (1.f - near) * 0.5f;   // mist settles in the valleys
+                float fog = clamp01((y - top) / (h * 0.25f)) * (1.f - near) * 0.5f;
                 RGB cc = mix(c, P.c[2], fog);
                 float* p = im.at(x, y); p[0] = cc.r; p[1] = cc.g; p[2] = cc.b;
             }
@@ -949,14 +923,14 @@ inline Img waves(int w, int h, const Palette& P, uint32_t seed, float busy) {
     Field cl = noise(seed + 1, 6, 2, 0.55f, w, h);
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
         float* p = im.at(x, y);
-        if (y < hor) {   // sky with soft cloud
+        if (y < hor) {
             RGB c = mix(P.c[1], P.c[3], std::pow((float) y / hor, 2.f) * 0.7f);
             float cloud = clamp01((cl[(size_t) y * w + x] - 0.5f) * 3.f) * 0.5f;
             c = mix(c, P.c[4], cloud * 0.5f);
             p[0] = c.r; p[1] = c.g; p[2] = c.b;
         }
-        else {   // the sea: waves get closer together toward the horizon
-            float z = (y - hor) / (h - hor) + 0.02f;   // 0 far .. 1 near
+        else {
+            float z = (y - hor) / (h - hor) + 0.02f;
             float fx = (x - w / 2.f) / (z * w);
             float wv = std::sin(fx * (3.f + busy * 4.f) + 1.f / z * 6.f + ph) * 0.5f + std::sin(fx * 7.3f + wind * 1.f / z * 9.f + ph * 2) * 0.25f;
             float crest = clamp01((wv - 0.45f) * 4.f) * (0.3f + 0.7f * z);
@@ -991,7 +965,7 @@ inline Img trees(int w, int h, const Palette& P, uint32_t seed, float busy) {
 inline Img fern(int w, int h, const Palette& P, uint32_t seed, float busy) {
     float s = w / 1920.f; Ctx R(seed); Lines L(w, h);
     int n = 2 + (int) (busy * 3);
-    for (int f = 0; f < n; f++) {   // Barnsley's fern, a few of them, leaning in from the edges
+    for (int f = 0; f < n; f++) {
         float ox = R.u() < 0.5f ? R.u(0.05f, 0.3f) * w : R.u(0.7f, 0.95f) * w, sc = R.u(45, 85) * s, rot = R.u(-0.5f, 0.5f) + (ox < w / 2 ? 0.25f : -0.25f);
         float co = std::cos(rot), si = std::sin(rot), x = 0, y = 0;
         RGB c = P.c[2 + f % 3];
@@ -1029,7 +1003,7 @@ inline Img ripples(int w, int h, const Palette& P, uint32_t seed, float busy) {
     calmCentre(im, 0.5f); vignette(im, 0.4f);
     return im;
 }
-// PICTURE: a picture (8-bit RGB, pw x ph) covering the frame, a little zoomed and turned, graded toward the palette
+
 inline Img picture(int w, int h, const Palette& P, uint32_t seed, const std::vector<uint8_t>& px, int pw, int ph, float grade) {
     Ctx R(seed); Img im(w, h);
     if (px.empty() || pw < 2 || ph < 2) { addFill(im, P.c[0]); return im; }
@@ -1042,7 +1016,7 @@ inline Img picture(int w, int h, const Palette& P, uint32_t seed, const std::vec
         sy = ((sy % (2 * ph)) + 2 * ph) % (2 * ph); if (sy >= ph) sy = 2 * ph - 1 - sy;
         const uint8_t* q = &px[((size_t) sy * pw + sx) * 3];
         RGB c = rgb(q[0], q[1], q[2]);
-        if (grade > 0) {   // map its brightness onto the palette, by `grade`
+        if (grade > 0) {
             Stop st[5] = {{0, P.c[0]}, {0.25f, P.c[1]}, {0.5f, P.c[2]}, {0.75f, P.c[3]}, {1, P.c[4]}};
             c = mix(c, ramp(luma(c) / 255.f, st, 5), grade);
         }
@@ -1081,18 +1055,16 @@ inline Img draw(int style, int w, int h, const Palette& P, uint32_t seed, float 
         case WAVES: return waves(w, h, P, seed, busy);
         case TREES: return trees(w, h, P, seed, busy);
         case FERN: return fern(w, h, P, seed, busy);
-        default: return ripples(w, h, P, seed, busy);   // (PICTURE is drawn by render(), with its picture)
+        default: return ripples(w, h, P, seed, busy);
     }
 }
 
-// the palette a picture gives, mixed with the style's own: steer 0 = the style's colours, 1 = only the picture's
 inline Palette steerPalette(const Palette& mine, int style, float steer) {
     Palette s = stylePalette(style), out;
     for (int i = 0; i < 5; i++) out.c[i] = mix(s.c[i], mine.c[i], clamp01(steer));
     return out;
 }
 
-// keep it a BACKGROUND: the brightest part stays under `ceil` (0..255), so the modules stay the star
 inline void tame(Img& im, float ceil, bool lift = false) {
     std::vector<float> l; l.reserve(im.p.size() / 3 / 16 + 1);
     for (size_t i = 0; i < im.p.size(); i += 3 * 16) l.push_back(0.2126f * im.p[i] + 0.7152f * im.p[i + 1] + 0.0722f * im.p[i + 2]);
@@ -1100,10 +1072,9 @@ inline void tame(Img& im, float ceil, bool lift = false) {
     size_t k = l.size() * 98 / 100; std::nth_element(l.begin(), l.begin() + k, l.end());
     float p98 = l[k];
     if (p98 > ceil) { float g = ceil / p98; for (float& v : im.p) v *= g; }
-    else if (lift && p98 > 1.f && p98 < ceil * 0.6f) { float g = std::min(3.f, ceil * 0.8f / p98); for (float& v : im.p) v *= g; }   // too dark: bring it up
+    else if (lift && p98 > 1.f && p98 < ceil * 0.6f) { float g = std::min(3.f, ceil * 0.8f / p98); for (float& v : im.p) v *= g; }
 }
 
-// RANDOM: a made-up scheme (a near-black base, a dark tone, three accents around a random hue)
 inline RGB hsv(float h, float s, float v) {
     h = std::fmod(h, 1.f); if (h < 0) h += 1.f;
     float i = std::floor(h * 6.f), f = h * 6.f - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
@@ -1112,13 +1083,13 @@ inline RGB hsv(float h, float s, float v) {
 }
 inline Palette randomPalette(std::mt19937& rng) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
-    if (U(rng) < 0.4f) {   // PSYCHEDELIC: four neon hues spaced round the wheel, full saturation
+    if (U(rng) < 0.4f) {
         float h = U(rng), step = 0.18f + U(rng) * 0.12f;
         Palette p; p.c[0] = hsv(h + 0.5f, 0.7f, 10.f + U(rng) * 8.f);
         for (int i = 1; i < 5; i++) p.c[i] = hsv(h + step * i, 0.85f + 0.15f * U(rng), 200.f + U(rng) * 55.f);
         return p;
     }
-    float h = U(rng), spread = 0.08f + U(rng) * 0.4f;   // close hues, or far apart
+    float h = U(rng), spread = 0.08f + U(rng) * 0.4f;
     Palette p;
     p.c[0] = hsv(h, 0.6f, 12.f + U(rng) * 8.f);
     p.c[1] = hsv(h + spread * 0.5f, 0.7f, 50.f + U(rng) * 30.f);
@@ -1126,12 +1097,10 @@ inline Palette randomPalette(std::mt19937& rng) {
     std::sort(p.c + 2, p.c + 5, [](RGB a, RGB b) { return luma(a) < luma(b); });
     return p;
 }
-// RANDOM with pictures: their colours, accents shuffled
+
 inline Palette shuffled(Palette p, std::mt19937& rng) { std::shuffle(p.c + 2, p.c + 5, rng); return p; }
 inline float satOf(RGB c) { float mx = std::max(c.r, std::max(c.g, c.b)), mn = std::min(c.r, std::min(c.g, c.b)); return mx > 1.f ? (mx - mn) / mx : 0.f; }
-// a dream's five colours, picked from the picture's 24: a near-black base from its darkest, a dark tone from its darker
-// third, and three accents from the rest (the vivid ones more likely), so every dream wears a different set of the
-// picture's colours
+
 inline Palette fromWide(const RGB* wide, int n, std::mt19937& rng) {
     Palette p;
     if (n < 5) { for (int i = 0; i < 5; i++) p.c[i] = wide[std::min(i, std::max(0, n - 1))]; return p; }
@@ -1154,15 +1123,13 @@ inline Palette fromWide(const RGB* wide, int n, std::mt19937& rng) {
     return p;
 }
 
-// ---- reading the user's pictures ----
-// what DREAM LAB takes from them: five colours (darkest first), how bright and how busy they are (0..1)
-static const int WIDE = 64;   // the picture's colours DREAM LAB shows and draws from (Nov 9 2026: 64 from one picture)
+static const int WIDE = 64;
 struct Reading { Palette pal; RGB wide[WIDE]; int wideN = 0; float bright = 0.3f, busy = 0.5f; int pictures = 0; };
 
 struct Sampler {
-    std::vector<RGB> px;   // a thin grid of each picture's pixels (about 4000 per picture)
+    std::vector<RGB> px;
     float lumSum = 0, gradSum = 0; int lumN = 0, gradN = 0, pictures = 0;
-    // rgb: 8-bit RGB (3 bytes a pixel), w x h
+
     void add(const uint8_t* rgbData, int w, int h) {
         if (!rgbData || w < 4 || h < 4) return;
         pictures++;
@@ -1171,13 +1138,13 @@ struct Sampler {
         for (int y = 0; y < h; y += step) for (int x = 0; x < w; x += step) {
             RGB c = P(x, y); px.push_back(c);
             lumSum += luma(c); lumN++;
-            if (x + step < w && y + step < h) {   // busyness: how much neighbouring samples differ
+            if (x + step < w && y + step < h) {
                 float gx = luma(P(x + step, y)) - luma(c), gy = luma(P(x, y + step)) - luma(c);
                 gradSum += std::sqrt(gx * gx + gy * gy) / std::sqrt((float) step); gradN++;
             }
         }
     }
-    // k colours (k-means, starting from spread-out samples, k-means++ style); fewer if the picture has fewer pixels
+
     std::vector<RGB> kmeans(int k, uint32_t seed) const {
         std::mt19937 rng(seed);
         k = std::min<int>(k, (int) px.size());
@@ -1187,7 +1154,7 @@ struct Sampler {
         while ((int) c.size() < k) {
             float tot = 0;
             for (size_t i = 0; i < px.size(); i++) { d[i] = std::min(d[i], d2(px[i], c.back())); tot += d[i]; }
-            if (tot <= 0.f) break;   // fewer distinct colours than k
+            if (tot <= 0.f) break;
             float t = std::uniform_real_distribution<float>(0.f, tot)(rng); size_t pick = 0;
             for (; pick + 1 < px.size() && t > d[pick]; pick++) t -= d[pick];
             c.push_back(px[pick]);
@@ -1211,8 +1178,7 @@ struct Sampler {
         if (px.size() < 5) { r.pal = stylePalette(NEBULA); return r; }
         r.bright = clamp01(lumSum / std::max(1, lumN) / 255.f);
         r.busy = clamp01(gradSum / std::max(1, gradN) / 24.f);
-        // k-means, 5 colours (what the styles draw with), and 24 (what the picture holds: DREAM LAB's swatches, and
-        // the pool each dream picks its five from)
+
         std::vector<RGB> c = kmeans(5, seed);
         std::vector<RGB> w = kmeans(WIDE, seed + 101u);
         std::sort(w.begin(), w.end(), [](RGB a, RGB b) { return luma(a) < luma(b); });
@@ -1222,7 +1188,7 @@ struct Sampler {
         std::vector<int> idx = {0, 1, 2, 3, 4};
         std::sort(idx.begin(), idx.end(), [&](int a, int b) { return luma(c[a]) < luma(c[b]); });
         for (int i = 0; i < 5; i++) r.pal.c[i] = c[idx[i]];
-        // a background: the darkest colour goes near black (keeping its tint), the next stays dark
+
         RGB d = r.pal.c[0]; float l = std::max(1.f, luma(d)), k0 = std::min(1.f, 14.f / l);
         r.pal.c[0] = rgb(d.r * k0, d.g * k0, d.b * k0);
         RGB d1 = r.pal.c[1]; float l1 = std::max(1.f, luma(d1)), k1 = std::min(1.f, 70.f / l1);
@@ -1231,61 +1197,57 @@ struct Sampler {
     }
 };
 
-// AUTO: the (trippy) styles that suit the picture, best first (busy pictures -> lines and veins, calm ones -> clouds)
 inline std::vector<int> autoStyles(const Reading& r) {
     float sat = 0;
     for (int i = 1; i < 5; i++) { RGB c = r.pal.c[i]; float mx = std::max(c.r, std::max(c.g, c.b)), mn = std::min(c.r, std::min(c.g, c.b)); sat += mx > 1 ? (mx - mn) / mx : 0; }
     sat /= 4.f;
     float b = r.busy;
     float score[NUM_STYLES] = {
-        1.f - std::fabs(b - 0.35f),          // NEBULA
-        0.8f - std::fabs(b - 0.3f) + sat * 0.3f,   // AURORA
-        b * 0.9f + 0.1f,                     // MARBLE
-        sat * 0.9f + 0.2f,                   // LIQUID
-        b * 1.1f,                            // FLOW
-        1.f - b,                             // CLOUDS
-        b * 0.8f + 0.2f,                     // FIBRES
-        sat * 0.6f + (1.f - b) * 0.4f,       // INK
-        sat * 0.7f + b * 0.3f,               // KALEIDO
-        b * 0.5f + 0.25f,                    // MANDALA
-        sat * 0.5f + 0.2f,                   // FLOWER
-        sat * 0.6f + 0.15f,                  // JULIA
-        b * 0.4f + sat * 0.3f,               // MANDEL
-        sat * 0.5f + b * 0.2f,               // TUNNEL
-        sat * 0.6f + b * 0.3f,               // PRISM
-        (1.f - sat) * 0.6f + b * 0.2f,       // TOPO
-        (1.f - sat) * 0.5f + b * 0.3f,       // CRYSTAL
-        sat * 0.6f + (1.f - b) * 0.3f,       // LAVA
-        b * 0.6f + 0.1f,                     // TESSEL
-        sat * 0.5f + b * 0.2f,               // EYES
-        sat * 0.4f + b * 0.3f,               // HYPER
-        sat * 0.8f + b * 0.2f,               // STICKER
-        sat * 0.5f + (1.f - b) * 0.3f,       // BUBBLES
-        (1.f - b) * 0.6f + 0.2f,             // MOUNTAINS
-        (1.f - b) * 0.5f + (1.f - sat) * 0.2f,   // WAVES
-        b * 0.5f + 0.2f,                     // TREES
-        b * 0.4f + 0.2f,                     // FERN
-        (1.f - b) * 0.5f + 0.15f,            // RIPPLES
-        0.f,                                 // PICTURE (never AUTO)
-        0.95f + b * 0.2f,                    // GENESIS (near the top: the mathematical one)
+        1.f - std::fabs(b - 0.35f),
+        0.8f - std::fabs(b - 0.3f) + sat * 0.3f,
+        b * 0.9f + 0.1f,
+        sat * 0.9f + 0.2f,
+        b * 1.1f,
+        1.f - b,
+        b * 0.8f + 0.2f,
+        sat * 0.6f + (1.f - b) * 0.4f,
+        sat * 0.7f + b * 0.3f,
+        b * 0.5f + 0.25f,
+        sat * 0.5f + 0.2f,
+        sat * 0.6f + 0.15f,
+        b * 0.4f + sat * 0.3f,
+        sat * 0.5f + b * 0.2f,
+        sat * 0.6f + b * 0.3f,
+        (1.f - sat) * 0.6f + b * 0.2f,
+        (1.f - sat) * 0.5f + b * 0.3f,
+        sat * 0.6f + (1.f - b) * 0.3f,
+        b * 0.6f + 0.1f,
+        sat * 0.5f + b * 0.2f,
+        sat * 0.4f + b * 0.3f,
+        sat * 0.8f + b * 0.2f,
+        sat * 0.5f + (1.f - b) * 0.3f,
+        (1.f - b) * 0.6f + 0.2f,
+        (1.f - b) * 0.5f + (1.f - sat) * 0.2f,
+        b * 0.5f + 0.2f,
+        b * 0.4f + 0.2f,
+        (1.f - b) * 0.5f + 0.15f,
+        0.f,
+        0.95f + b * 0.2f,
     };
     std::vector<int> order;
-    for (int t : kTrippy) order.push_back(t);   // the trippy styles only (Nov 9 2026)
+    for (int t : kTrippy) order.push_back(t);
     std::sort(order.begin(), order.end(), [&](int a, int c) { return score[a] > score[c]; });
     return order;
 }
 
-// ---- RANDOM's extra complexity: a second style laid over the first (screen blend), and a kaleidoscope mirror over the
-// whole picture (any style turns into sacred geometry) ----
 struct Recipe {
     int style = 0, style2 = -1, folds = 0; uint32_t seed = 1; float busy = 0.5f, mixAmt = 0.6f; Palette pal, pal2;
-    // DEPTH AND DIMENSION: persp 1 a floor and ceiling running to a vanishing point, 2 a lens bulge; relief lights the
-    // picture like a sculpted surface; dof keeps a band in focus and softens the rest
+
     int persp = 0; float relief = 0.f; bool dof = false;
-    float ceil = 200.f;   // BRIGHT: the brightest the picture may get (0..255)
-    // PICTURE (as the style or the layer): the picture itself (shared, read once), and how much it takes the palette
+    float ceil = 200.f;
+
     std::shared_ptr<const std::vector<uint8_t>> pic; int picW = 0, picH = 0; float grade = 0.f;
-    // GENESIS: the colours it ramps through (the picture's 24; empty: it makes up a scheme) and its criteria
+
     std::vector<RGB> pool; float complexC = 0.5f, symC = 0.6f, depthC = 0.4f, dimC = 0.5f; int familyC = -1;
 };
 inline float lumAt(const Img& im, int x, int y) {
@@ -1299,12 +1261,12 @@ inline void sampleReflect(const Img& src, float fx, float fy, float* out) {
     y = ((y % (2 * h)) + 2 * h) % (2 * h); if (y >= h) y = 2 * h - 1 - y;
     const float* q = &src.p[((size_t) y * w + x) * 3]; out[0] = q[0]; out[1] = q[1]; out[2] = q[2];
 }
-// the picture as a floor and a ceiling running off to a vanishing point, fading into the distance
+
 inline void corridor(Img& im, uint32_t seed) {
     Img src = im; std::mt19937 rng(seed); std::uniform_real_distribution<float> U(0.f, 1.f);
     float cx = im.w * (0.4f + 0.2f * U(rng)), cy = im.h * (0.42f + 0.16f * U(rng)), cam = im.h * (0.35f + 0.3f * U(rng)), tile = 0.8f + 1.2f * U(rng);
     for (int y = 0; y < im.h; y++) {
-        float dy = std::fabs(y - cy) + 1.f, z = cam / dy;   // distance into the picture
+        float dy = std::fabs(y - cy) + 1.f, z = cam / dy;
         float fog = clamp01(1.f / (0.15f + z * 0.55f));
         for (int x = 0; x < im.w; x++) {
             float u = (x - cx) * z * tile + im.w * 0.5f, v = z * im.h * 0.25f * tile + (y < cy ? im.h * 0.5f : 0.f);
@@ -1313,19 +1275,19 @@ inline void corridor(Img& im, uint32_t seed) {
         }
     }
 }
-// a lens: the middle swells toward you, the edges curve away and darken
+
 inline void bulge(Img& im, uint32_t seed) {
     Img src = im; std::mt19937 rng(seed); std::uniform_real_distribution<float> U(0.f, 1.f);
     float cx = im.w * (0.4f + 0.2f * U(rng)), cy = im.h * (0.4f + 0.2f * U(rng)), k = 0.45f + 0.5f * U(rng), R = std::hypot((float) im.w, (float) im.h) * 0.5f;
     for (int y = 0; y < im.h; y++) for (int x = 0; x < im.w; x++) {
         float dx = (x - cx) / R, dy = (y - cy) / R, r = std::sqrt(dx * dx + dy * dy) + 1e-6f;
-        float rr = std::pow(r, 1.f + k) / std::pow(1.f, k);   // pulls the middle out
+        float rr = std::pow(r, 1.f + k) / std::pow(1.f, k);
         float c[3]; sampleReflect(src, cx + dx / r * rr * R, cy + dy / r * rr * R, c);
         float shade = 1.f - 0.55f * clamp01(r * r);
         float* o = im.at(x, y); o[0] = c[0] * shade; o[1] = c[1] * shade; o[2] = c[2] * shade;
     }
 }
-// lit from the top left as if the brightness were height: ridges catch the light, valleys fall into shadow
+
 inline void relief(Img& im, float amount, float scale) {
     Img hsrc = im; blurImg(hsrc, 1.5f * scale + 0.3f);
     float lx = -0.55f, ly = -0.6f, lz = 0.58f;
@@ -1333,12 +1295,12 @@ inline void relief(Img& im, float amount, float scale) {
         float gx = (lumAt(hsrc, x + 1, y) - lumAt(hsrc, x - 1, y)) / 255.f * 6.f * amount;
         float gy = (lumAt(hsrc, x, y + 1) - lumAt(hsrc, x, y - 1)) / 255.f * 6.f * amount;
         float nl = 1.f / std::sqrt(gx * gx + gy * gy + 1.f);
-        float d = (-gx * lx - gy * ly + lz) * nl;   // n = (-gx, -gy, 1)
+        float d = (-gx * lx - gy * ly + lz) * nl;
         float shade = 0.45f + 0.9f * clamp01(d), spec = std::pow(clamp01(d), 24.f) * 120.f * amount;
         float* o = im.at(x, y); o[0] = o[0] * shade + spec; o[1] = o[1] * shade + spec; o[2] = o[2] * shade + spec;
     }
 }
-// depth of field: a band in focus, the rest softer and a touch darker, as if far away
+
 inline void depthOfField(Img& im, uint32_t seed, float scale) {
     std::mt19937 rng(seed); std::uniform_real_distribution<float> U(0.f, 1.f);
     Img b = im; blurImg(b, 6.f * scale + 1.f);
@@ -1356,20 +1318,20 @@ inline void mirror(Img& im, int folds, float cxf, float cyf) {
         float dx = x - cx, dy = y - cy, r = std::sqrt(dx * dx + dy * dy), a = std::atan2(dy, dx);
         float am = std::fabs(std::fmod(a + 100.f * seg, 2 * seg) - seg);
         int sx = (int) (cx + r * std::cos(am)), sy = (int) (cy + r * std::sin(am));
-        sx = std::abs(sx) % (2 * im.w); if (sx >= im.w) sx = 2 * im.w - 1 - sx;   // reflect at the edges
+        sx = std::abs(sx) % (2 * im.w); if (sx >= im.w) sx = 2 * im.w - 1 - sx;
         sy = std::abs(sy) % (2 * im.h); if (sy >= im.h) sy = 2 * im.h - 1 - sy;
         float* o = im.at(x, y); const float* q = &src.p[((size_t) sy * im.w + sx) * 3];
         o[0] = q[0]; o[1] = q[1]; o[2] = q[2];
     }
 }
-}  // namespace dream
+}
 #include "DreamMath.hpp"
 namespace dream {
 inline gen::Criteria criteriaOf(const Recipe& r) { gen::Criteria c; c.complex = r.complexC; c.symmetry = r.symC; c.depth = r.depthC; c.busy = r.busy; c.dimension = r.dimC; c.family = r.familyC; return c; }
 inline std::string genesisName(const Recipe& r, int style, uint32_t seed) { return style == GENESIS ? gen::roll(seed, criteriaOf(r), r.pool).name : std::string(kStyleName[style]); }
 inline Img drawAny(const Recipe& r, int style, int w, int h, const Palette& P, uint32_t seed) {
     if (style == PICTURE) return picture(w, h, P, seed, r.pic ? *r.pic : std::vector<uint8_t>(), r.picW, r.picH, r.grade);
-    if (style == GENESIS) {   // big ones (KEEP) get 2 x 2 samples a pixel: the fine detail stays clean
+    if (style == GENESIS) {
         std::vector<RGB> pool = r.pool;
         if (pool.empty() && P.c[2].r + P.c[2].g + P.c[2].b > 0 && seed % 3 == 0) pool.assign(P.c, P.c + 5);
         return gen::render(gen::roll(seed, criteriaOf(r), pool), w, h, w >= 1200 ? 2 : 1);
@@ -1380,7 +1342,7 @@ inline Img render(const Recipe& r, int w, int h) {
     Img im = drawAny(r, r.style, w, h, r.pal, r.seed);
     if (r.style2 >= 0) {
         Img b = drawAny(r, r.style2, w, h, r.pal2, r.seed + 977u);
-        for (size_t i = 0; i < im.p.size(); i++) {   // screen: both show, the brighter wins
+        for (size_t i = 0; i < im.p.size(); i++) {
             float a = clamp01(im.p[i] / 255.f), c = clamp01(b.p[i] / 255.f * r.mixAmt);
             im.p[i] = (1.f - (1.f - a) * (1.f - c)) * 255.f;
         }
@@ -1391,8 +1353,8 @@ inline Img render(const Recipe& r, int w, int h) {
     if (r.persp == 2) bulge(im, r.seed + 43u);
     if (r.relief > 0.f) relief(im, r.relief, sc);
     if (r.dof) depthOfField(im, r.seed + 47u, sc);
-    tame(im, r.ceil, r.style2 >= 0 || r.folds > 1 || r.persp > 0 || r.relief > 0.f);   // a layered or mirrored one may come out too dark: lift it
+    tame(im, r.ceil, r.style2 >= 0 || r.folds > 1 || r.persp > 0 || r.relief > 0.f);
     return im;
 }
 
-}  // namespace dream
+}

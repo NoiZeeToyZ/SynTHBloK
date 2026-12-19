@@ -1,16 +1,7 @@
-// SynTHBloK MATRIX-LOOP: an 8-track loop sampler. Every track is MATRIX-ECHO's looper (EchoLooper, Echo_dsp.hpp):
-// record / replace, play / stop, play once, undo / redo, clear, all on one beat grid (CLOCK, else the TEMPO knob;
-// at FREE the loops run free). A track records mono, or stereo from a 2-channel (poly) cable; its output follows.
-// Left: the JAM layout (track buttons 1-8 and RAND, the 8 x 8 grid with each track's loop in eighths along its row:
-// a pad plays from that eighth; the track outputs beside the rows; inputs, input monitor buttons and input gain
-// strips under the columns, switched to track levels by IN / LVL beside A-H (with MUTE: every input); the selected track's
-// value with its meter; beside them CHOP, arrows and display: every loop repeats 1-8 eighths from where it plays).
-// Right: the MATRIX-DRUM-style screen: the selected track's header, all 8 loops running at once, the record
-// length and scene rows, the track tiles and the transport for the selected track.
 #include "plugin.hpp"
-#include "OledUi.hpp"   // (BLOX THEMES: MTX parts themed)
+#include "OledUi.hpp"
 #include "KnobTicks.hpp"
-#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
+#include "BoldFont.hpp"
 #include "JackLed.hpp"
 #include "Echo_dsp.hpp"
 #include "Matrix8_ui.hpp"
@@ -22,36 +13,23 @@
 #include <thread>
 #include <chrono>
 
-// The Maschine JAM ("JAM Template 4 Rack", as MATRIX-DRUM; the module owns the JAM when last clicked):
-//   pads           = the grid: play that track from that eighth (JUMP), or gate that eighth on / off (GATE)
-//                    (MUTE held: mute the row's track; SOLO held: play / stop it)
-//   scene 1-8      = select the track          group A-H = mute track 1-8 (lit: muted)
-//   touch strips   = input gain A-H, or (strips on LVL) track level 1-8        knob = MASTER (push: back to 0 dB)
-//   PLAY / REC     = PLAY / REC                CLEAR     = CLEAR      SONG = UNDO / REDO    DUPLICATE = ONCE
-//   PREV / NEXT    = the track before / after  UP / DOWN = the track's level +-1 dB
-//   LEFT / RIGHT   = record length shorter / longer       TEMPO = count-in    GRID = RAND
-// The lights follow: loops dim in their track colour, the playing eighth white, recording red.
-
 namespace {
 
 const int kTracks = 8;
-const float kLoopSec = 20.f;     // per track (8 stereo tracks with their undo copies: ~120 MB at 48 kHz)
+const float kLoopSec = 20.f;
 const float kTempoFree = 39.f;
 const char* const kStateName[6] = {"EMPTY", "REC", "PLAY", "REPLACE", "STOP", "ONCE"};
 const char* const kClockDivName[3] = {"1/16 (MTX steps)", "1/8", "1/4 (beats)"};
 const int kLenN = 7;
 const char* const kLenName[kLenN] = {"FREE", "1 BT", "2 BT", "1 BAR", "2 BAR", "4 BAR", "8 BAR"};
 const int kLenBeats[kLenN] = {0, 1, 2, 4, 8, 16, 32};
-// MON selected (the inputs heard): its button, LED and the screen's amber readouts turn cyan
-// POLISH LOOK (Dec 16 2026): MON lit is the one orange too (was cyan)
+
 inline NVGcolor monCyan(int a = 255) { return oled::shift(nvgRGBA(0xff, 0x7a, 0x00, (unsigned char)a)); }
-// a track while it monitors: cyan, light to dark across the tracks as their own colours run yellow to red
-const NVGcolor kMonRamp[8] = {   // POLISH LOOK: one orange (was a cyan ramp)
+
+const NVGcolor kMonRamp[8] = {
     nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00),
     nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00), nvgRGB(0xff, 0x7a, 0x00)};
 
-// TRACK COLOURS (Dec 17 2026, Nick approved the mock-up): each track its own colour (wave, dot, number, the stripe
-// under its LED meter); the level strips are LED meters in the studio colours (green, yellow, orange, red)
 inline NVGcolor loopTrackCol(int t, int a = 255) {
     static const unsigned char c[8][3] = {{0xff, 0x7a, 0x00}, {0xff, 0xcc, 0x33}, {0x66, 0xe6, 0x73}, {0x4c, 0xcc, 0xff},
                                           {0x99, 0x80, 0xff}, {0xff, 0x66, 0xb3}, {0xff, 0x4d, 0x40}, {0xd6, 0xd6, 0xd6}};
@@ -62,14 +40,13 @@ inline NVGcolor loopLedCol(float db) {
     return db > -1.f ? nvgRGB(255, 51, 38) : db > -6.f ? nvgRGB(255, 122, 0) : db > -18.f ? nvgRGB(255, 217, 51) : nvgRGB(64, 217, 102);
 }
 
-// TEMPO: 40 .. 240 BPM, with FREE (no grid: the loops run free) at the bottom
 struct LoopTempoQuantity : ParamQuantity {
     std::string getDisplayValueString() override {
         float v = getValue();
         return v < kTempoFree + 0.5f ? "Free (no grid)" : string::f("%.0f BPM", v);
     }
 };
-// LEN: beats to record (with a tempo); 0 = until REC / PLAY again
+
 struct LoopLenQuantity : ParamQuantity {
     std::string getDisplayValueString() override {
         int v = (int)getValue();
@@ -79,87 +56,82 @@ struct LoopLenQuantity : ParamQuantity {
     }
 };
 
-struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its scene, plays its loops, mutes it
+struct SynTHBloKLoop : Module, songlink::Member {
     enum ParamId { SEL_PARAM, REC_PARAM, PLAY_PARAM, ONCE_PARAM, UNDO_PARAM, CLEAR_PARAM, COUNTIN_PARAM, TEMPO_PARAM,
                    MASTER_PARAM, ENUMS(LEN_PARAM, kTracks), ENUMS(GAIN_PARAM, kTracks), ENUMS(MON_PARAM, kTracks),
                    ENUMS(LEVEL_PARAM, kTracks), MIDI_ON_PARAM, PAGE_PARAM, ENUMS(MUTE_PARAM, kTracks), RUN_PARAM, RESET_PARAM,
                    STRIP_PARAM, IN_MUTE_PARAM, REC_ALL_PARAM, CHOP_PARAM, CLEAR_ALL_PARAM, PLAY_ALL_PARAM, PAD_MODE_PARAM,
-                   // (Dec 3 2026, MIDI-MAP: the panel's own buttons as params, appended so older patches line up)
+
                    MM_TRACK_PARAM, MM_MUTE_PARAM = MM_TRACK_PARAM + 8, MM_CHOP_PARAM = MM_MUTE_PARAM + 8, MM_IN_PARAM = MM_CHOP_PARAM + 2, MM_RAND_PARAM = MM_IN_PARAM + 2, MM_PAD_PARAM = MM_RAND_PARAM + 1,
-                   MM_SCENE_PARAM = MM_PAD_PARAM + 64,   // (Dec 3 2026: the scene cells U1-U8, then STORE)
-                   MM_RUN_PARAM = MM_SCENE_PARAM + 9,   // (Dec 3 2026: RUN as a press)
+                   MM_SCENE_PARAM = MM_PAD_PARAM + 64,
+                   MM_RUN_PARAM = MM_SCENE_PARAM + 9,
                    PARAMS_LEN = MM_RUN_PARAM + 1 };
-    // REC .. CLEAR jacks: mono = the selected track; poly = channel n plays track n
+
     enum InputId { ENUMS(IN_INPUT, kTracks), CLOCK_INPUT, REC_INPUT, PLAY_INPUT, ONCE_INPUT, UNDO_INPUT, CLEAR_INPUT,
                    RUN_INPUT, RESET_INPUT, INPUTS_LEN };
     enum OutputId { ENUMS(OUT_OUTPUT, kTracks), MIX_L_OUTPUT, MIX_R_OUTPUT, OUTPUTS_LEN };
     enum LightId { LIGHTS_LEN };
 
     EchoLooper loop[kTracks];
-    bool stereo[kTracks] = {};   // the track holds a stereo recording
+    bool stereo[kTracks] = {};
     int prevSt[kTracks] = {};
     float gainSm[kTracks], levelSm[kTracks], muteSm[kTracks], inPk[kTracks] = {}, outPk[kTracks] = {}, playPk[kTracks] = {};
-    // RUN stops every playing loop (and starts them again, on the beat); RESET plays them all from the top
+
     bool running = true, wasPlaying[kTracks] = {}, restartReq = false;
     float resetFlash = 0.f;
     dsp::SchmittTrigger runTrig, rstTrig, rstBtnTrig;
     bool btnPrev[8] = {};
     dsp::SchmittTrigger clockTrig, trig[5][kTracks];
-    // pads: a press jumps the track to that eighth (tempo-locked loops: on the next beat); RAND: at each eighth
-    // the track may play another eighth instead (as many whole beats away, so it stays on the grid)
-    std::atomic<int> padReq{-1};   // track * 8 + eighth, from the UI
+
+    std::atomic<int> padReq{-1};
     int pend[kTracks], lastSlice[kTracks];
-    // GATE (the pads' mode): each track's eighths gated off (bit c: silent there) and accented (louder), as the
-    // playhead's column; a clear sets them back (all on, none accented)
+
     int gateOff[kTracks] = {}, accent[kTracks] = {};
     float gateSm[kTracks];
-    bool randOn[kTracks] = {};   // the lane has a RAND effect (its mode); it plays while randAll is on
-    bool randAll = false;        // RAND (the button, the JAM's GRID): every lane's effect on / off
-    // RAND's mode per track (what a random step does) and its amount (LOW / MED / HIGH: how often)
+    bool randOn[kTracks] = {};
+    bool randAll = false;
+
     enum RandMode { RM_8, RM_16, RM_32, RM_64, RM_STUTTER, RM_BEAT, RM_BAR, RM_ORDER, RM_LEN };
     int randMode[kTracks] = {}, randAmt[kTracks];
-    int rReps[kTracks] = {}, rBack[kTracks] = {};   // a roll's repeats to go; slices to jump back by, to end it
-    // each scene's own RAND set (the lanes' effects), loaded with the scene; [8]: the set with no scene selected
+    int rReps[kTracks] = {}, rBack[kTracks] = {};
+
     bool sRandUsed[9] = {}, sRandOn[9][kTracks] = {};
     int sRandMode[9][kTracks] = {}, sRandAmt[9][kTracks] = {};
-    int clockDiv = 0, clockCount = 0;   // clock pulse = 1/16, 1/8 or 1/4
+    int clockDiv = 0, clockCount = 0;
     float sinceClock = 10.f, clockPeriod = 0.f, sinceBeatClk = 10.f, clkBeat = 0.f, beatPhase = 0.f;
     float masterSm = 1.f;
-    // for the display
+
     float beatNow = 0.f;
-    int source = 0;   // 0 free, 1 the TEMPO knob, 2 clock
+    int source = 0;
     float blink = 0.f, recFlash = 0.f, playFlash = 0.f, onceFlash = 0.f, allRecFlash = 0.f, allPlayFlash = 0.f;
-    // scenes U1-U8: which tracks played as each was stored (bit t; kept, no longer recalled); a click asks the
-    // audio thread to switch
+
     int sceneMask[8] = {};
     bool sceneUsed[8] = {};
     int curScene = -1;
-    // CHOP: a chopped track repeats rollLen samples from rollStart; ghost is where it would be unchopped (it
-    // goes on in time, and the loop carries on from there when the chop ends)
+
     int ghost[kTracks] = {}, rollStart[kTracks] = {}, rollLen[kTracks] = {};
     bool chopped[kTracks] = {};
-    int dubN[kTracks] = {};   // samples written by the replace now running
-    bool takeClosed = false;  // a take closed: back to LVL once none is recording or waiting to
-    bool replacing[kTracks] = {};   // a playing loop waits for its new take (a cancel lets it play on)
-    int waveZoom = 1;   // the screen's lanes: x1 (whole loops) .. x32 (following the playhead); UI only
-    // the lanes' VIEW (UI only): 0 smooth wave, 1 static spectrum (the whole loop's, measured as a take closes),
-    // 2 live spectrum, 3 live scope; LVL and MON each keep their own ([1]: MON)
+    int dubN[kTracks] = {};
+    bool takeClosed = false;
+    bool replacing[kTracks] = {};
+    int waveZoom = 1;
+
     int laneViews[2] = {};
     int& laneView() { return laneViews[hearIn() ? 1 : 0]; }
-    // what leaves each track (mono), the last kScope samples, for the live views
+
     enum { kScope = 2048 };
     float scope[kTracks][kScope] = {};
     std::atomic<int> scopeW{0};
-    int takeGen[kTracks] = {};   // counts each new loop (a take closes, a clear): the static spectrum is measured again
-    bool doneMon[kTracks] = {}, wasHear = false;   // a take closed while MON was selected (cleared as MON is selected)
-    bool autoMon = true;   // a closed take turns its track's input monitor off; REC turns it back on
-    float listenSm[kTracks] = {};   // 1 = the inputs heard in place of the loops (MON selected)
+    int takeGen[kTracks] = {};
+    bool doneMon[kTracks] = {}, wasHear = false;
+    bool autoMon = true;
+    float listenSm[kTracks] = {};
     bool storeArm = false;
     std::atomic<int> sceneReq{-1};
-    // the JAM
+
     midi::InputQueue midiIn;
     midi::Output midiOut;
-    gridctl::Port ctl;   // which grid controller (GridPort.hpp): JAM bytes pass straight through
+    gridctl::Port ctl;
     jamown::Link jam;
     bool slowSend = false, muteHeld = false, soloHeld = false;
     int lastLed[kNumLed];
@@ -168,8 +140,8 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
 
     SynTHBloKLoop() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
-        configButton(MM_RUN_PARAM, "Run: press to start / stop"); paramQuantities[MM_RUN_PARAM]->randomizeEnabled = false; paramQuantities[MM_RUN_PARAM]->resetEnabled = false;   // (Dec 3 2026)
-        // (Dec 3 2026) MIDI-MAP / MIDI-CAT can learn the panel buttons, pads and strips
+        configButton(MM_RUN_PARAM, "Run: press to start / stop"); paramQuantities[MM_RUN_PARAM]->randomizeEnabled = false; paramQuantities[MM_RUN_PARAM]->resetEnabled = false;
+
         for (int i = 0; i < 8; i++) {
             configButton(MM_TRACK_PARAM + i, string::f("Select track %d", i + 1));
             configButton(MM_MUTE_PARAM + i, string::f("Mute track %d", i + 1));
@@ -182,7 +154,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         for (int k = 0; k < 64; k++) configButton(MM_PAD_PARAM + k, string::f("Pad: track %d, eighth %d", k / 8 + 1, k % 8 + 1));
         for (int i = MM_TRACK_PARAM; i < PARAMS_LEN; i++) { paramQuantities[i]->randomizeEnabled = false; paramQuantities[i]->resetEnabled = false; }
         songlink::join(this, this, "LOOP", 8, true);
-        songFollowSetup(CLOCK_INPUT, RUN_PARAM);   // SONG CLOCK: a COMPOSER starts / stops its loops while CLOCK is unpatched
+        songFollowSetup(CLOCK_INPUT, RUN_PARAM);
         configParam(SEL_PARAM, 0.f, kTracks - 1, 0.f, "Selected track", "", 0.f, 1.f, 1.f);
         getParamQuantity(SEL_PARAM)->snapEnabled = true;
         configButton(REC_PARAM, "Record / replace (selected track)");
@@ -246,11 +218,10 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         configOutput(MIX_R_OUTPUT, "Mix right");
         for (int t = 0; t < kTracks; t++) {
             loop[t].init(APP->engine->getSampleRate(), kLoopSec);
-            loop[t].replace = true;   // REC on a playing loop writes over it (as MATRIX-ECHO)
+            loop[t].replace = true;
         }
     }
 
-    // a new sample rate: each loop is kept, resampled to it (a take still recording is lost)
     void onSampleRateChange(const SampleRateChangeEvent& e) override {
         for (int t = 0; t < kTracks; t++) {
             EchoLooper& lp = loop[t];
@@ -270,11 +241,9 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         }
     }
 
-    // ---- the loops' audio, kept with the patch: a file per track in its storage folder, written as the patch
-    // is saved (Rack's autosave too, so as Rack closes), read back as it loads ----
     enum { kKeyN = 7 };
-    int savedKey[kTracks][kKeyN];   // the loop each file holds (len -1: none written yet)
-    int loadPlay = -1;              // the tracks playing as the patch was saved (from its JSON; -1: none given)
+    int savedKey[kTracks][kKeyN];
+    int loadPlay = -1;
     bool audioLoaded = false;
     void loopKey(int t, int* k) {
         const EchoLooper& lp = loop[t];
@@ -282,7 +251,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         std::copy(v, v + kKeyN, k);
     }
     std::string loopPath(const std::string& dir, int t) { return system::join(dir, string::f("track%d.loop", t + 1)); }
-    // track t's loop from n samples at srcSr (resampled to the engine's), stopped
+
     void restoreLoop(int t, const float* L, const float* R, int n, float srcSr, bool st2, int beats, int loopBeats,
                      int pl, double beatLen, int layers) {
         EchoLooper& lp = loop[t];
@@ -304,8 +273,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         lp.rebuildPeaks();
         stereo[t] = st2; prevSt[t] = EchoLooper::STOP; takeGen[t]++;
     }
-    // the loops playing as the patch was saved play again (once both the audio and the JSON are in)
-    // (only as the patch loads: a later preset or undo leaves the transport alone)
+
     bool playRestored = false;
     void applyLoadPlay() {
         if (!audioLoaded || loadPlay < 0 || playRestored) return;
@@ -314,8 +282,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         loadPlay = -1;
         playRestored = true;
     }
-    // a file: "SBLP", version, sample rate, samples, stereo, beats, loop beats, play length, layers, beat length
-    // (double), then the left samples and (stereo) the right
+
     void onAdd(const AddEvent& e) override {
         for (int t = 0; t < kTracks; t++) savedKey[t][3] = -1;
         std::string dir;
@@ -340,12 +307,12 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             std::memcpy(L.data(), d.data() + kHead, (size_t)n * 4);
             if (st2) { R.resize((size_t)n); std::memcpy(R.data(), d.data() + kHead + (size_t)n * 4, (size_t)n * 4); }
             restoreLoop(t, L.data(), st2 ? R.data() : L.data(), n, fsr, st2, h[4], h[5], h[6], beatLen, h[7]);
-            if (fsr == loop[t].sr) loopKey(t, savedKey[t]);   // as in the file: no need to write it again
+            if (fsr == loop[t].sr) loopKey(t, savedKey[t]);
         }
         audioLoaded = true;
         applyLoadPlay();
     }
-    // write each loop that changed since its file was written (a take still recording keeps the last one)
+
     void onSave(const SaveEvent& e) override {
         for (int t = 0; t < kTracks; t++) {
             EchoLooper& lp = loop[t];
@@ -386,7 +353,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
     }
 
     int sel() { return clamp((int)std::round(params[SEL_PARAM].getValue()), 0, kTracks - 1); }
-    // the playing length of a track's loop (0: none)
+
     int playLen(int t) const {
         const EchoLooper& lp = loop[t];
         return lp.playLen > 0 ? std::min(lp.playLen, lp.len) : lp.len;
@@ -396,8 +363,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         btnPrev[b] = v;
         return e;
     }
-    // GATE (the pads' mode): a pad gates its eighth on / off, or (acc: right-click) accents it (an accented
-    // eighth plays)
+
     bool gateMode() { return params[PAD_MODE_PARAM].getValue() > 0.5f; }
     void gatePad(int r, int c, bool acc) {
         const int bit = 1 << c;
@@ -409,7 +375,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             if (accent[r] & bit) gateOff[r] &= ~bit;
         }
     }
-    // store to scene k: it is used (and selected) from now, with the tracks playing (or armed to start) noted
+
     void storeScene(int k) {
         int m = 0;
         for (int t = 0; t < kTracks; t++) {
@@ -418,10 +384,9 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             if (on) m |= 1 << t;
         }
         sceneMask[k] = m; sceneUsed[k] = true; curScene = k;
-        loadRand(k);   // its own RAND set: blank until RAND on the screen deals it one
+        loadRand(k);
     }
-    // a scene's RAND set (k < 0: the one with no scene): the lanes' effects now stored in it / loaded from it
-    // (none stored: every lane blank). RAND off keeps them, so RAND on again plays the same.
+
     void saveRand(int k) {
         if (k < 0 || k > 7) k = 8;
         sRandUsed[k] = true;
@@ -437,21 +402,19 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             lastSlice[t] = -1;
         }
     }
-    // a lane's effect changed (its box, its menu, a deal): the selected scene keeps it
+
     void randChanged() { saveRand(curScene); }
-    // select a scene (stored or not): its own RAND set (blank until one is dealt to it). It never starts or
-    // stops a track: what plays is left as it is.
+
     void recallScene(int k) {
         curScene = k;
         loadRand(k);
     }
-    // REC / PLAY / ONCE / UNDO / CLEAR on track t
+
     void act(int t, int b) {
         EchoLooper& lp = loop[t];
         switch (b) {
             case 0:
-                // closing a take on the beat grid: within half a beat after an edge, close at that edge now (and
-                // play on from it), rather than wait for the next one
+
                 if (lp.st == EchoLooper::REC && lp.locked && lp.arm == EchoLooper::A_NONE && lp.curBeat > 0.f
                     && lp.sinceBeat <= 0.5f * lp.curBeat && lp.pos - lp.sinceBeat >= 0.5f * lp.curBeat) {
                     lp.arm = EchoLooper::A_CLOSE;
@@ -461,19 +424,18 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             {
                 bool starting = lp.st != EchoLooper::REC && lp.st != EchoLooper::DUB;
                 bool cancel = lp.arm == EchoLooper::A_REC || lp.arm == EchoLooper::A_DUB;
-                // a replace: REC on a loop records a new take of LEN on the grid, the same as a first take
-                // (all of them start together under ALL 8, each closes at its own LEN)
+
                 if (starting && !cancel && lp.len > 0 && lp.st != EchoLooper::EMPTY) {
                     replacing[t] = lp.st != EchoLooper::STOP;
                     lp.st = EchoLooper::STOP;
                 }
-                // auto monitor: a take about to start opens its monitor and selects MON (the inputs heard)
+
                 if (autoMon && starting && !cancel) {
                     params[MON_PARAM + t].setValue(1.f);
                     params[STRIP_PARAM].setValue(0.f);
                 }
                 lp.press(EchoLooper::B_REC);
-                if (cancel) {   // a second press called it off: a replaced loop plays on, and back to LVL when idle
+                if (cancel) {
                     if (replacing[t] && lp.st == EchoLooper::STOP) lp.press(EchoLooper::B_PLAY);
                     replacing[t] = false;
                     if (autoMon) takeClosed = true;
@@ -486,17 +448,17 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             case 4: lp.clear(); stereo[t] = false; pend[t] = -1; break;
         }
     }
-    // the pads and RAND move a loop that holds audio and is not being recorded
+
     bool movable(int t) const {
         const EchoLooper& lp = loop[t];
         return lp.len > 0 && (lp.st == EchoLooper::PLAY || lp.st == EchoLooper::ONCE || lp.st == EchoLooper::STOP);
     }
-    // play track t from eighth c now (a stopped loop starts)
+
     void jumpTo(int t, int c) {
         EchoLooper& lp = loop[t];
         int L = playLen(t);
         if (L <= 0) return;
-        if (lp.locked && lp.beats > 0 && lp.beatLen > 0.0) {   // on the beat grid: the eighth's first beat
+        if (lp.locked && lp.beats > 0 && lp.beatLen > 0.0) {
             int b = c * std::max(1, lp.loopBeats) / 8;
             lp.beatIdx = b;
             lp.jump(std::min(L - 1, (int)std::llround(b * lp.beatLen)));
@@ -505,12 +467,12 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         lastSlice[t] = randN(t) == 8 ? c : -1;
         chopAnchor(t);
     }
-    // CHOP: track t now plays from where it is: the slice it repeats is the one around it (pads, RAND)
+
     void chopAnchor(int t) {
         ghost[t] = loop[t].pos;
-        if (chopped[t]) chopped[t] = false;   // re-anchored by chopStep()
+        if (chopped[t]) chopped[t] = false;
     }
-    // CHOP, before process(): keep a chopped track inside its slice; at the chop's end go on from the ghost
+
     void chopStep(int t, int n) {
         EchoLooper& lp = loop[t];
         const int L = playLen(t);
@@ -521,7 +483,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             return;
         }
         int rl = std::max(1, (int)((int64_t)L * n / 8));
-        if (!chopped[t] || rl != rollLen[t]) {   // (re)start: the slice of this length the track is in now
+        if (!chopped[t] || rl != rollLen[t]) {
             ghost[t] %= L;
             rollLen[t] = rl;
             rollStart[t] = std::min(ghost[t] / rl * rl, L - rl);
@@ -531,8 +493,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         int to = rollStart[t] + d;
         if (lp.pos != to) lp.jump(to);
     }
-    // RAND: the playhead just entered eighth sl; maybe play another one (whole beats away when on the grid)
-    // the slices RAND steps on (n of the loop): eighths .. sixty-fourths, beats or bars
+
     int randN(int t) const {
         const EchoLooper& lp = loop[t];
         int nb = lp.beats > 0 ? std::max(1, lp.loopBeats) : 4;
@@ -545,25 +506,18 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             default: return 8;
         }
     }
-    // at the start of slice sl (of n), as the track plays on into it. Every mode but ORDER puts something in for
-    // a moment and then goes back to where the loop would be, so the phrase stays where it was:
-    //   1/8, 1/16: maybe another eighth / sixteenth in the same place of the beat (on-beat for on-beat, off for off),
-    //   for one slice; 1/32, 1/64: maybe, from an eighth, a roll of its first 32nd / 64th to the next eighth;
-    //   STUTTER: maybe the sixteenth just played again; BEAT: maybe the beat two away (1 <-> 3, 2 <-> 4) for a beat;
-    //   BAR: maybe another bar for a bar; ORDER: always the eighth before the last (the loop backwards).
-    // On the beat grid a jump of whole beats moves the beat count with it; a shorter one lasts at most to the next
-    // beat, which puts the loop back in place (and ends the variation), so every mode stays in time.
+
     void randStep(int t, int sl, int n) {
         static const float kAmt[3] = {0.18f, 0.35f, 0.6f};
         EchoLooper& lp = loop[t];
         const int m = randMode[t];
         int d = 0;
-        if (rReps[t] > 0) { d = -1; rBack[t]++; rReps[t]--; }      // a roll: the same slice again
-        else if (rBack[t] != 0) { d = rBack[t]; rBack[t] = 0; }    // back to where the loop would be
+        if (rReps[t] > 0) { d = -1; rBack[t]++; rReps[t]--; }
+        else if (rBack[t] != 0) { d = rBack[t]; rBack[t] = 0; }
         else {
             if (!randAll || !randOn[t]) return;
             if (m != RM_ORDER && random::uniform() >= kAmt[clamp(randAmt[t], 0, 2)]) return;
-            auto pick = [&](int step) {   // another slice, a whole number of steps away
+            auto pick = [&](int step) {
                 int k = n / step;
                 if (k < 2) return 0;
                 int r = 1 + std::min(k - 2, (int)(random::uniform() * (k - 1)));
@@ -573,7 +527,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
                 case RM_8: case RM_16: d = pick(2); break;
                 case RM_BAR: d = pick(1); break;
                 case RM_32: case RM_64:
-                    if (sl % (n / 8) == 0) rReps[t] = n / 8 - 1;   // roll from here to the next eighth
+                    if (sl % (n / 8) == 0) rReps[t] = n / 8 - 1;
                     return;
                 case RM_STUTTER: d = -1; break;
                 case RM_BEAT: d = (n >= 4 ? 2 : 1) * (random::uniform() < 0.5f ? 1 : -1); break;
@@ -595,16 +549,13 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         chopAnchor(t);
     }
 
-    // deal every lane a RAND effect that sits with the others: one of a few sets that go together (a groove,
-    // fills, the phrase, glitch, backwards); the busy ones (rolls, STUTTER) on three lanes at most and gentle,
-    // 1/64 and ORDER on one lane at most, one other lane strong, the rest in the middle
     void dealRand() {
         static const int kSets[5][4] = {
-            {RM_8, RM_16, RM_BEAT, RM_8},        // a groove
-            {RM_8, RM_STUTTER, RM_32, RM_16},    // fills
-            {RM_BAR, RM_BEAT, RM_8, RM_BAR},     // the phrase
-            {RM_16, RM_32, RM_64, RM_STUTTER},   // glitch
-            {RM_ORDER, RM_BAR, RM_8, RM_BEAT}};  // backwards
+            {RM_8, RM_16, RM_BEAT, RM_8},
+            {RM_8, RM_STUTTER, RM_32, RM_16},
+            {RM_BAR, RM_BEAT, RM_8, RM_BAR},
+            {RM_16, RM_32, RM_64, RM_STUTTER},
+            {RM_ORDER, RM_BAR, RM_8, RM_BEAT}};
         const int set = std::min(4, (int)(random::uniform() * 5));
         int busy = 0, n64 = 0, nOrder = 0, strong = std::min(kTracks - 1, (int)(random::uniform() * kTracks));
         for (int t = 0; t < kTracks; t++) {
@@ -626,7 +577,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         }
         randChanged();
     }
-    // one RAND effect (mode m) on every lane, each keeping its amount: a pad in RAND on the screen
+
     void setAllRand(int m) {
         for (int t = 0; t < kTracks; t++) {
             randOn[t] = true;
@@ -636,23 +587,20 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         }
         randChanged();
     }
-    // the effect every lane shares (-1: they differ, or one has none)
+
     int sharedRand() const {
         for (int t = 0; t < kTracks; t++)
             if (!randOn[t] || randMode[t] != randMode[0]) return -1;
         return randMode[0];
     }
-    // RAND on / off (the button, the JAM); switched on, the lanes load the selected scene's RAND set (blank until
-    // RAND on the screen deals one)
+
     void toggleRand() {
         randAll = !randAll;
         if (randAll) loadRand(curScene);
     }
 
-    // the strips' state: IN (input gain, input meters) or LVL (track level, meters of the loop playing alone,
-    // without the input monitor): the two never show each other's audio
     bool stripLvl() { return params[STRIP_PARAM].getValue() > 0.5f; }
-    // every loop that holds audio is playing (and there is at least one)
+
     bool allPlaying() const {
         int n = 0;
         for (int t = 0; t < kTracks; t++) {
@@ -663,16 +611,15 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         }
         return n > 0;
     }
-    // the inputs are heard in place of the loops: MON selected (LVL not)
+
     bool hearIn() { return !stripLvl(); }
-    // track t shows as monitoring (cyan): MON selected and its input monitor on (a closed take turns it off)
+
     bool trackMon(int t) { return hearIn() && params[MON_PARAM + t].getValue() > 0.5f; }
-    // track t's lane shows MON (cyan): MON selected and no take of its closed since (REC starts it over)
+
     bool laneMon(int t) { return hearIn() && !doneMon[t]; }
     int stripParam(int t) { return (stripLvl() ? LEVEL_PARAM : GAIN_PARAM) + t; }
     float stripPk(int t) { return stripLvl() ? playPk[t] : inPk[t]; }
 
-    // track t's strip value (input gain or level), -40 .. +6 dB, 1 dB a step (below -40 dB: off)
     void nudgeLevel(int t, int d) {
         ParamQuantity* pq = paramQuantities[stripParam(t)];
         float v = pq->getValue();
@@ -680,7 +627,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         if (db < -40.f) { pq->setValue(d > 0 ? std::pow(10.f, -40.f / 20.f) : 0.f); return; }
         pq->setValue(std::pow(10.f, std::min(db, 6.f) / 20.f));
     }
-    // the selected track's record length, one cell of FREE .. 8 BAR along
+
     void nudgeLen(int d) {
         Param& p = params[LEN_PARAM + sel()];
         int v = (int)std::round(p.getValue()), i = 0;
@@ -689,7 +636,6 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
     }
     void toggle(Param& p) { p.setValue(p.getValue() > 0.5f ? 0.f : 1.f); }
 
-    // ---- the JAM ----
     int curPage() { return clamp((int)params[PAGE_PARAM].getValue(), 1, 6); }
     int padNote(int r, int c) { return std::min(127, 12 * (curPage() - 1) + 56 + c - 8 * r); }
     void sendNote(int n, int vel) { midi::Message m; m.bytes = {0x90, (uint8_t)n, (uint8_t)clamp(vel, 0, 127)}; if (slowSend) std::this_thread::sleep_for(std::chrono::microseconds(400)); ctl.send(midiOut, m, padNote(0, 0)); }
@@ -704,14 +650,12 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
     void onRemove(const RemoveEvent& e) override { if (jam.active) clearLeds(); jamown::release(id); }
     void onBypass(const BypassEvent& e) override { if (jam.active) clearLeds(); jamown::release(id); jam.active = false; }
     void onUnBypass(const UnBypassEvent& e) override { for (int i = 0; i < kNumLed; i++) lastLed[i] = -1; resync = 0.f; }
-    // Rack closing / the module deleted: lights off, paced so the JAM takes every message
+
     ~SynTHBloKLoop() { songlink::leave(this); if (jam.active) { slowSend = true; clearLeds(); } jamown::release(id); }
-    // MATRIX-SONG: its pattern is a scene (U1-U8); PLAY / STOP / ONCE act on every track that holds a loop,
-    // REC records the selected track
+
     int songPatternNow() override { return curScene; }
-    int songJamLed(int idx) override { return idx >= 0 && idx < 64 ? desiredLed(idx) : -1; }   // JAM VIEW (Dec 12 2026)
-    // a section picks a scene: selected as on the panel, and (a stored scene) its tracks start and stop to
-    // match what it noted, so each section brings LOOP's tracks in and out
+    int songJamLed(int idx) override { return idx >= 0 && idx < 64 ? desiredLed(idx) : -1; }
+
     void songSetPattern(int p) override {
         if (p < 0 || p > 7) return;
         recallScene(p);
@@ -745,7 +689,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         if (!down) return;
         int s = sel();
         switch (cc) {
-            case CC_PLAY: if (songplay::pressPlay()) break; act(s, 1); break;   // with a COMPOSER: its RUN (SongPlay.hpp)
+            case CC_PLAY: if (songplay::pressPlay()) break; act(s, 1); break;
             case CC_REC: act(s, 0); break;
             case CC_DUPLICATE: act(s, 2); break;
             case CC_SONG: act(s, 3); break;
@@ -802,7 +746,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             }
         }
     }
-    // what a light should show: 0..63 pads, 64..71 scene, 72..79 strips, 80..87 group, buttons, knob
+
     int desiredLed(int idx) {
         bool bl = blink < 0.125f;
         const int s = sel();
@@ -823,7 +767,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
                 default: return 127;
             }
         }
-        if (idx < 64) {   // as the panel pads
+        if (idx < 64) {
             int r = idx / 8, c = idx % 8;
             const EchoLooper& lp = loop[r];
             if (pend[r] == c) return bl ? kJamWhite : kJamDim[r];
@@ -834,10 +778,10 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             if (lp.len <= 0) return 0;
             int L = playLen(r);
             bool head = pend[r] < 0 && lp.playing() && L > 0 && c == clamp((int)((int64_t)lp.pos * 8 / L), 0, 7);
-            bool off = (gateOff[r] >> c) & 1;   // GATE: an eighth gated off is dark (the playhead dim on it)
+            bool off = (gateOff[r] >> c) & 1;
             if (head) return lp.st == EchoLooper::DUB ? kJamBright[4] : off ? kJamDim[r] : kJamWhite;
             if (off) return 0;
-            return r == s || (accent[r] >> c) & 1 ? kJamBright[r] : kJamDim[r];   // an accent bright on any row
+            return r == s || (accent[r] >> c) & 1 ? kJamBright[r] : kJamDim[r];
         }
         if (idx < 72) { int i = idx - 64; return i == s ? kJamBright[i] : kJamDim[i]; }
         if (idx < 80) return (int)std::round(params[stripParam(idx - 72)].getValue() * 0.5f * 127.f);
@@ -854,7 +798,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         else {
             int cc = kBtnCC[idx - 88];
             sendCC(cc, d);
-            int n = btnNoteFor(cc);   // the same light for the Template 1 Live note, unless a pad has it
+            int n = btnNoteFor(cc);
             if (n >= 0 && n > padNote(0, 7)) sendNote(n, d);
         }
     }
@@ -877,11 +821,10 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         }
     }
 
-    // (Dec 3 2026) MIDI-MAP: the panel buttons are params; a click presses the same param, so only process() acts
     dsp::BooleanTrigger mmTrackTrig[8], mmMuteTrig[8], mmChopTrig[2], mmInTrig[2], mmRandTrig, mmPadTrig[64];
     dsp::BooleanTrigger mmRunTrig;
     void mmPanelParams() {
-        if (mmRunTrig.process(params[MM_RUN_PARAM].getValue() > 0.5f)) params[RUN_PARAM].setValue(params[RUN_PARAM].getValue() > 0.5f ? 0.f : 1.f);   // RUN: a press starts / stops (Dec 3 2026)
+        if (mmRunTrig.process(params[MM_RUN_PARAM].getValue() > 0.5f)) params[RUN_PARAM].setValue(params[RUN_PARAM].getValue() > 0.5f ? 0.f : 1.f);
         for (int i = 0; i < 8; i++) if (mmTrackTrig[i].process(params[MM_TRACK_PARAM + i].getValue() > 0.5f)) params[SEL_PARAM].setValue((float)i);
         for (int i = 0; i < 8; i++) if (mmMuteTrig[i].process(params[MM_MUTE_PARAM + i].getValue() > 0.5f)) params[MUTE_PARAM + i].setValue(params[MUTE_PARAM + i].getValue() > 0.5f ? 0.f : 1.f);
         for (int i = 0; i < 2; i++) if (mmChopTrig[i].process(params[MM_CHOP_PARAM + i].getValue() > 0.5f))
@@ -896,10 +839,10 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         }
     }
     void process(const ProcessArgs& args) override {
-        mmPanelParams();   // (Dec 3 2026) MIDI-MAP: the panel buttons / pads / strips as params
+        mmPanelParams();
         const float sr = args.sampleRate, dt = args.sampleTime;
-        const float songG = songPoll(dt);   // MATRIX-SONG: scene / loop requests, and its mute on every output
-        // the JAM follows the last clicked module (JamOwner.hpp): losing it goes dark, gaining it resends all
+        const float songG = songPoll(dt);
+
         int own = jam.update(id, params[MIDI_ON_PARAM].getValue() > 0.5f);
         if (own > 0) for (int i = 0; i < kNumLed; i++) lastLed[i] = -1;
         else if (own < 0) clearLeds();
@@ -907,7 +850,6 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         else { midi::Message m; while (ctl.pop(midiIn, midiOut, &m, args.frame, padNote(0, 0), false)) {} }
         auto smooth = [&](float& v, float target, float tau) { v += (target - v) * (1.f - std::exp(-dt / tau)); };
 
-        // ---- tempo: the clock, else the TEMPO knob (FREE: no grid) ----
         static const float kPpq[3] = {4.f, 2.f, 1.f};
         const int ppq = (int)kPpq[clockDiv];
         sinceClock += dt;
@@ -916,12 +858,12 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         bool clockEdge = false, pulseBeat = false, restart = false;
         if (clocked && clockTrig.process(inputs[CLOCK_INPUT].getVoltage(), 0.1f, 1.f)) {
             restart = sinceClock >= std::max(2.f, 3.f * clockPeriod);
-            if (restart) clockCount = 0;   // (re)start: a downbeat
+            if (restart) clockCount = 0;
             if (sinceClock < 4.f) clockPeriod = sinceClock;
             sinceClock = 0.f;
             clockEdge = true;
             pulseBeat = clockCount % ppq == 0;
-            if (pulseBeat) {   // the beat from beat pulse to beat pulse: steady under a swung clock
+            if (pulseBeat) {
                 if (!restart && sinceBeatClk < 8.f) clkBeat = sinceBeatClk;
                 sinceBeatClk = 0.f;
             }
@@ -933,12 +875,12 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         float beat = clockOn ? (clkBeat > 0.f ? clkBeat : clockPeriod * kPpq[clockDiv]) : internal ? 60.f / tempo : 0.f;
         source = clockOn ? 2 : internal ? 1 : 0;
         beatNow = beat;
-        // ---- RUN / RESET (the TEMPO knob's beat starts again from them: a downbeat at once) ----
+
         bool kick = false;
         if (runTrig.process(inputs[RUN_INPUT].getVoltage(), 0.1f, 1.f)) toggle(params[RUN_PARAM]);
         const bool run = params[RUN_PARAM].getValue() > 0.5f;
         const bool runStart = run && !running;
-        if (!run && running)   // stop: every playing loop stops now; RUN starts the same ones again
+        if (!run && running)
             for (int t = 0; t < kTracks; t++) {
                 EchoLooper& lp = loop[t];
                 wasPlaying[t] = lp.playing();
@@ -952,7 +894,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         bool rst = rstTrig.process(inputs[RESET_INPUT].getVoltage(), 0.1f, 1.f) | rstBtnTrig.process(params[RESET_PARAM].getValue());
         if (rst) {
             resetFlash = 0.15f;
-            kick = restartReq = true;   // on the grid: from the top on this (or, clocked, the next) beat
+            kick = restartReq = true;
             clockCount = 0;
             for (int t = 0; t < kTracks; t++) {
                 EchoLooper& lp = loop[t];
@@ -970,20 +912,19 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             else if (beatPhase >= beat) { beatPhase -= beat; beatEdge = true; }
         }
         beatEdge = beatEdge && beat > 0.f;
-        if (runStart)   // start the loops RUN stopped, on the grid (as PLAY does)
+        if (runStart)
             for (int t = 0; t < kTracks; t++) {
                 EchoLooper& lp = loop[t];
                 if (wasPlaying[t] && lp.len > 0 && lp.st == EchoLooper::STOP && lp.arm == EchoLooper::A_NONE) lp.press(EchoLooper::B_PLAY);
                 wasPlaying[t] = false;
             }
 
-        // ---- every track on the beat grid ----
         const float bs = beat > 0.f ? beat * sr : 0.f;
         const int countIn = clamp((int)std::round(params[COUNTIN_PARAM].getValue()), 0, 4);
         for (int t = 0; t < kTracks; t++) {
             EchoLooper& lp = loop[t];
             lp.tempoBeat = bs; lp.countIn = countIn; lp.gridBeats = 1;
-            // a chopped loop: the beat grid's realignment goes to the ghost, not to the playhead
+
             const int p0 = lp.pos, x0 = lp.xf, xp0 = lp.xfPos;
             const bool wasChop = chopped[t];
             lp.sync(beatEdge, beatEdge, bs, (restart || restartReq) && beatEdge);
@@ -994,7 +935,6 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         }
         if (beatEdge) restartReq = false;
 
-        // ---- the transport cells act on the selected track, the jacks on it or (poly) on every track ----
         const int s = sel();
         EchoLooper& L = loop[s];
         for (int b = 0; b < 5; b++) {
@@ -1005,11 +945,11 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             else for (int t = 0; t < std::min(ch, kTracks); t++)
                 if (trig[b][t].process(in.getVoltage(t), 0.1f, 1.f)) act(t, b);
         }
-        // ALL (inside REC): REC on every track, as if pressed on each (each take closes at its own LEN, plays)
+
         if (edge(5, REC_ALL_PARAM)) for (int t = 0; t < kTracks; t++) act(t, 0);
-        // ALL (inside CLEAR): CLEAR on every track
+
         if (edge(6, CLEAR_ALL_PARAM)) for (int t = 0; t < kTracks; t++) act(t, 4);
-        // ALL (inside PLAY): every loop that is not playing starts (on the grid); all playing: they all stop
+
         if (edge(7, PLAY_ALL_PARAM)) {
             bool allOn = allPlaying();
             for (int t = 0; t < kTracks; t++) {
@@ -1021,13 +961,13 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         }
         int rq = sceneReq.exchange(-1);
         if (rq >= 0 && rq < 8) recallScene(rq);
-        // ---- pads: jump now, or on the next beat when on the grid ----
+
         int pr = padReq.exchange(-1);
         if (pr >= 0) {
             int t = clamp(pr / 8, 0, kTracks - 1), c = pr % 8;
             if (movable(t)) {
                 const EchoLooper& lp = loop[t];
-                if (lp.locked && lp.beats > 0) pend[t] = pend[t] == c ? -1 : c;   // a second press cancels
+                if (lp.locked && lp.beats > 0) pend[t] = pend[t] == c ? -1 : c;
                 else jumpTo(t, c);
             }
         }
@@ -1036,13 +976,12 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             if (!movable(t) || !loop[t].locked) pend[t] = -1;
             else if (beatEdge) { jumpTo(t, pend[t]); pend[t] = -1; }
         }
-        // LEN: every new take (with a tempo) records that many beats, then plays; FREE records until REC / PLAY
+
         for (int t = 0; t < kTracks; t++) {
             loop[t].setLoopBeats(0);
             loop[t].recBeats = std::max(0, (int)std::round(params[LEN_PARAM + t].getValue()));
         }
 
-        // ---- audio (internal units: +-1 = +-5 V) ----
         float mixL = 0.f, mixR = 0.f;
         const float pkFall = std::exp(-dt / 0.3f);
         const int chopN = clamp((int)std::round(params[CHOP_PARAM].getValue()), 1, 8);
@@ -1062,17 +1001,17 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             lp.process(iL, iR, oL, oR);
             if (chopped[t]) { int Lc = playLen(t); ghost[t] = Lc > 0 ? (ghost[t] + 1) % Lc : 0; }
             else ghost[t] = lp.pos;
-            // a new take is mono or stereo as its input; replacing with a stereo input makes it stereo
+
             if (lp.st == EchoLooper::REC && prevSt[t] != EchoLooper::REC) { stereo[t] = ch > 1; replacing[t] = false; }
             if ((lp.st == EchoLooper::REC || lp.st == EchoLooper::DUB) && ch > 1) stereo[t] = true;
             if (lp.st == EchoLooper::EMPTY) stereo[t] = false;
-            // a replace (REC on a playing loop) ends by itself once it has written over the whole loop
+
             if (lp.st == EchoLooper::DUB) {
                 if (prevSt[t] != EchoLooper::DUB) dubN[t] = 0;
                 int Ld = playLen(t);
                 if (Ld > 0 && ++dubN[t] >= Ld) lp.st = EchoLooper::PLAY;
             }
-            // auto monitor-off: a take (or overdub) just closed into a loop
+
             bool wasRec = prevSt[t] == EchoLooper::REC || prevSt[t] == EchoLooper::DUB;
             if (autoMon && wasRec && lp.st != EchoLooper::REC && lp.st != EchoLooper::DUB && lp.len > 0) {
                 params[MON_PARAM + t].setValue(0.f);
@@ -1084,7 +1023,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             if (wasRec && lp.st != EchoLooper::REC && lp.st != EchoLooper::DUB && lp.len > 0) doneMon[t] = true;
             if ((lp.st == EchoLooper::REC || lp.st == EchoLooper::DUB) && !wasRec) doneMon[t] = false;
             prevSt[t] = lp.st;
-            // the eighth now playing; RAND may move on from it as it starts
+
             int Lt = playLen(t), rn = randN(t);
             if (lp.playing() && Lt > 0 && lp.st != EchoLooper::DUB) {
                 int sl = clamp((int)((int64_t)lp.pos * rn / Lt), 0, rn - 1);
@@ -1092,12 +1031,12 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
                     int was = lastSlice[t];
                     lastSlice[t] = sl;
                     if (was >= 0 && sl == (was + 1) % rn && pend[t] < 0) randStep(t, sl, rn);
-                    else rReps[t] = rBack[t] = 0;   // moved by something else (the beat, a pad): the variation is over
+                    else rReps[t] = rBack[t] = 0;
                 }
             } else { lastSlice[t] = -1; rReps[t] = rBack[t] = 0; }
             smooth(levelSm[t], params[LEVEL_PARAM + t].getValue(), 0.01f);
             smooth(muteSm[t], params[MUTE_PARAM + t].getValue() > 0.5f ? 0.f : 1.f, 0.004f);
-            // GATE: the loop silent on an eighth gated off, louder (+6 dB) on an accented one (a short fade, no click)
+
             float gt = 1.f;
             if (lp.playing() && lp.st != EchoLooper::DUB && Lt > 0) {
                 int gc = clamp((int)((int64_t)lp.pos * 8 / Lt), 0, 7);
@@ -1105,10 +1044,10 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             }
             smooth(gateSm[t], gt, 0.001f);
             oL *= gateSm[t]; oR *= gateSm[t];
-            // MON selected: the loop fades out and the input in
+
             smooth(listenSm[t], hearIn() ? 1.f : 0.f, 0.004f);
             oL *= 1.f - listenSm[t]; oR *= 1.f - listenSm[t];
-            // the loop alone (no input monitor), as it leaves the track
+
             float pg = levelSm[t] * muteSm[t];
             playPk[t] = std::max(std::max(std::fabs(oL * pg), std::fabs(oR * pg)), playPk[t] * pkFall);
             bool mon = params[MON_PARAM + t].getValue() > 0.5f;
@@ -1128,7 +1067,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             mixL += oL; mixR += oR;
         }
         scopeW = (sw + 1) & (kScope - 1);
-        // auto monitor-off: once the last take (or replace) has closed, back from MON to LVL (the loops heard)
+
         if (takeClosed) {
             bool busy = false;
             for (int t = 0; t < kTracks; t++) {
@@ -1138,7 +1077,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             }
             if (!busy) { params[STRIP_PARAM].setValue(1.f); takeClosed = false; }
         }
-        // master: gain, then a soft ceiling from 8 V (never past 10 V)
+
         smooth(masterSm, params[MASTER_PARAM].getValue(), 0.01f);
         auto outCeil = [](float v) {
             float a = std::fabs(v);
@@ -1148,7 +1087,6 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         outputs[MIX_R_OUTPUT].setVoltage(outCeil(5.f * mixR * masterSm));
         songMeter(outputs[MIX_L_OUTPUT].getVoltage(), outputs[MIX_R_OUTPUT].getVoltage());
 
-        // the selected track's cells: lit with its state; an armed action blinks until the grid edge
         blink += dt;
         if (blink >= 0.25f) blink -= 0.25f;
         float bl = blink < 0.125f ? 1.f : 0.f;
@@ -1158,10 +1096,10 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         playFlash = st == EchoLooper::PLAY || st == EchoLooper::DUB ? 1.f : 0.f;
         onceFlash = st == EchoLooper::ONCE ? 1.f : 0.f;
         if (a == EchoLooper::A_REC || a == EchoLooper::A_DUB) recFlash = bl;
-        if (L.counting()) recFlash = L.sinceBeat < 0.25f * L.tempoBeat ? 1.f : 0.f;   // the count: lit on each beat
+        if (L.counting()) recFlash = L.sinceBeat < 0.25f * L.tempoBeat ? 1.f : 0.f;
         if (a == EchoLooper::A_CLOSE || a == EchoLooper::A_PLAY || a == EchoLooper::A_STOP) playFlash = bl;
         if (a == EchoLooper::A_CLOSE_ONCE || a == EchoLooper::A_ONCE) onceFlash = bl;
-        // ALL: lit while every track records, blinking while every track is recording or waiting to
+
         int nRec = 0, nArm = 0;
         for (int t = 0; t < kTracks; t++) {
             const EchoLooper& lp = loop[t];
@@ -1169,7 +1107,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
             else if (lp.arm == EchoLooper::A_REC || lp.arm == EchoLooper::A_DUB) nArm++;
         }
         allRecFlash = nRec == kTracks ? 1.f : nRec + nArm == kTracks ? bl : 0.f;
-        // PLAY ALL: lit while every loop plays
+
         allPlayFlash = allPlaying() ? 1.f : 0.f;
         if (jam.active) processJamLeds(args);
     }
@@ -1192,7 +1130,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         for (int t = 0; t < kTracks; t++) { rm += (char)('0' + randMode[t]); ra += (char)('0' + randAmt[t]); }
         json_object_set_new(root, "randMode", json_string(rm.c_str()));
         json_object_set_new(root, "randAmt", json_string(ra.c_str()));
-        json_t* sr = json_array();   // each scene's RAND set (and the one with none): per lane its mode ('-': none), amount
+        json_t* sr = json_array();
         for (int k = 0; k < 9; k++) {
             std::string v;
             for (int t = 0; t < kTracks; t++) {
@@ -1203,10 +1141,10 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         }
         json_object_set_new(root, "sceneRand", sr);
         json_object_set_new(root, "autoMon", json_boolean(autoMon));
-        int playing = 0;   // the loops playing, to play again as the patch loads (their audio: onSave)
+        int playing = 0;
         for (int t = 0; t < kTracks; t++) if (loop[t].st == EchoLooper::PLAY || loop[t].st == EchoLooper::DUB) playing |= 1 << t;
         json_object_set_new(root, "playing", json_integer(playing));
-        json_t* go = json_array();   // each track's eighths gated off, and accented (bit c: eighth c)
+        json_t* go = json_array();
         json_t* ac = json_array();
         for (int t = 0; t < kTracks; t++) { json_array_append_new(go, json_integer(gateOff[t])); json_array_append_new(ac, json_integer(accent[t])); }
         json_object_set_new(root, "gateOff", go);
@@ -1240,7 +1178,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
                 }
             }
         if (json_t* j = json_object_get(root, "randAll")) randAll = json_boolean_value(j);
-        else { randAll = false; for (int t = 0; t < kTracks; t++) randAll = randAll || randOn[t]; }   // older patches
+        else { randAll = false; for (int t = 0; t < kTracks; t++) randAll = randAll || randOn[t]; }
         const char* rm = json_string_value(json_object_get(root, "randMode"));
         const char* ra = json_string_value(json_object_get(root, "randAmt"));
         for (int t = 0; t < kTracks; t++) {
@@ -1252,7 +1190,7 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
         json_t* go = json_object_get(root, "gateOff");
         json_t* ac = json_object_get(root, "accent");
         for (int t = 0; t < kTracks; t++) {
-            gateOff[t] = (int)json_integer_value(json_array_get(go, t)) & 0xff;   // (none saved: 0, all on)
+            gateOff[t] = (int)json_integer_value(json_array_get(go, t)) & 0xff;
             accent[t] = (int)json_integer_value(json_array_get(ac, t)) & 0xff;
         }
         if (json_t* j = json_object_get(root, "in")) midiIn.fromJson(j);
@@ -1262,35 +1200,27 @@ struct SynTHBloKLoop : Module, songlink::Member {   // MATRIX-SONG picks its sce
 
 typedef SynTHBloKLoop LP;
 
-// POLISH LOOK (Dec 16 2026, Nick's approved mock-up Loop_polish_v1, mocks/POLISH_STANDARD.md): MTX-DRUM's look, see
-// PolishTheme.hpp: one orange (#ff7a00) for lit / selected / on things, value arcs and strip fills; everything else neutral
-// grey; no outlines or frames. Same layout, params, clicks and menus as before.
 #include "PolishTheme.hpp"
-static const NVGcolor kPlLab = nvgRGB(0xbb, 0xbb, 0xbb);    // idle button labels
-static const NVGcolor kPlDark = nvgRGB(0x10, 0x10, 0x10);   // dark label on an orange button
-static const NVGcolor kPlMini = nvgRGB(0x45, 0x45, 0x4a);   // small unlit boxes on a grey tag / cells inside cells
+static const NVGcolor kPlLab = nvgRGB(0xbb, 0xbb, 0xbb);
+static const NVGcolor kPlDark = nvgRGB(0x10, 0x10, 0x10);
+static const NVGcolor kPlMini = nvgRGB(0x45, 0x45, 0x4a);
 
-// ------------------------------------------------------------ widgets ------------------------------------------------------------
+const NVGcolor kRecRed = nvgRGB(0xff, 0x7a, 0x00);
 
-// (the JAM colours kPatColor / kPatOnColor / kIdle and drawColorButton are shared: Matrix8_ui.hpp)
-const NVGcolor kRecRed = nvgRGB(0xff, 0x7a, 0x00);   // POLISH LOOK: recording is the one orange too (was red)
-
-// The module browser's preview: tracks 1-5 hold loops, 1-3 playing.
 bool previewHas(int t) { return t < 5; }
 float previewPeak(int t, int c) {
     float ph = (float)(c % 12) / 12.f;
     return (0.25f + 0.6f * std::exp(-ph * (3.f + t))) * (0.7f + 0.3f * std::sin(0.7f * c + t));
 }
 
-// Track 1-8: picks the track the screen and transport work on.
-struct LTrackBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+struct LTrackBtn : app::ParamWidget {
     LP* mod = NULL;
     int t = 0;
     void draw(const DrawArgs& args) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         char lab[2] = {(char)('1' + t), 0};
-        nztBankButton(args, box.size, t, mod ? mod->sel() == t : t == 0, lab, 11.f);   // BANK COLOURS (Dec 17 2026): the track keys in their row colours
-        ParamWidget::draw(args);   // MIDI-MAP indicator
+        nztBankButton(args, box.size, t, mod ? mod->sel() == t : t == 0, lab, 11.f);
+        ParamWidget::draw(args);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
@@ -1298,24 +1228,19 @@ struct LTrackBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can le
             e.consume(this);
         }
     }
-    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }   // process() acts
+    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }
     void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-// A grid pad: row = track, column = an eighth of its loop. A loop lights its row dim, the playing eighth
-// bright; a take being recorded fills its row red as it goes (blinks while recording free). Click: select the
-// track and play from that eighth (on the next beat when on the grid: the pad blinks until then). GATE (the pads'
-// mode): click gates the eighth on / off, right-click accents it; an eighth gated off is dark, an accented one
-// has a bright core (in either mode).
-struct LPad : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+struct LPad : app::ParamWidget {
     LP* mod = NULL;
     int r = 0, c = 0;
     void draw(const DrawArgs& args) override {
-        NztAccentOff fireOff; const int fireP = clamp(r, 0, 7);   // BANK COLOURS (Dec 17 2026, Nick): the pads take the track's colour; empty pads softly lit, hits bright with a glow
-        const NVGcolor kIdle = nvgLerpRGBA(oled::idle(), nztBankCol(fireP), 0.16f);   // POLISH LOOK: one orange on every row, unlit = filled grey, no outline
+        NztAccentOff fireOff; const int fireP = clamp(r, 0, 7);
+        const NVGcolor kIdle = nvgLerpRGBA(oled::idle(), nztBankCol(fireP), 0.16f);
         NVGcolor onCol = nvgLerpRGBA(nztBankCol(fireP), nvgRGB(0xff, 0xff, 0xff), 0.15f);
-        if (mod && mod->params[LP::MUTE_PARAM + r].getValue() > 0.5f) onCol = nvgLerpRGBA(kIdle, onCol, 0.35f);   // muted: faded
+        if (mod && mod->params[LP::MUTE_PARAM + r].getValue() > 0.5f) onCol = nvgLerpRGBA(kIdle, onCol, 0.35f);
         bool has = false, head = false, rec = false, sel = false;
         if (mod && mod->pend[r] == c && mod->blink < 0.125f) head = true;
         if (!mod) {
@@ -1344,24 +1269,24 @@ struct LPad : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn i
         nvgFillColor(args.vg, fill);
         nvgFill(args.vg);
         (void) sel;
-        if (has && acc && !rec) {   // accent: a bright core, as on MATRIX-DRUM and MATRIX-DUO
+        if (has && acc && !rec) {
             float m = box.size.x * 0.3f;
             nvgBeginPath(args.vg);
             nvgRoundedRect(args.vg, m, m, box.size.x - 2.f * m, box.size.y - 2.f * m, 0.8f);
             nvgFillColor(args.vg, nvgLerpRGBA(onCol, nvgRGB(0xff, 0xf4, 0xd0), 0.75f));
             nvgFill(args.vg);
         }
-        ParamWidget::draw(args);   // MIDI-MAP indicator
+        ParamWidget::draw(args);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.action != GLFW_PRESS || (e.button != GLFW_MOUSE_BUTTON_LEFT && e.button != GLFW_MOUSE_BUTTON_RIGHT)) return;
         bool gate = mod && mod->gateMode();
         if (e.button == GLFW_MOUSE_BUTTON_RIGHT && !gate) return;
-        if (e.button == GLFW_MOUSE_BUTTON_RIGHT) { if (mod) { mod->params[LP::SEL_PARAM].setValue((float)r); mod->gatePad(r, c, true); } }   // gate accent: mouse only
+        if (e.button == GLFW_MOUSE_BUTTON_RIGHT) { if (mod) { mod->params[LP::SEL_PARAM].setValue((float)r); mod->gatePad(r, c, true); } }
         else mmPress();
         e.consume(this);
     }
-    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }   // process() acts
+    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }
     void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
@@ -1371,10 +1296,8 @@ const char* const kRandModeName[LP::RM_LEN] = {"1/8: another eighth for an eight
     "STUTTER: the sixteenth just played again", "BEAT: the beat two away, for a beat", "BAR: another bar, for a bar",
     "ORDER: the eighths backwards"};
 
-// RAND's modes as the screen labels them
 const char* const kRandLabel[LP::RM_LEN] = {"1/8", "1/16", "1/32", "1/64", "STU", "BEA", "BAR", "ORD"};
 
-// RAND's menu for track s: its mode and amount
 void randMenu(LP* m, int s) {
     Menu* menu = createMenu();
     menu->addChild(createMenuLabel(string::f("Track %d RAND", s + 1)));
@@ -1389,14 +1312,12 @@ void randMenu(LP* m, int s) {
                                            [=]() { m->randAmt[s] = i; m->randChanged(); }));
 }
 
-// RAND (green, as on the JAM): the selected track shuffles its loop as it plays (lit while on). Right-click: its
-// mode and amount.
-struct LRandBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+struct LRandBtn : app::ParamWidget {
     LP* mod = NULL;
     void draw(const DrawArgs& args) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         bool on = mod ? mod->randAll : false;
-        nvgBeginPath(args.vg);   // POLISH LOOK: orange while on, filled grey else, no outline (was green)
+        nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.4f);
         nvgFillColor(args.vg, on ? oled::acc() : oled::idle());
         nvgFill(args.vg);
@@ -1407,7 +1328,7 @@ struct LRandBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can lea
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgFillColor(args.vg, on ? kPlDark : kPlLab);
         nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, "RAND", NULL);
-        ParamWidget::draw(args);   // MIDI-MAP indicator
+        ParamWidget::draw(args);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
@@ -1419,27 +1340,25 @@ struct LRandBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can lea
             e.consume(this);
         }
     }
-    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }   // process() acts
+    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }
     void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-// CHOP: set it to n eighths (1 .. 8), or step it
 int chopGet(LP* m) { return m ? clamp((int)std::round(m->params[LP::CHOP_PARAM].getValue()), 1, 8) : 8; }
 void chopSet(LP* m, int n) { if (m) m->params[LP::CHOP_PARAM].setValue((float)clamp(n, 1, 8)); }
 void stepChop(LP* m, int d) { chopSet(m, chopGet(m) + d); }
 
-// Up / down arrow: CHOP longer / shorter.
-struct LArrowBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+struct LArrowBtn : app::ParamWidget {
     LP* mod = NULL;
     bool up = true;
     void draw(const DrawArgs& args) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.4f);
         nvgFillColor(args.vg, oled::offFill());
-        nvgFill(args.vg);   // POLISH LOOK: no outline
+        nvgFill(args.vg);
         float cx = W * 0.5f, cy = H * 0.5f, s = std::min(W, H) * 0.28f;
         nvgBeginPath(args.vg);
         if (up) { nvgMoveTo(args.vg, cx - s, cy + s * 0.7f); nvgLineTo(args.vg, cx + s, cy + s * 0.7f); nvgLineTo(args.vg, cx, cy - s * 0.8f); }
@@ -1447,7 +1366,7 @@ struct LArrowBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can le
         nvgClosePath(args.vg);
         nvgFillColor(args.vg, oled::amber());
         nvgFill(args.vg);
-        ParamWidget::draw(args);   // MIDI-MAP indicator
+        ParamWidget::draw(args);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
@@ -1455,19 +1374,17 @@ struct LArrowBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can le
             e.consume(this);
         }
     }
-    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }   // process() acts
+    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }
     void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-// The CHOP display: the length every loop repeats, in eighths (FULL: none), over 8 segments, 1 at the bottom,
-// filled up to it (the length itself lit). Click a segment: that length; scroll: step.
 struct LChopDisplay : OpaqueWidget {
     LP* module = NULL;
     const float y0 = 19.f;
     float segH() { return (box.size.y - 3.f - y0) / 8.f; }
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
         oled::box(args, W, H);
@@ -1514,16 +1431,14 @@ struct LChopDisplay : OpaqueWidget {
     }
 };
 
-// In the input plate, beside A-H and shaped like them, a pair selecting the strips and what is heard (the lit one):
-// LVL = track levels, the loops heard; MON = input gains, the inputs heard in place of the loops.
-struct LInBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+struct LInBtn : app::ParamWidget {
     LP* mod = NULL;
     int param = 0;
-    bool mute = false;   // (the MON button)
+    bool mute = false;
     void draw(const DrawArgs& args) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         bool on = mod ? (mod->params[param].getValue() > 0.5f) != mute : mute;
-        nvgBeginPath(args.vg);   // POLISH LOOK: orange when lit, filled grey else, no outline (MON was cyan)
+        nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.4f);
         nvgFillColor(args.vg, on ? oled::acc() : oled::idle());
         nvgFill(args.vg);
@@ -1534,7 +1449,7 @@ struct LInBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgFillColor(args.vg, on ? kPlDark : kPlLab);
         nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, mute ? "MON" : "LVL", NULL);
-        ParamWidget::draw(args);   // MIDI-MAP indicator
+        ParamWidget::draw(args);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
@@ -1542,12 +1457,11 @@ struct LInBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn
             e.consume(this);
         }
     }
-    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }   // process() acts
+    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }
     void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-// Between the IN and GAIN titles: lit (amber, as MON) while MON is selected (the inputs heard), dark on LVL.
 struct LMonLed : TransparentWidget {
     LP* module = NULL;
     bool lit() { return !module || module->hearIn(); }
@@ -1558,11 +1472,11 @@ struct LMonLed : TransparentWidget {
         nvgFill(args.vg);
     }
     void draw(const DrawArgs& args) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
-        if (!lit()) dot(args, nvgRGB(0x22, 0x22, 0x24));   // POLISH LOOK: a neutral dark lens
+        NztFireMode fireMode;
+        if (!lit()) dot(args, nvgRGB(0x22, 0x22, 0x24));
     }
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         if (layer == 1 && lit()) {
             nvgBeginPath(args.vg);
             nvgCircle(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, box.size.x * 1.4f);
@@ -1575,16 +1489,15 @@ struct LMonLed : TransparentWidget {
     }
 };
 
-// MUTE (the JAM's A-H), one under each column: mute track 1-8 (lit: muted; it keeps playing and recording, silent at its output and the mix).
-struct LMuteBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+struct LMuteBtn : app::ParamWidget {
     LP* mod = NULL;
     int t = 0;
     void draw(const DrawArgs& args) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         bool on = mod ? mod->params[LP::MUTE_PARAM + t].getValue() > 0.5f : false;
-        // COLOUR PASS (Dec 18 2026, Nick): a muted track lights red, a soft red wash when not muted
+
         nztColourKey(args, box.size, nvgRGB(0xd8, 0x2a, 0x1e), on, "MUTE", 5.5f, false, 0.22f);
-        ParamWidget::draw(args);   // MIDI-MAP indicator
+        ParamWidget::draw(args);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
@@ -1592,13 +1505,11 @@ struct LMuteBtn : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can lea
             e.consume(this);
         }
     }
-    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }   // process() acts
+    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }
     void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-// A level meter as a translucent wash in colour base (the track's), rising in the box (x, y, w, h) from its bottom:
-// -48 .. +6 dB (0 dB = 5 V), faint at the bottom, strongest at the level; red past +4 dB.
 void levelWash(const widget::Widget::DrawArgs& args, float x, float y, float w, float h, float pk, NVGcolor base) {
     float n = clamp((20.f * std::log10(pk + 1e-6f) + 48.f) / 54.f, 0.f, 1.f);
     if (n <= 0.f) return;
@@ -1610,8 +1521,6 @@ void levelWash(const widget::Widget::DrawArgs& args, float x, float y, float w, 
     nvgFill(args.vg);
 }
 
-// Strip (as the JAM strips), in two states: IN, the fill is the input gain; LVL, the track level (unity half
-// way). It rebinds its param to the state. The wash follows: the input level (IN), or the track's output (LVL).
 struct LGainStrip : app::ParamWidget {
     LP* lmodule = NULL;
     int t = 0;
@@ -1624,30 +1533,30 @@ struct LGainStrip : app::ParamWidget {
         return pq ? pq->getValue() * 0.5f : 0.5f;
     }
     void set(float v) { if (ParamQuantity* pq = getParamQuantity()) pq->setValue(clamp(v, 0.f, 1.f) * 2.f); }
-    // the track's colour; its cyan while it monitors (back to its colour as its take closes)
-    NVGcolor colour() { return oled::acc(); }   // POLISH LOOK: one orange (was the track's colour, cyan while monitoring)
+
+    NVGcolor colour() { return oled::acc(); }
     void draw(const DrawArgs& args) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
-        nvgFillColorRaw(args.vg, oled::tRGB(0x14, 0x14, 0x14));   // LIGHT PANEL: strips stay dark
+        nvgFillColorRaw(args.vg, oled::tRGB(0x14, 0x14, 0x14));
         nvgFill(args.vg);
         NVGcolor col = colour();
         float h = (box.size.y - 3.f) * get();
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 1.5f, box.size.y - 1.5f - h, box.size.x - 3.f, h, 1.f);
-        nztFireAlong(args.vg, box.size.y - 1.5f, 1.5f, true, 1.5f, box.size.x - 1.5f, 240, 0.05f, 0.75f); (void) col;   // FIRE: the strip burns red .. orange up its height
+        nztFireAlong(args.vg, box.size.y - 1.5f, 1.5f, true, 1.5f, box.size.x - 1.5f, 240, 0.05f, 0.75f); (void) col;
     }
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
-        // the input (IN) or output (LVL) level, over the fill (it brightens the fill, and shows faintly above it)
+
         levelWash(args, 1.5f, 1.5f, box.size.x - 3.f, box.size.y - 3.f, lmodule ? lmodule->stripPk(t) : 0.2f + 0.08f * t, colour());
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);
             set(1.f - clamp((e.pos.y - 1.5f) / (box.size.y - 3.f), 0.f, 1.f));
             e.consume(this);
             return;
@@ -1660,15 +1569,14 @@ struct LGainStrip : app::ParamWidget {
     }
 };
 
-// Value arc around a knob (as on MATRIX-DRUM): amber track, orange arc.
 struct LRing : TransparentWidget {
     Module* module = NULL;
     int param = 0;
     float width = 1.8f;
-    int color = -1;     // a track's pad colour (0-7), else amber
+    int color = -1;
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
-        NVGcolor on = oled::acc(235), off = oled::grey(0xb4, 40);   // POLISH LOOK: grey track, orange value (was the track's colour)
+        NVGcolor on = oled::acc(235), off = oled::grey(0xb4, 40);
         float v = module ? module->paramQuantities[param]->getScaledValue() : 0.5f;
         float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f, rr = box.size.x * 0.5f - width * 0.8f;
         float a0 = M_PI * 0.75f, a1 = M_PI * 2.25f;
@@ -1708,7 +1616,7 @@ struct LTitle : TransparentWidget {
         nvgFontFaceId(args.vg, font->handle);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
         nvgFontSize(args.vg, 11.f);
-        nvgFillColorRaw(args.vg, nztHdrTitle(oled::tRGB(0xff, 0xff, 0xff)));   // LIGHT PANEL: the first mock-up's light header, title near-black
+        nvgFillColorRaw(args.vg, nztHdrTitle(oled::tRGB(0xff, 0xff, 0xff)));
         nvgText(args.vg, 0.f, mm2px(3.5f), "SynTHBloK", NULL);
         nvgFontSize(args.vg, 10.f);
         nvgTextLetterSpacing(args.vg, 0.8f);
@@ -1717,27 +1625,23 @@ struct LTitle : TransparentWidget {
     }
 };
 
-// The screen, top to bottom (mm from its top edge). The header, info line and lanes are drawn by LScreen;
-// the cell rows and tiles are widgets laid over it.
 namespace ls {
 const float kPad = 2.f, kCG = 1.f, kGap = 0.9f;
-const float kHeadH = 7.f;                                   // big track number + name | state, layers, length
-const float yInfo = kHeadH;                                 // VIEW | RAND | COUNT | FREE .. 8 BAR | tempo
-const float yLanes = yInfo + oled::kRow + 0.4f;             // the 8 loops (taller: the row LEN had)
+const float kHeadH = 7.f;
+const float yInfo = kHeadH;
+const float yLanes = yInfo + oled::kRow + 0.4f;
 const float kLaneH = 5.2f + (oled::kCellH + kGap) / kTracks;
-const float yScene = yLanes + kTracks * kLaneH + 0.6f;      // U1 .. U8 | STORE
-// the info row's cells (mm from the screen's left): COUNT, then the record lengths
-const float kInfoCellH = 3.8f, xCount = 26.5f, kCountW = 12.f, kLenW = 10.8f;   // after RAND and its pads
-const float yTiles = yScene + oled::kCellH + 1.2f;          // 01 .. 08, 2 rows of 4
+const float yScene = yLanes + kTracks * kLaneH + 0.6f;
+
+const float kInfoCellH = 3.8f, xCount = 26.5f, kCountW = 12.f, kLenW = 10.8f;
+const float yTiles = yScene + oled::kCellH + 1.2f;
 const float kTileH = 8.f;
-const float yTrans = yTiles + 2.f * kTileH + 2.f * kGap;   // REC | PLAY | ONCE | UNDO | CLEAR, tall cells
+const float yTrans = yTiles + 2.f * kTileH + 2.f * kGap;
 const float kTransH = 2.f * oled::kCellH + kGap;
 const float kH = yTrans + kTransH + 0.6f;
 }
 
-// a track's own colour on the screen: the colour of its pads and its 1-8 button
-// POLISH LOOK: neutral light grey (was the track's own colour); the selected one is orange where it is drawn
-NVGcolor trackCol(int t, int a = 255) { return nztBankCol(t, a); }   // BANK COLOURS (Dec 18 2026, Nick): each track in its bank colour, as its pad row and key
+NVGcolor trackCol(int t, int a = 255) { return nztBankCol(t, a); }
 
 NVGcolor stateColor(int st) {
     return st == EchoLooper::REC || st == EchoLooper::DUB ? kRecRed
@@ -1746,34 +1650,32 @@ NVGcolor stateColor(int st) {
 
 struct LScreen : TransparentWidget {
     LP* module = NULL;
-    // the readouts: amber on LVL, cyan on MON
+
     NVGcolor accent() { return module && module->hearIn() ? monCyan() : oled::amber(); }
-    // a lane's readout and number: its track colour, or its cyan (kMonRamp) while MON is selected, back to its
-    // colour as its take closes
+
     NVGcolor laneCol(int t, int a) {
         return module && module->laneMon(t) ? nvgTransRGBA(kMonRamp[t], (unsigned char)a) : trackCol(t, a);
     }
-    // POLISH LOOK: the selected lane (or one monitoring) orange, the others light grey
-    NVGcolor laneColS(int t, bool sel, int a) { return sel ? trackCol(t, a) : laneCol(t, a); }   // (the selected lane keeps its colour, drawn brighter)
 
-    // the spectrum views: kBands log-spaced bands, 30 Hz .. 16 kHz, each 0..1 on the screen
+    NVGcolor laneColS(int t, bool sel, int a) { return sel ? trackCol(t, a) : laneCol(t, a); }
+
     enum { kFft = LP::kScope, kBands = 48 };
     dsp::RealFFT fft{kFft};
     float win[kFft];
     float statBand[kTracks][kBands] = {}, liveBand[kTracks][kBands] = {}, liveHold[kTracks][kBands] = {};
-    int statKey[kTracks][4];   // takeGen, len, layers, undone the static spectrum was measured at
-    float viewX0 = 0.f, viewX1 = 0.f, randX0 = 0.f, randX1 = 0.f;   // the VIEW and RAND tags, for clicks
-    float padX0 = 0.f, padY0 = 0.f, padW = 1.f, padH = 1.f;          // RAND's 4 x 2 pads: the grid's corner, one step
-    int hoverPad = -1;                                               // the RAND pad under the mouse (-1: none)
-    float vgX0 = 0.f, vgY0 = 0.f, vgW = 1.f, vgH = 1.f;              // VIEW's 2 x 2 boxes: the grid's corner, one step
-    int hoverView = -1;                                              // the VIEW box under the mouse (-1: none)
-    int hoverTag = 0;                                                // the tag under the mouse: 1 VIEW, 2 RAND, 0 neither
-    double viewPressT = -1.0, randPressT = -1.0;   // when each was last clicked (its glow)
+    int statKey[kTracks][4];
+    float viewX0 = 0.f, viewX1 = 0.f, randX0 = 0.f, randX1 = 0.f;
+    float padX0 = 0.f, padY0 = 0.f, padW = 1.f, padH = 1.f;
+    int hoverPad = -1;
+    float vgX0 = 0.f, vgY0 = 0.f, vgW = 1.f, vgH = 1.f;
+    int hoverView = -1;
+    int hoverTag = 0;
+    double viewPressT = -1.0, randPressT = -1.0;
     LScreen() {
         for (int i = 0; i < kFft; i++) win[i] = 0.5f - 0.5f * std::cos(2.f * (float)M_PI * i / kFft);
         for (int t = 0; t < kTracks; t++) statKey[t][0] = -1;
     }
-    // a frame's band powers (a full-scale sine = 1), Hann windowed, added to pw
+
     void bandPower(const float* x, float sr, float* pw) {
         alignas(16) float in[kFft], sp[2 * kFft];
         for (int i = 0; i < kFft; i++) in[i] = x[i] * win[i];
@@ -1784,18 +1686,18 @@ struct LScreen : TransparentWidget {
             float fa = 30.f * std::pow(r, (float)b), fb = fa * r;
             int ka = (int)std::ceil(fa / binHz), kb = (int)std::floor(fb / binHz);
             float p = 0.f;
-            if (kb < ka) p = amp2((int)std::round(std::sqrt(fa * fb) / binHz));   // narrower than a bin
+            if (kb < ka) p = amp2((int)std::round(std::sqrt(fa * fb) / binHz));
             else for (int k = ka; k <= kb; k++) p += amp2(k);
             pw[b] += p;
         }
     }
-    // band powers -> 0..1 (a +3 dB / octave tilt round 1 kHz, so music reads level; -72 .. -6 dB)
+
     static float bandShow(float p, int b) {
         float fc = 30.f * std::pow(16000.f / 30.f, (b + 0.5f) / kBands);
         float db = 10.f * std::log10(p + 1e-12f) + 3.f * std::log2(fc / 1000.f);
         return clamp((db + 72.f) / 66.f, 0.f, 1.f);
     }
-    // the static spectrum: up to 48 frames across the whole loop, measured again when its audio changes
+
     void updateStatic() {
         for (int t = 0; t < kTracks; t++) {
             const EchoLooper& lp = module->loop[t];
@@ -1817,7 +1719,7 @@ struct LScreen : TransparentWidget {
             for (int b = 0; b < kBands; b++) statBand[t][b] = len > 0 ? bandShow(pw[b], b) : 0.f;
         }
     }
-    // the live spectrum, from what leaves each track: quick up, slow down; a falling peak line
+
     void updateLive() {
         const int w = module->scopeW;
         float x[kFft];
@@ -1834,7 +1736,7 @@ struct LScreen : TransparentWidget {
     }
 
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztAccentOff screenOff;   // BANK COLOURS (Dec 18 2026): the screen shows the tracks' own colours (no fire / theme turn)
+        NztAccentOff screenOff;
         if (layer != 1) return;
         int view = module ? module->laneView() : 0;
         if (module && view == 1) updateStatic();
@@ -1855,7 +1757,7 @@ struct LScreen : TransparentWidget {
         drawHeader(args, W, s);
         drawInfo(args, W, s);
         for (int t = 0; t < kTracks; t++) drawLane(args, W, t, t == s);
-        if (module && module->waveZoom > 1 && view == 0) {   // the zoom, a tag at the lanes' top right
+        if (module && module->waveZoom > 1 && view == 0) {
             char z[12];
             snprintf(z, sizeof z, "ZOOM x%d", module->waveZoom);
             nvgFontSize(args.vg, 5.5f);
@@ -1871,8 +1773,6 @@ struct LScreen : TransparentWidget {
         nvgResetScissor(args.vg);
     }
 
-    // the selected track: number, LOOP, FULL / EMPTY, mono / stereo | LEN, COUNT, IN level | armed action,
-    // RAND, MON | LVL
     void drawHeader(const DrawArgs& args, float W, int s) {
         const EchoLooper* lp = module ? &module->loop[s] : NULL;
         float yc = mm2px(ls::kHeadH * 0.5f + 0.2f);
@@ -1895,7 +1795,6 @@ struct LScreen : TransparentWidget {
         nvgFillColor(args.vg, oled::dim());
         nvgText(args.vg, x, yc + 0.5f, lp && lp->len <= 0 && lp->st != EchoLooper::REC ? "" : st2 ? "STEREO" : "MONO", NULL);
 
-        // LEN | COUNT | IN level
         auto pair = [&](float xmm, const char* n, const char* v) {
             nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             nvgFontSize(args.vg, 6.f);
@@ -1922,7 +1821,6 @@ struct LScreen : TransparentWidget {
         pair(54.f, "COUNT", cnt);
         pair(67.f, "IN", lvl);
 
-        // MON | LVL at the right end; the count-in or an armed action (blinking) left of it
         float xr = W - 4.f - drawHearTag(args, W - 4.f, yc) - mm2px(3.f);
         char arm[16] = "";
         if (lp && lp->counting()) snprintf(arm, sizeof arm, "COUNT %d", lp->counting());
@@ -1938,7 +1836,6 @@ struct LScreen : TransparentWidget {
         }
     }
 
-    // a tag's short glow as it is clicked (pressed at t0), over its box
     void pressGlow(const DrawArgs& args, double t0, float x, float y, float w, float h, NVGcolor col) {
         const float a = 1.f - (float)(system::getTime() - t0) / 0.18f;
         if (a <= 0.f) return;
@@ -1948,15 +1845,11 @@ struct LScreen : TransparentWidget {
         nvgFill(args.vg);
     }
 
-    // RAND (as VIEW, green), from x: lit while RAND is on; RAND and a 4 x 2 of pads, one per effect (1/8 .. ORD),
-    // the one every lane shares lit. Click RAND (RAND on): deal every lane an effect, kept by the selected scene;
-    // click a pad: that effect on every lane; right-click: the selected lane's menu. Over a pad, its name
-    // stands in for RAND.
     void drawRandTag(const DrawArgs& args, float x, float yc) {
         const bool all = module && module->randAll;
         const int shared = module ? module->sharedRand() : -1;
         const float h = mm2px(3.6f), y = yc - h * 0.5f, pad = mm2px(0.7f), cw = 3.4f, ch = (h - 2.f * pad - 0.8f) * 0.5f;
-        NVGcolor g = oled::acc();   // POLISH LOOK: a filled grey tag, orange where on, no outlines (was green)
+        NVGcolor g = oled::acc();
         float b[4];
         nvgFontSize(args.vg, 5.5f);
         const float tw = nvgTextBounds(args.vg, 0.f, 0.f, "RAND", NULL, b);
@@ -1978,20 +1871,19 @@ struct LScreen : TransparentWidget {
             nvgFill(args.vg);
         }
     }
-    // the RAND pad at p (-1: none)
+
     int padAt(Vec p) {
         int c = (int)std::floor((p.x - padX0) / padW), r = (int)std::floor((p.y - padY0) / padH);
         if (p.x < padX0 || p.y < padY0 || c > 3 || r > 1) return -1;
         return r * 4 + c;
     }
-    // the VIEW box at p (-1: none)
+
     int viewAt(Vec p) {
         int c = (int)std::floor((p.x - vgX0) / vgW), r = (int)std::floor((p.y - vgY0) / vgH);
         if (p.x < vgX0 || p.y < vgY0 || c > 1 || r > 1) return -1;
         return r * 2 + c;
     }
-    // over a pad or a VIEW box: its name in the tag; over either tag: a faint fill (consumed over the tags only, so
-    // the panel under the screen still gets the rest)
+
     void onHover(const HoverEvent& e) override {
         bool info = module && e.pos.y >= mm2px(ls::yInfo) && e.pos.y < mm2px(ls::yInfo + oled::kRow);
         hoverPad = module ? padAt(e.pos) : -1;
@@ -2001,18 +1893,16 @@ struct LScreen : TransparentWidget {
     }
     void onLeave(const LeaveEvent& e) override { hoverPad = -1; hoverView = -1; hoverTag = 0; }
 
-    // MON | LVL (as the buttons), what is heard: the selected one lit, the other dim; right-aligned to xRight,
-    // returns its width
     float drawHearTag(const DrawArgs& args, float xRight, float yc) {
         bool mon = module ? module->hearIn() : false;
         const float w = mm2px(7.f), h = mm2px(3.6f), y = yc - h * 0.5f + 0.3f, gap = mm2px(0.8f);
         const float x = xRight - 2.f * w - gap;
         nvgFontSize(args.vg, 5.5f);
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        for (int i = 0; i < 2; i++) {   // i = 1: MON (left), 0: LVL (right)
+        for (int i = 0; i < 2; i++) {
             bool on = (i == 1) == mon;
             float xi = x + (1 - i) * (w + gap);
-            nvgBeginPath(args.vg);   // POLISH LOOK: the one heard orange, the other filled grey, no outline (MON was cyan)
+            nvgBeginPath(args.vg);
             nvgRoundedRect(args.vg, xi, y, w, h, 1.f);
             nvgFillColor(args.vg, on ? oled::acc() : oled::idle());
             nvgFill(args.vg);
@@ -2022,8 +1912,6 @@ struct LScreen : TransparentWidget {
         return 2.f * w + gap;
     }
 
-    // the VIEW button (click: the next view): VIEW and a 2 x 2 of boxes, the view's lit (smooth, static spectrum
-    // | live spectrum, live scope), from x
     void drawViewTag(const DrawArgs& args, float x, float yc) {
         const int view = module ? clamp(module->laneView(), 0, 3) : 0;
         const float h = mm2px(3.6f), y = yc - h * 0.5f, pad = mm2px(0.7f), cw = 3.4f, ch = (h - 2.f * pad - 0.8f) * 0.5f;
@@ -2031,12 +1919,12 @@ struct LScreen : TransparentWidget {
         float b[4];
         float tw = nvgTextBounds(args.vg, 0.f, 0.f, "VIEW", NULL, b);
         const float w = pad + tw + mm2px(0.9f) + 2.f * cw + 0.8f + pad;
-        nvgBeginPath(args.vg);   // POLISH LOOK: a filled grey tag, the view's box orange, no outlines
+        nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, x, y, w, h, 1.f);
         nvgFillColor(args.vg, hoverTag == 1 ? nvgRGB(0x34, 0x34, 0x38) : oled::idle());
         nvgFill(args.vg);
         pressGlow(args, viewPressT, x, y, w, h, oled::acc());
-        // over a box: that view's name stands in for VIEW
+
         static const char* const vn[4] = {"WAVE", "SPEC", "LIVE", "SCOP"};
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFillColor(args.vg, oled::amber());
@@ -2052,7 +1940,6 @@ struct LScreen : TransparentWidget {
         viewX0 = x; viewX1 = x + w;
     }
 
-    // VIEW at the left, the tempo at the right
     void drawInfo(const DrawArgs& args, float W, int s) {
         float yc = mm2px(ls::yInfo + oled::kRow * 0.5f);
         char tmp[24] = "120 BPM";
@@ -2065,7 +1952,7 @@ struct LScreen : TransparentWidget {
             }
         }
         drawViewTag(args, 4.f, yc);
-        drawRandTag(args, viewX1 + mm2px(1.5f), yc);   // RAND beside VIEW
+        drawRandTag(args, viewX1 + mm2px(1.5f), yc);
         nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         nvgFontSize(args.vg, 8.f);
         nvgFillColor(args.vg, accent());
@@ -2077,14 +1964,11 @@ struct LScreen : TransparentWidget {
         nvgText(args.vg, W - 4.f - w, yc, src, NULL);
     }
 
-    // each lane's RAND effect (mm), between the state dot and the readout: dim and empty with none; its label,
-    // green and outlined while RAND is off, black on green while it is on. Click: the next effect (none,
-    // 1/8 .. ORD, none); right-click: its mode and amount.
     static constexpr float kLaneBoxX = 7.3f, kLaneBoxW = 4.2f, kLaneBoxH = 3.3f;
     void drawLaneRand(const DrawArgs& args, int t, float yc) {
         const bool on = module && module->randOn[t];
         const float x = mm2px(kLaneBoxX), w = mm2px(kLaneBoxW), h = mm2px(kLaneBoxH), y = yc - h * 0.5f;
-        NVGcolor g = oled::acc();   // POLISH LOOK: a filled grey box, orange while live, no outline (was green)
+        NVGcolor g = oled::acc();
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, x, y, w, h, 0.8f);
         const bool live = on && module->randAll;
@@ -2097,7 +1981,6 @@ struct LScreen : TransparentWidget {
         nvgText(args.vg, x + w * 0.5f, yc + 0.2f, kRandLabel[clamp(module->randMode[t], 0, LP::RM_LEN - 1)], NULL);
     }
 
-    // one track's loop: number and state dot; the waveform with the playing part, beats and playhead
     void drawLane(const DrawArgs& args, float W, int t, bool sel) {
         const EchoLooper* lp = module ? &module->loop[t] : NULL;
         float yT = mm2px(ls::yLanes + t * ls::kLaneH), yB = yT + mm2px(ls::kLaneH), yc = (yT + yB) * 0.5f;
@@ -2117,7 +2000,7 @@ struct LScreen : TransparentWidget {
         nvgText(args.vg, 4.f, yc, num, NULL);
         int st = lp ? (int)lp->st : previewHas(t) ? (t < 3 ? (int)EchoLooper::PLAY : (int)EchoLooper::STOP) : (int)EchoLooper::EMPTY;
         bool armed = lp && lp->arm != EchoLooper::A_NONE;
-        if (st != EchoLooper::EMPTY || armed) {   // the state dot (blinking while armed)
+        if (st != EchoLooper::EMPTY || armed) {
             if (!armed || module->blink < 0.125f) {
                 nvgBeginPath(args.vg);
                 nvgCircle(args.vg, mm2px(5.6f), yc, 1.6f);
@@ -2126,7 +2009,7 @@ struct LScreen : TransparentWidget {
             }
         }
         drawLaneRand(args, t, yc);
-        // the live views: what leaves the track now, whatever its state; a loop's playhead over it
+
         int view = module ? module->laneView() : 0;
         if (view == 2 || view == 3) {
             if (view == 2) drawSpectrum(args, liveBand[t], liveHold[t], oled::tRGBA(255, 255, 255, muted ? 40 : 110), t, sel, muted, x0, x1, yT, yB);
@@ -2135,7 +2018,7 @@ struct LScreen : TransparentWidget {
             return;
         }
 
-        if (lp && lp->st == EchoLooper::REC) {   // recording: a red bar grows (to its length, else over 20 s)
+        if (lp && lp->st == EchoLooper::REC) {
             int target = lp->recTarget > 0 ? lp->recTarget : lp->recBeats > 0 && lp->curBeat > 0.f
                        ? (int)(lp->recBeats * lp->curBeat) : lp->cap;
             float f = clamp((float)lp->pos / std::max(1, target), 0.f, 1.f);
@@ -2146,15 +2029,15 @@ struct LScreen : TransparentWidget {
             return;
         }
         bool has = lp ? lp->len > 0 : previewHas(t);
-        if (!has) {   // empty: a dashed centre line
+        if (!has) {
             nvgBeginPath(args.vg);
             for (float x = x0; x < x1; x += 4.f) { nvgMoveTo(args.vg, x, yc); nvgLineTo(args.vg, std::min(x + 2.f, x1), yc); }
-            nvgStrokeColor(args.vg, oled::grey(0xb4, 70));   // POLISH LOOK
+            nvgStrokeColor(args.vg, oled::grey(0xb4, 70));
             nvgStrokeWidth(args.vg, 0.6f);
             nvgStroke(args.vg);
             return;
         }
-        if (view == 1) {   // the whole loop's spectrum, still; the live one a faint line over it
+        if (view == 1) {
             drawSpectrum(args, statBand[t], liveBand[t], oled::tRGBA(255, 255, 255, muted ? 30 : 90), t, sel, muted, x0, x1, yT, yB);
             drawTracker(args, lp, t, x0, x1, yT, yB);
             return;
@@ -2174,16 +2057,15 @@ struct LScreen : TransparentWidget {
         drawTracker(args, lp, t, x0, x1, yT, yB);
     }
 
-    // the whole loop's beat ticks (bars longer) and its playhead, over a lane
     void drawTracker(const DrawArgs& args, const EchoLooper* lp, int t, float x0, float x1, float yT, float yB) {
-        if (lp && lp->beats > 1 && lp->beatLen > 0.0 && lp->beats <= 64) {   // beat ticks (bars longer)
+        if (lp && lp->beats > 1 && lp->beatLen > 0.0 && lp->beats <= 64) {
             nvgBeginPath(args.vg);
             for (int k = 1; k < lp->beats; k++) {
                 float x = x0 + (x1 - x0) * (float)(k * lp->beatLen / lp->len), tk = k % 4 == 0 ? 1.8f : 0.9f;
                 nvgMoveTo(args.vg, x, yT + 0.5f); nvgLineTo(args.vg, x, yT + 0.5f + tk);
                 nvgMoveTo(args.vg, x, yB - 0.5f); nvgLineTo(args.vg, x, yB - 0.5f - tk);
             }
-            nvgStrokeColor(args.vg, oled::grey(0xb4, 150));   // POLISH LOOK
+            nvgStrokeColor(args.vg, oled::grey(0xb4, 150));
             nvgStrokeWidth(args.vg, 0.6f);
             nvgStroke(args.vg);
         }
@@ -2193,13 +2075,11 @@ struct LScreen : TransparentWidget {
         nvgBeginPath(args.vg);
         nvgMoveTo(args.vg, px, yT + 0.8f);
         nvgLineTo(args.vg, px, yB - 0.8f);
-        nvgStrokeColor(args.vg, lp && lp->st == EchoLooper::DUB ? kRecRed : playing ? oled::acc() : oled::dim());   // POLISH LOOK
+        nvgStrokeColor(args.vg, lp && lp->st == EchoLooper::DUB ? kRecRed : playing ? oled::acc() : oled::dim());
         nvgStrokeWidth(args.vg, 1.f);
         nvgStroke(args.vg);
     }
 
-    // zoomed in: 1 / zoom of the loop, following the playhead (held at the lane's centre; the view wraps round
-    // the loop's top), each column the peak of the audio under it, read from the loop itself
     void drawZoomed(const DrawArgs& args, const EchoLooper* lp, int t, bool sel, bool muted, int zoom,
                     float x0, float x1, float yT, float yB, float yc, float hh) {
         const int len = lp->len, L = module->playLen(t);
@@ -2222,7 +2102,7 @@ struct LScreen : TransparentWidget {
         }
         smoothWave(args, pk.data(), in.data(), cols, x0, colW, yc, hh, t, sel, muted);
         float w = cols * colW;
-        if (lp->beats > 0 && lp->beatLen > 0.0) {   // beat ticks in view (bars longer; the loop's top longest)
+        if (lp->beats > 0 && lp->beatLen > 0.0) {
             nvgBeginPath(args.vg);
             for (int k = 0; k < lp->beats; k++) {
                 double u = wrap(k * lp->beatLen - start) / span;
@@ -2231,7 +2111,7 @@ struct LScreen : TransparentWidget {
                 nvgMoveTo(args.vg, x, yT + 0.5f); nvgLineTo(args.vg, x, yT + 0.5f + tk);
                 nvgMoveTo(args.vg, x, yB - 0.5f); nvgLineTo(args.vg, x, yB - 0.5f - tk);
             }
-            nvgStrokeColor(args.vg, oled::grey(0xb4, 150));   // POLISH LOOK
+            nvgStrokeColor(args.vg, oled::grey(0xb4, 150));
             nvgStrokeWidth(args.vg, 0.6f);
             nvgStroke(args.vg);
         }
@@ -2244,17 +2124,15 @@ struct LScreen : TransparentWidget {
         nvgStroke(args.vg);
     }
 
-    // the smooth view: a translucent wave through the column peaks, mirrored round yc, outlined; the playing
-    // part (in[c]) bright, the rest dim
     void smoothWave(const DrawArgs& args, const float* pk, const char* in, int n, float x0, float cw, float yc, float hh,
                     int t, bool sel, bool muted) {
         if (n < 2) return;
         std::vector<float> h(n);
-        for (int c = 0; c < n; c++) {   // softened a little across its neighbours
+        for (int c = 0; c < n; c++) {
             float v = 0.5f * pk[c] + 0.25f * (pk[std::max(0, c - 1)] + pk[std::min(n - 1, c + 1)]);
             h[c] = std::max(0.4f, std::min(1.f, v) * hh);
         }
-        auto edge = [&](float sgn) {   // left to right along the top (sgn -1) or right to left along the foot (+1)
+        auto edge = [&](float sgn) {
             for (int k = 0; k < n; k++) {
                 int c = sgn < 0.f ? k : n - 1 - k, p = sgn < 0.f ? c - 1 : c + 1;
                 float x = x0 + (c + 0.5f) * cw, y = yc + sgn * h[c];
@@ -2271,16 +2149,16 @@ struct LScreen : TransparentWidget {
         nvgLineTo(args.vg, xe, yc);
         edge(1.f);
         nvgClosePath(args.vg);
-        nvgFillColor(args.vg, laneColS(t, sel, muted ? 22 : 34));   // all of it dim
+        nvgFillColor(args.vg, laneColS(t, sel, muted ? 22 : 34));
         nvgFill(args.vg);
         if (muted) return;
-        for (int a = 0; a < n;) {   // each playing run bright
+        for (int a = 0; a < n;) {
             if (!in[a]) { a++; continue; }
             int b = a;
             while (b < n && in[b]) b++;
             nvgSave(args.vg);
             nvgIntersectScissor(args.vg, x0 + a * cw, yc - hh - 2.f, (b - a) * cw, 2.f * hh + 4.f);
-            nvgFillColor(args.vg, laneColS(t, sel, sel ? 150 : 95));   // BANK COLOURS: the playing part in the track's colour (selected brightest)
+            nvgFillColor(args.vg, laneColS(t, sel, sel ? 150 : 95));
             nvgFill(args.vg);
             nvgStrokeColor(args.vg, laneColS(t, sel, sel ? 235 : 170));
             nvgStrokeWidth(args.vg, 0.6f);
@@ -2290,8 +2168,6 @@ struct LScreen : TransparentWidget {
         }
     }
 
-    // a spectrum across the lane (low .. high): a translucent fill under the curve through the bands, outlined;
-    // a second line over it (peaks, or the live spectrum)
     void drawSpectrum(const DrawArgs& args, const float* v, const float* line, NVGcolor lineCol, int t, bool sel, bool muted,
                       float x0, float x1, float yT, float yB) {
         const float yb = yB - 0.6f, hgt = yB - yT - 1.4f;
@@ -2325,12 +2201,11 @@ struct LScreen : TransparentWidget {
         nvgStroke(args.vg);
     }
 
-    // the live scope: what leaves the track, held still on a rising zero crossing; a translucent fill to the centre
     void drawScope(const DrawArgs& args, int t, bool sel, bool muted, float x0, float x1, float yc, float hh) {
         if (!module) return;
         const int N = LP::kScope, show = N / 2, pts = 512, w = module->scopeW;
         const float* s = module->scope[t];
-        auto at = [&](int i) { return s[(w + i) & (N - 1)]; };   // i = 0: the oldest sample
+        auto at = [&](int i) { return s[(w + i) & (N - 1)]; };
         int start = N - show;
         for (int i = N - show; i > 0; i--) if (at(i - 1) <= 0.f && at(i) > 0.f) { start = i; break; }
         auto trace = [&]() {
@@ -2352,7 +2227,6 @@ struct LScreen : TransparentWidget {
         nvgStroke(args.vg);
     }
 
-    // scroll over the lanes: zoom in / out (x1 .. x32, every lane together; the smooth view)
     void onHoverScroll(const HoverScrollEvent& e) override {
         float y = e.pos.y - mm2px(ls::yLanes);
         if (!module || module->laneView() != 0 || e.scrollDelta.y == 0.f || y < 0.f || y >= mm2px(kTracks * ls::kLaneH)) return;
@@ -2360,7 +2234,6 @@ struct LScreen : TransparentWidget {
         e.consume(this);
     }
 
-    // click a lane: select its track; VIEW: the next view; RAND: on, then the next mode (right-click: its menu)
     void onButton(const ButtonEvent& e) override {
         if (e.action != GLFW_PRESS) return;
         bool info = module && e.pos.y >= mm2px(ls::yInfo) && e.pos.y < mm2px(ls::yInfo + oled::kRow);
@@ -2368,23 +2241,23 @@ struct LScreen : TransparentWidget {
             const int s = module->sel();
             const int p = padAt(e.pos);
             if (e.button == GLFW_MOUSE_BUTTON_RIGHT) randMenu(module, s);
-            else if (e.button == GLFW_MOUSE_BUTTON_LEFT && p >= 0) {   // a pad: its effect on every lane
+            else if (e.button == GLFW_MOUSE_BUTTON_LEFT && p >= 0) {
                 randPressT = system::getTime();
                 module->setAllRand(p);
             }
-            else if (e.button == GLFW_MOUSE_BUTTON_LEFT && module->randAll) {   // deal every lane an effect, kept by the scene
+            else if (e.button == GLFW_MOUSE_BUTTON_LEFT && module->randAll) {
                 randPressT = system::getTime();
                 module->dealRand();
             }
             e.consume(this);
             return;
         }
-        float ly = e.pos.y - mm2px(ls::yLanes);   // a lane's RAND box
+        float ly = e.pos.y - mm2px(ls::yLanes);
         if (module && ly >= 0.f && ly < mm2px(kTracks * ls::kLaneH)
             && e.pos.x >= mm2px(kLaneBoxX) && e.pos.x <= mm2px(kLaneBoxX + kLaneBoxW)) {
             const int t = clamp((int)(ly / mm2px(ls::kLaneH)), 0, kTracks - 1);
             if (e.button == GLFW_MOUSE_BUTTON_RIGHT) randMenu(module, t);
-            else if (e.button == GLFW_MOUSE_BUTTON_LEFT) {   // the next effect: none, 1/8 .. ORD, none
+            else if (e.button == GLFW_MOUSE_BUTTON_LEFT) {
                 if (!module->randOn[t]) { module->randOn[t] = true; module->randMode[t] = 0; }
                 else if (module->randMode[t] < LP::RM_LEN - 1) module->randMode[t]++;
                 else module->randOn[t] = false;
@@ -2395,7 +2268,7 @@ struct LScreen : TransparentWidget {
             return;
         }
         if (e.button != GLFW_MOUSE_BUTTON_LEFT) return;
-        if (info && e.pos.x >= viewX0 && e.pos.x <= viewX1) {   // a box: that view; elsewhere on VIEW: the next one
+        if (info && e.pos.x >= viewX0 && e.pos.x <= viewX1) {
             const int v = viewAt(e.pos);
             module->laneView() = v >= 0 ? v : (module->laneView() + 1) % 4;
             viewPressT = system::getTime();
@@ -2409,13 +2282,11 @@ struct LScreen : TransparentWidget {
     }
 };
 
-// A track tile (as the MATRIX-DRUM pads): number, state, length; red while recording, the play position along
-// its foot; the selected one outlined. Click: select.
-struct LTile : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+struct LTile : app::ParamWidget {
     LP* mod = NULL;
     int t = 0;
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         if (layer != 1) return;
         const EchoLooper* lp = mod ? &mod->loop[t] : NULL;
         bool sel = mod ? mod->sel() == t : t == 0;
@@ -2425,8 +2296,7 @@ struct LTile : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn 
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.5f);
         bool has = lp ? lp->len > 0 : previewHas(t);
-        // BANK COLOURS (Dec 18 2026, Nick): the tile in its track's colour, softly lit (fainter while empty); the selected one
-        // bright with a glow; recording stays red
+
         NztAccentOff tileOff;
         NVGcolor tc = nztBankCol(t);
         if (sel && !rec) { nztPadGlow(args.vg, box.size, tc); nvgBeginPath(args.vg); nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.5f); }
@@ -2440,7 +2310,7 @@ struct LTile : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn 
         snprintf(num, sizeof num, "%02d", t + 1);
         nvgFontSize(args.vg, 10.f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-        // the number: its cyan while the track monitors, back to its colour as the take closes
+
         nvgFillColor(args.vg, sel ? (t < 5 ? oled::ink() : nvgRGB(0xff, 0xf4, 0xe8)) : mod && mod->trackMon(t) ? kMonRamp[t] : rec ? oled::amber() : nztBankInk(t));
         nvgText(args.vg, 3.f, 2.5f, num, NULL);
         nvgFontSize(args.vg, 7.f);
@@ -2465,13 +2335,13 @@ struct LTile : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn 
             nvgText(args.vg, W - 3.f, 3.f, muted ? "MUTE" : "MON", NULL);
         }
         bool playing = lp ? lp->playing() : t < 3;
-        if (playing) {   // where it plays
+        if (playing) {
             float L = lp ? (float)std::max(1, mod->playLen(t)) : 1.f;
             float f = lp ? clamp(lp->pos / L, 0.f, 1.f) : 0.3f + 0.1f * t;
             nvgBeginPath(args.vg);
             nvgRect(args.vg, 2.5f, H - 1.6f, (W - 5.f) * f, 0.9f);
-            // amber (cyan on MON): on a red (recording) tile too
-            nvgFillColor(args.vg, sel ? oled::ink() : oled::acc());   // POLISH LOOK
+
+            nvgFillColor(args.vg, sel ? oled::ink() : oled::acc());
             nvgFill(args.vg);
         }
     }
@@ -2481,21 +2351,17 @@ struct LTile : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn 
             e.consume(this);
         }
     }
-    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }   // process() acts
+    void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }
     void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-// A scene cell U1-U8 (grey while empty, amber when stored; the selected one lit), or STORE (k == -1, blinks while
-// armed: the next scene clicked stores which tracks play now). While armed every scene blinks, the selected one
-// twice as fast; a scene just stored to blinks fast for a moment. A scene never starts or stops a track.
-// Right-click a scene: store or clear it.
-struct LSceneCell : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can learn it
+struct LSceneCell : app::ParamWidget {
     LP* mod = NULL;
     int k = 0;
-    double confirmT = -1.0;   // when this scene was last stored to (the confirm blink)
+    double confirmT = -1.0;
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         if (layer != 1) return;
         bool store = k < 0;
         bool armed = mod && mod->storeArm;
@@ -2509,7 +2375,7 @@ struct LSceneCell : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can l
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
         nvgFillColor(args.vg, on ? oled::litFill() : oled::offFill());
-        nvgFill(args.vg);   // POLISH LOOK: no outline
+        nvgFill(args.vg);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(args.vg, font->handle);
@@ -2546,7 +2412,7 @@ struct LSceneCell : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can l
     void mmPress() { if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); } }
     void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
     void onDoubleClick(const DoubleClickEvent& e) override {}
-    dsp::BooleanTrigger mmTrig;   // (Dec 3 2026) a click or a MIDI-MAP press raises the param; the action runs here, on the UI thread, as before
+    dsp::BooleanTrigger mmTrig;
     void step() override {
         if (mod && getParamQuantity() && mmTrig.process(getParamQuantity()->getValue() > 0.5f)) mmAction();
         ParamWidget::step();
@@ -2559,23 +2425,21 @@ struct LSceneCell : app::ParamWidget {   // a param (Dec 3 2026): MIDI-MAP can l
     }
 };
 
-// REC / PLAY: a cell in its own colour, dim (outline and label) until engaged, filled while it is
-// (labelY: the label's height, a fraction of the cell; inset: a dark outline when lit, for a cell inside another)
 struct LTintCell : oled::Cell {
     NVGcolor tint = kRecRed;
     float labelY = 0.5f;
     bool inset = false;
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
-        if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize); return; }   // COLOUR PASS (Dec 18 2026)
-        if (nztTransportKey(args, box.size, label, on, fontSize)) return;   // TRANSPORT KEYS (Dec 18 2026): REC red, PLAY green
+        if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize); return; }
+        if (nztTransportKey(args, box.size, label, on, fontSize)) return;
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
-        // POLISH LOOK: orange while engaged, filled grey until then (a cell inside a cell a lighter grey), no outline
+
         nvgFillColor(args.vg, on ? oled::acc() : inset ? kPlMini : oled::offFill());
         nvgFill(args.vg);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
@@ -2588,7 +2452,6 @@ struct LTintCell : oled::Cell {
     }
 };
 
-// COUNT-IN: one cell that steps OFF > 1 > 2 > 3 > 4 beats (click; scroll both ways; right-click lists them)
 struct LCountCell : oled::Cell {
     char text[12] = "COUNT OFF";
     LCountCell() { label = text; latch = true; }
@@ -2611,15 +2474,12 @@ struct LCountCell : oled::Cell {
     }
 };
 
-// The JAM display, small, in the bottom-left corner: the square MIDI cell (on / off, laid over it by the widget)
-// at the left; right of it MIDI IN over MIDI OUT, each a dim title over its device (click = the port menu).
-// In mm:
 namespace lm {
-const float kPort = 5.5f;                   // a port: title + device
+const float kPort = 5.5f;
 const float kH = 2.f * kPort + 1.f;
-const float kSq = oled::kCellH + 2.f;       // the MIDI cell's side, centred top to bottom
+const float kSq = oled::kCellH + 2.f;
 const float xCell = 1.5f, yCell = (kH - kSq) * 0.5f;
-const float xText = xCell + kSq + 1.5f;     // the ports
+const float xText = xCell + kSq + 1.5f;
 }
 struct LMidiDisplay : TransparentWidget {
     LP* module = NULL;
@@ -2637,7 +2497,7 @@ struct LMidiDisplay : TransparentWidget {
         nvgText(args.vg, x, mm2px(y0 + 4.2f), dev.c_str(), NULL);
     }
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztFireMode fireMode;   // FIRE (Dec 17 2026, Nick): MTX-LOOP buttons and readouts in fire
+        NztFireMode fireMode;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
         oled::box(args, W, H);
@@ -2647,7 +2507,7 @@ struct LMidiDisplay : TransparentWidget {
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(args.vg, font->handle);
-        nvgScissor(args.vg, 0, 0, W - 2.f, H);   // a long device name stops at the edge
+        nvgScissor(args.vg, 0, 0, W - 2.f, H);
         port(args, module ? &module->midiIn : NULL, "MIDI IN", 0.5f);
         port(args, module ? &module->midiOut : NULL, "MIDI OUT", 0.5f + lm::kPort);
         nvgResetScissor(args.vg);
@@ -2661,8 +2521,7 @@ struct LMidiDisplay : TransparentWidget {
 };
 
 struct SynTHBloKLoopWidget : ModuleWidget {
-    // FIRE (Dec 17 2026, Nick: "finish adding the theme to the rest of the loop module"): everything MTX-LOOP draws in
-    // code (knob rings, header line, labels, plates) is fire too; its panel art still follows the colour theme
+
     void draw(const DrawArgs& args) override { NztFireMode fireMode; ModuleWidget::draw(args); }
     void drawLayer(const DrawArgs& args, int layer) override { NztFireMode fireMode; ModuleWidget::drawLayer(args, layer); }
     oled::Cell* undoCell = NULL;
@@ -2670,24 +2529,22 @@ struct SynTHBloKLoopWidget : ModuleWidget {
 
     SynTHBloKLoopWidget(LP* module) {
         setModule(module);
-        addLightSwap(this, "res/SynTHBloKLoop.svg");   // LIGHT PANEL (Dec 5 2026)
+        addLightSwap(this, "res/SynTHBloKLoop.svg");
         setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKLoop.svg")));
-        addChild(songlink::RowBadge::create(box.size, module));   // the Composer row conducting it
+        addChild(songlink::RowBadge::create(box.size, module));
         using namespace rack::componentlibrary;
-        const float PW = 254.f;    // 50 HP
-        const float DX = 20.32f;   // everything right of the input column (the inputs and their gain knobs)
+        const float PW = 254.f;
+        const float DX = 20.32f;
         (void)PW;
-        addStdScrews(this);   // polish Nov 29 2026: VCV's screw spots (were 3.5 mm in from each corner)
+        addStdScrews(this);
         addNztFooter(this);
-        addChild(PTTitle::create("MTX-LOOP", "8-TRACK LOOPER"));   // POLISH LOOK: the one-line header title
+        addChild(PTTitle::create("MTX-LOOP", "8-TRACK LOOPER"));
         auto label = [&](float cx, float cy, const char* text) {
             LLabel* l = createWidget<LLabel>(mm2px(Vec(cx - 12.f, cy - 2.f)));
             l->box.size = mm2px(Vec(24.f, 4.f)); l->text = text;
             addChild(l);
         };
 
-        // ---------------- far left: each track's input and its gain knob, level with its row of pads ----------------
-        // (its plate, drawn in the SVG, is as wide as the MIDI screen under it: x 2.5 .. 23.5; titles inside it)
         const float xJ = 7.5f, xK = 18.f;
         label(xJ, 14.f, "IN");
         label(xK, 14.f, "GAIN");
@@ -2702,8 +2559,7 @@ struct SynTHBloKLoopWidget : ModuleWidget {
             addChild(r);
             addParam(createParamCentered<NztGK_T>(mm2px(Vec(xK, y)), module, LP::GAIN_PARAM + t));
         }
-        // LVL / MON: the strips and what is heard, on the A-H row (the plate reaches down to it)
-        // (MON under the inputs, LVL under the gains)
+
         for (int i = 0; i < 2; i++) {
             LInBtn* b = createWidget<LInBtn>(mm2px(Vec((i == 0 ? xK : xJ) - 3.3f, 85.5f)));
             b->box.size = mm2px(Vec(6.6f, 6.6f)); b->mod = module;
@@ -2712,9 +2568,6 @@ struct SynTHBloKLoopWidget : ModuleWidget {
             addParam(b);
         }
 
-        // ---------------- left: laid out like the JAM ----------------
-        // track buttons 1-8, the grid (a row per track, its output beside it), monitor buttons A-H and
-        // gain strips under the columns: every column lines up with a pad column
         auto colX = [&](int c) { return DX + 4.9f + 7.4f * c; };
         for (int t = 0; t < kTracks; t++) {
             LTrackBtn* b = createWidget<LTrackBtn>(mm2px(Vec(colX(t), 10.5f)));
@@ -2729,24 +2582,24 @@ struct SynTHBloKLoopWidget : ModuleWidget {
                 p->module = module; p->paramId = LP::MM_PAD_PARAM + r * 8 + c; p->initParamQuantity(); p->r = r; p->c = c;
                 addParam(p);
             }
-        // the pads' mode, between the grid and A-H: JUMP over A-B, GATE over C-D
+
         for (int i = 0; i < 2; i++) {
             oled::Cell* mc = createParam<oled::Cell>(mm2px(Vec(colX(2 * i), 80.15f)), module, LP::PAD_MODE_PARAM);
             mc->box.size = mm2px(Vec(colX(1) - colX(0) + 6.6f, oled::kCellH)); mc->module = module;
             mc->setTo = i; mc->label = i == 0 ? "JUMP" : "GATE";
             addParam(mc);
         }
-        // the right column: RAND over the track outputs; then CHOP (arrows and display)
+
         LRandBtn* rb = createWidget<LRandBtn>(mm2px(Vec(DX + 65.8f, 10.5f)));
         rb->box.size = mm2px(Vec(7.6f, 6.6f)); rb->mod = module;
                 rb->module = module; rb->paramId = LP::MM_RAND_PARAM; rb->initParamQuantity();
         addParam(rb);
-        ptOutPlate(this, DX + 69.6f - 4.475f, 17.3f, DX + 69.6f + 4.475f, 79.1f);   // (Nov 29 2026) house output plate: the track outs (POLISH LOOK: solid orange edge)
+        ptOutPlate(this, DX + 69.6f - 4.475f, 17.3f, DX + 69.6f + 4.475f, 79.1f);
         label(DX + 69.6f, 18.5f, "OUT");
         for (int r = 0; r < kTracks; r++)
             addOutput(createOutputCentered<SmallJack>(mm2px(Vec(DX + 69.6f, 22.8f + 7.4f * r)), module, LP::OUT_OUTPUT + r));
         for (int i = 0; i < 2; i++) {
-            LArrowBtn* a = createWidget<LArrowBtn>(mm2px(Vec(DX + 65.8f, i == 0 ? 85.5f : 114.6f)));   // polish: down arrow ends 121.2
+            LArrowBtn* a = createWidget<LArrowBtn>(mm2px(Vec(DX + 65.8f, i == 0 ? 85.5f : 114.6f)));
             a->box.size = mm2px(Vec(7.6f, 6.6f)); a->mod = module;
                 a->module = module; a->paramId = LP::MM_CHOP_PARAM + (i == 0 ? 0 : 1); a->initParamQuantity(); a->up = i == 0;
             addParam(a);
@@ -2760,11 +2613,10 @@ struct SynTHBloKLoopWidget : ModuleWidget {
                 m->module = module; m->paramId = LP::MM_MUTE_PARAM + t; m->initParamQuantity(); m->t = t;
             addParam(m);
             LGainStrip* g = createParam<LGainStrip>(mm2px(Vec(colX(t) + 0.9f, 93.5f)), module, LP::GAIN_PARAM + t);
-            g->box.size = mm2px(Vec(4.8f, 27.6f)); g->lmodule = module; g->t = t;   // polish: ends 121.1
+            g->box.size = mm2px(Vec(4.8f, 27.6f)); g->lmodule = module; g->t = t;
             addParam(g);
         }
 
-        // ---------------- right: the screen ----------------
         const float OX = DX + 79.5f, OY = 9.5f, OW = PW - OX - 3.5f;
         const float CG = ls::kCG, CH = oled::kCellH, inner = OW - 2.f * ls::kPad;
         LScreen* scr = createWidget<LScreen>(mm2px(Vec(OX, OY)));
@@ -2776,8 +2628,7 @@ struct SynTHBloKLoopWidget : ModuleWidget {
             addParam(c);
             return c;
         };
-        // on the info row, after VIEW and RAND: COUNT, then the record length (red; the selected track's: the
-        // cells follow the selection)
+
         const float u9 = (inner - 8.f * CG) / 9.f;
         const float yIc = ls::yInfo + (oled::kRow - ls::kInfoCellH) * 0.5f;
         LCountCell* cc = createParam<LCountCell>(mm2px(Vec(OX + ls::xCount, OY + yIc)), module, LP::COUNTIN_PARAM);
@@ -2789,18 +2640,18 @@ struct SynTHBloKLoopWidget : ModuleWidget {
             c->box.size = mm2px(Vec(ls::kLenW, ls::kInfoCellH)); c->module = module;
             c->label = kLenName[i]; c->setTo = kLenBeats[i]; c->fontSize = 6.f;
             c->tint = oled::tRGB(0xf0, 0x50, 0x3c);
-            c->keyTint = true; c->keyCol = nztRampCol(i / float(kLenN - 1));   // COLOUR PASS (Dec 18 2026): yellow -> red
+            c->keyTint = true; c->keyCol = nztRampCol(i / float(kLenN - 1));
             addParam(c);
             lenCell[i] = c;
         }
-        // scenes U1-U8 | STORE
+
         for (int k = 0; k <= 8; k++) {
             LSceneCell* c = createWidget<LSceneCell>(mm2px(Vec(OX + ls::kPad + k * (u9 + CG), OY + ls::yScene)));
             c->box.size = mm2px(Vec(u9, CH)); c->mod = module;
             c->module = module; c->paramId = LP::MM_SCENE_PARAM + (k < 8 ? k : 8); c->initParamQuantity(); c->k = k < 8 ? k : -1;
             addParam(c);
         }
-        // the track tiles, 2 rows of 4
+
         const float tw = (inner - 3.f * CG) / 4.f;
         for (int t = 0; t < kTracks; t++) {
             LTile* tl = createWidget<LTile>(mm2px(Vec(OX + ls::kPad + (t % 4) * (tw + CG), OY + ls::yTiles + (t / 4) * (ls::kTileH + ls::kGap))));
@@ -2808,12 +2659,12 @@ struct SynTHBloKLoopWidget : ModuleWidget {
                 tl->module = module; tl->paramId = LP::MM_TRACK_PARAM + t; tl->initParamQuantity(); tl->t = t;
             addParam(tl);
         }
-        // REC | PLAY | CLEAR | ONCE | UNDO for the selected track: tall cells, REC red, PLAY green, CLEAR yellow
+
         const NVGcolor kClearYellow = oled::tRGB(0xff, 0xe1, 0x3a);
         struct TC { const char* label; int param; };
         const TC tc[5] = {{"REC", LP::REC_PARAM}, {"PLAY", LP::PLAY_PARAM}, {"ONCE", LP::ONCE_PARAM},
                           {"UNDO", LP::UNDO_PARAM}, {"CLEAR", LP::CLEAR_PARAM}};
-        static const int kSlot[5] = {0, 1, 3, 4, 2};   // each cell's place in the row: CLEAR right of PLAY
+        static const int kSlot[5] = {0, 1, 3, 4, 2};
         const float xw = (inner - 4.f * CG) / 5.f;
         for (int i = 0; i < 5; i++) {
             float x = ls::kPad + kSlot[i] * (xw + CG);
@@ -2822,7 +2673,7 @@ struct SynTHBloKLoopWidget : ModuleWidget {
                 LTintCell* t = createParam<LTintCell>(mm2px(Vec(OX + x, OY + ls::yTrans)), module, tc[i].param);
                 t->module = module; t->label = tc[i].label;
                 t->tint = i == 0 ? kRecRed : i == 1 ? oled::green() : kClearYellow;
-                t->labelY = 0.27f;   // ALL 8 sits in its lower half
+                t->labelY = 0.27f;
                 addParam(t);
                 c = t;
             } else c = cell(x, ls::yTrans, xw, tc[i].param, tc[i].label);
@@ -2835,7 +2686,7 @@ struct SynTHBloKLoopWidget : ModuleWidget {
             }
             if (i == 3) undoCell = c;
         }
-        // ALL, inside REC's lower half: record on all 8 tracks at once
+
         {
             const float ax = OX + ls::kPad + 0.9f, ay = OY + ls::yTrans + ls::kTransH * 0.5f;
             LTintCell* a = createParam<LTintCell>(mm2px(Vec(ax, ay)), module, LP::REC_ALL_PARAM);
@@ -2844,7 +2695,7 @@ struct SynTHBloKLoopWidget : ModuleWidget {
             if (module) a->flash = &module->allRecFlash;
             addParam(a);
         }
-        // ALL, inside PLAY's and CLEAR's lower halves: play / clear all 8 tracks at once
+
         for (int k = 0; k < 2; k++) {
             const float ax = OX + ls::kPad + (k == 0 ? 1.f : 2.f) * (xw + CG) + 0.9f, ay = OY + ls::yTrans + ls::kTransH * 0.5f;
             LTintCell* a = createParam<LTintCell>(mm2px(Vec(ax, ay)), module, k == 0 ? LP::PLAY_ALL_PARAM : LP::CLEAR_ALL_PARAM);
@@ -2855,10 +2706,9 @@ struct SynTHBloKLoopWidget : ModuleWidget {
             addParam(a);
         }
 
-        // ---------------- right, bottom: TEMPO + CLOCK | MASTER + MIX L / R ----------------
-        const float Y = 115.4f, YL = 108.4f;   // polish: was 117 / 109.6 (boxes end 122.4 now)
+        const float Y = 115.4f, YL = 108.4f;
         auto plateKnob = [&](float x, int param, const char* name) {
-            addChild(PTTicks::create(Vec(x, Y)));   // POLISH LOOK: neutral ticks
+            addChild(PTTicks::create(Vec(x, Y)));
             LRing* r = createWidget<LRing>(mm2px(Vec(x - 5.5f, Y - 5.5f)));
             r->box.size = mm2px(Vec(11.f, 11.f)); r->module = module; r->param = param;
             addChild(r);
@@ -2868,28 +2718,27 @@ struct SynTHBloKLoopWidget : ModuleWidget {
         plateKnob(DX + 88.f, LP::TEMPO_PARAM, "TEMPO");
         label(DX + 101.f, YL, "CLOCK");
         addInput(createInputCentered<SmallJack>(mm2px(Vec(DX + 101.f, Y)), module, LP::CLOCK_INPUT));
-        // RUN (lit green while running) | RESET: the button is the jack's label (as on the JAM module)
+
         struct RB { const char* label; int param, jack; bool latch; };
         const RB rbs[2] = {{"RUN", LP::RUN_PARAM, LP::RUN_INPUT, true}, {"RESET", LP::RESET_PARAM, LP::RESET_INPUT, false}};
         for (int i = 0; i < 2; i++) {
             float x = DX + 113.f + 12.f * i;
-            PTAmberBtn<LP>* b = createParam<PTAmberBtn<LP>>(mm2px(Vec(x - 5.f, 105.6f)), module, rbs[i].param);   // POLISH LOOK
+            PTAmberBtn<LP>* b = createParam<PTAmberBtn<LP>>(mm2px(Vec(x - 5.f, 105.6f)), module, rbs[i].param);
             b->box.size = mm2px(Vec(10.f, 5.f));
             b->jam = module; b->label = rbs[i].label; b->latch = rbs[i].latch;
             b->green = i == 0; b->jack = rbs[i].jack; b->fontSize = 6.5f;
             addParam(b);
             addInput(createInputCentered<SmallJack>(mm2px(Vec(x, Y)), module, rbs[i].jack));
         }
-        // REC .. CLEAR triggers (mono: the selected track; poly: one channel per track)
+
         static const char* const kJackName[5] = {"REC", "PLAY", "ONCE", "UNDO", "CLEAR"};
         for (int i = 0; i < 5; i++) {
             float x = DX + 139.f + 9.5f * i;
             label(x, YL, kJackName[i]);
             addInput(createInputCentered<SmallJack>(mm2px(Vec(x, Y)), module, LP::REC_INPUT + i));
         }
-        // the JAM, bottom-left corner under the inputs: the square MIDI cell (the JAM on / off), then MIDI IN / OUT
-        // (click: the port)
-        const float MX = 2.5f, MW = 21.f, MY = 122.f - lm::kH;   // polish: box ends 122.0 (it covered the bottom-left screw)
+
+        const float MX = 2.5f, MW = 21.f, MY = 122.f - lm::kH;
         LMidiDisplay* md = createWidget<LMidiDisplay>(mm2px(Vec(MX, MY)));
         md->box.size = mm2px(Vec(MW, lm::kH)); md->module = module;
         addChild(md);
@@ -2898,10 +2747,10 @@ struct SynTHBloKLoopWidget : ModuleWidget {
         jc->latch = true; jc->green = true;
         addParam(jc);
         plateKnob(DX + 196.f, LP::MASTER_PARAM, "MASTER");
-        const float xo[2] = {DX + 211.5f, DX + 221.5f};   // (Nov 29 2026) 10 mm pair, one "L OUT R" caption, on the house output plate
+        const float xo[2] = {DX + 211.5f, DX + 221.5f};
         const char* const on[2] = {"L", "R"};
         label(DX + 216.5f, YL, "OUT");
-        {   // POLISH LOOK: the house output plate with a solid orange edge (lift 22 on the #0b0b0b box, as before)
+        {
             PTOutPlate* op = createWidget<PTOutPlate>(mm2px(Vec(DX + 206.725f, 106.3f)));
             op->lift = 22;
             op->box.size = mm2px(Vec(226.275f - 206.725f, 119.9f - 106.3f));
@@ -2910,9 +2759,9 @@ struct SynTHBloKLoopWidget : ModuleWidget {
         for (int i = 0; i < 2; i++) {
             label(xo[i], YL, on[i]);
             addOutput(createOutputCentered<SmallJack>(mm2px(Vec(xo[i], Y)), module, LP::MIX_L_OUTPUT + i));
-            addChild(PTJackLed::make(Vec(xo[i] + 3.9f, Y - 3.9f), module, LP::MIX_L_OUTPUT + i, true));   // POLISH LOOK: neutral lens
+            addChild(PTJackLed::make(Vec(xo[i] + 3.9f, Y - 3.9f), module, LP::MIX_L_OUTPUT + i, true));
         }
-        oled::redirectRun(this, LP::RUN_PARAM, LP::MM_RUN_PARAM);   // RUN: a press starts / stops (MIDI-MAP too) (Dec 3 2026)
+        oled::redirectRun(this, LP::RUN_PARAM, LP::MM_RUN_PARAM);
     }
 
     void step() override {
@@ -2923,14 +2772,14 @@ struct SynTHBloKLoopWidget : ModuleWidget {
     }
 
     void appendContextMenu(Menu* menu) override {
-        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
+        addLightMenu(menu, module);
         LP* m = getModule<LP>();
         if (!m) return;
-        // (UI fuzzer run #25, Nov 29 2026) the menu can outlive the module: items look it up again by id
+
         const int64_t mid = m->id;
         auto M = [mid]() { return dynamic_cast<LP*>(APP->engine->getModule(mid)); };
         menu->addChild(new MenuSeparator);
-        m->ctl.appendMenu(menu);   // Controller: Auto / Maschine JAM / APC mini mk2 / Launchpad ...
+        m->ctl.appendMenu(menu);
         menu->addChild(createIndexSubmenuItem("Clock pulse length", {kClockDivName[0], kClockDivName[1], kClockDivName[2]},
                                               [=]() { LP* m = M(); return m ? m->clockDiv : 0; }, [=](int i) { if (LP* m = M()) m->clockDiv = i; }));
         menu->addChild(createIndexSubmenuItem("JAM matrix page", {"1", "2", "3", "4", "5", "6"},
@@ -2944,13 +2793,13 @@ struct SynTHBloKLoopWidget : ModuleWidget {
         }));
         menu->addChild(createBoolMenuItem("Auto monitor-off after recording (REC turns it back on)", "", [=]() { LP* m = M(); return m && m->autoMon; }, [=](bool v) { if (LP* m = M()) m->autoMon = v; }));
     }
-    void onButton(const ButtonEvent& e) override {   // clicking the module hands it the JAM
+    void onButton(const ButtonEvent& e) override {
         LP* m = getModule<LP>();
         if (m && e.action == GLFW_PRESS && m->params[LP::MIDI_ON_PARAM].getValue() > 0.5f) jamown::claim(m->id);
         ModuleWidget::onButton(e);
     }
 };
 
-} // namespace
+}
 
 Model* modelSynTHBloKLoop = createModel<WithLight<SynTHBloKLoop>, SynTHBloKLoopWidget>("Loop");

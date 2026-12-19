@@ -1,20 +1,7 @@
 #pragma once
-// FX EDIT SCREEN (Dec 17 2026, Nick approved the mock-up Forge_fx_screen_v2: "screen only", no knobs in the FORGE FX section).
-// Under the FX OLED (which now ends under its PRESET row) one near-black EDIT screen: the selected stage's name + "STAGE n / 5",
-// five tabs SHUF GLIT ROBO PULS WARP, the stage's six settings as bars, then DRY / WET, then INPUT / OUTPUT trims
-// (+ the FX on / off cell where the module has one). The FX filter (TRIG / SEQ / BYP, FILTER row, its knobs) has no controls
-// here any more: the modules that use this have their own final filter. Its params and the DSP are unchanged (defaults:
-// cutoff fully open, env + amp 0 = off), so patches load and sound the same.
-// Every bar is a real ParamWidget on the SAME param id as the knob it replaces: patches, presets, COMPOSER / MORPH,
-// MIDI-MAP learn (click it), right-click param menu, double-click = default, hover tooltip, undo of a drag.
-// All 30 stage bars exist; only the selected stage's six are visible. The selection is UI state of this widget
-// (first stage by default; not saved with the patch). Click a tab, or a stage's status text in the OLED, to select.
-// HOW TO USE: include it INSIDE the module file's unnamed namespace, after ForgeFxUi.hpp and after the module's polished
-// local `oled` namespace (oled::acc(), oled::Cell). Screens are drawn in the lit layer with raw colours (they stay dark on the
-// light face, like the other polished screens).
 
 namespace fes {
-inline void fill(NVGcontext* vg, NVGcolor c) { nvgFillColorRaw(vg, c); }   // raw: no light-face remap
+inline void fill(NVGcontext* vg, NVGcolor c) { nvgFillColorRaw(vg, c); }
 inline void stroke(NVGcontext* vg, NVGcolor c) { nvgStrokeColorRaw(vg, c); }
 inline NVGcolor bg() { return nvgRGB(0x0f, 0x0f, 0x10); }
 inline NVGcolor track() { return nvgRGB(0x2c, 0x2c, 0x2e); }
@@ -35,7 +22,7 @@ inline int boldFace() {
     std::shared_ptr<window::Font> b = boldFont();
     return b && b->handle >= 0 ? b->handle : uiFace();
 }
-// the stage settings, in the OLED's stage order (the knob rows they replace)
+
 static const int kP[5][6] = {
     {FXG::SH_PATTERN_PARAM, FXG::SH_AMOUNT_PARAM, FXG::SH_REV_PARAM, FXG::SH_PITCH_PARAM, FXG::SH_LEN_PARAM, FXG::SH_MIX_PARAM},
     {FXG::GL_CHANCE_PARAM, FXG::GL_ROLL_PARAM, FXG::GL_REV_PARAM, FXG::GL_STOP_PARAM, FXG::GL_CRUSH_PARAM, FXG::GL_MIX_PARAM},
@@ -48,23 +35,21 @@ static const char* const kN[5][6] = {
     {"TIME", "FDBK", "WARP", "ROUTE", "TONE", "ECHO"}};
 static const char* const kTab[5] = {"SHUF", "GLIT", "ROBO", "PULS", "WARP"};
 static const char* const kName[5] = {"SHUFFLE", "GLITCH", "ROBOT", "PULSE", "WARP DLY"};
-// geometry, mm from the screen's top-left, on the mock-up's 67.5 mm tall screen (scaled to the real height)
+
 static const float kMockH = 67.5f, kHeadY = 3.7f, kDiv1 = 7.4f, kRow0 = 11.5f, kRowP = 6.43f, kDiv2 = 48.7f, kWetY = 53.6f,
                    kDiv3 = 58.5f, kTrimY = 62.4f;
 static const float kLabX = 3.2f, kBarX0 = 22.2f, kBarX1 = 83.5f, kValR = 96.5f, kTabX = 44.5f, kTabP = 10.5f, kTabW = 9.6f,
                    kTabH = 3.7f;
-}  // namespace fes
+}
 
-// One setting as a row: label, bar (orange fill to the value), value text. Drag left / right anywhere on the row
-// (Ctrl = fine); it is the param itself, so everything a knob does with a param works here too.
 struct FesBar : app::ParamWidget {
     enum Style { ROW, WET, TRIM };
     int style = ROW;
-    int stage = -1;               // -1: always shown
+    int stage = -1;
     std::string label;
-    float bx0 = 0.f, bx1 = 0.f;   // the bar, px in this widget
-    float vx = 0.f;               // value text: right edge (ROW, WET) or left edge (TRIM), px
-    float pvFrac = 0.5f;          // module browser / screenshot preview (no module)
+    float bx0 = 0.f, bx1 = 0.f;
+    float vx = 0.f;
+    float pvFrac = 0.5f;
     std::string pvText;
     float dragV = 0.f, oldV = 0.f;
 
@@ -86,7 +71,7 @@ struct FesBar : app::ParamWidget {
         float H = box.size.y, cy = H * 0.5f;
         float bh = style == WET ? mm2px(3.4f) : style == TRIM ? mm2px(1.4f) : mm2px(2.7f);
         float r = style == TRIM ? bh * 0.5f : 1.4f;
-        // track, then the fill (bipolar ranges fill from the middle)
+
         nvgBeginPath(vg);
         nvgRoundedRect(vg, bx0, cy - bh * 0.5f, bx1 - bx0, bh, r);
         fes::fill(vg, fes::track());
@@ -132,7 +117,7 @@ struct FesBar : app::ParamWidget {
         if (!pq || !module) return;
         float nv = pq->getValue();
         if (nv == oldV) return;
-        history::ParamChange* h = new history::ParamChange;   // undo, like a knob
+        history::ParamChange* h = new history::ParamChange;
         h->name = "move " + label;
         h->moduleId = module->id;
         h->paramId = paramId;
@@ -142,12 +127,10 @@ struct FesBar : app::ParamWidget {
     }
 };
 
-// The EDIT screen: body, header (stage name, STAGE n / 5, tabs), dividers. Owns the stage selection; shows the selected
-// stage's six bars and hides the others.
 struct FesScreen : OpaqueWidget {
     int sel = 0;
     std::vector<FesBar*> bars;
-    float k() { return box.size.y / mm2px(fes::kMockH); }   // mock-up rows -> this height
+    float k() { return box.size.y / mm2px(fes::kMockH); }
     float yAt(float mmY) { return mm2px(mmY) * k(); }
     Rect tabRect(int i) {
         float h = mm2px(fes::kTabH);
@@ -197,9 +180,7 @@ struct FesScreen : OpaqueWidget {
     }
 };
 
-// The OLED part shared by the polished FX displays: the selected stage row (lighter, a thin orange marker on its left edge)
-// and the click that selects it (the stage's status text area; right-click / scroll still step its value as before).
-static const float kFesOledH = fxRowY(6) + oled::kCellH + kFxTop;   // the FX OLED now ends under its PRESET row
+static const float kFesOledH = fxRowY(6) + oled::kCellH + kFxTop;
 inline void fesDrawSelRow(NVGcontext* vg, int sel) {
     if (sel < 0 || sel > 4) return;
     float y = mm2px(fxRowY(sel)), x = mm2px(kFxCol), w = mm2px(kFxRndX - 1.f - kFxCol), h = mm2px(oled::kCellH);
@@ -221,8 +202,6 @@ inline bool fesSelectAt(FesScreen* scr, Vec pMm) {
     return false;
 }
 
-// Builds the EDIT screen at (x, y) mm, w x h mm, with its bars; onParam >= 0 adds the FX on / off cell at the right of the
-// trim row (in the OLED's RND column). Returns the screen (its sel is the stage selection).
 static FesScreen* fesAddScreen(ModuleWidget* mw, SynTHBloKGrainForge* fm, Module* onMod, int onParam, float x, float y, float w, float h) {
     FesScreen* scr = createWidget<FesScreen>(mm2px(Vec(x, y)));
     scr->box.size = mm2px(Vec(w, h));
@@ -240,7 +219,7 @@ static FesScreen* fesAddScreen(ModuleWidget* mw, SynTHBloKGrainForge* fm, Module
         if (stage >= 0) scr->bars.push_back(b);
         return b;
     };
-    // previews (no module): each param's default, as the module starts
+
     auto sw = [](float i, int n) { return n > 1 ? i / (n - 1.f) : 0.f; };
     const float pvF[5][6] = {{sw(6, kShufCount), 0.35f, 0.15f, 0.f, 1.f, 1.f},
                              {0.2f, sw(3, kRollCount), 0.2f, 0.1f, 0.f, 1.f},
@@ -248,7 +227,7 @@ static FesScreen* fesAddScreen(ModuleWidget* mw, SynTHBloKGrainForge* fm, Module
                              {0.55f, 0.35f, 0.5f, 0.f, 0.35f, 0.6f},
                              {sw(8, kDelayCount), 0.4f, 0.5f, 0.3f, 0.6f, 0.6f}};
     std::string pvT[5][6];
-    pvT[0][0] = kShufName[6];   // (as the OLED's preview) pvT[0][4] = kShufLenName[2];
+    pvT[0][0] = kShufName[6];
     pvT[1][1] = kRollName[3];
     pvT[2][0] = "A2"; pvT[2][1] = "Minor"; pvT[2][2] = "0.5";
     pvT[3][0] = "1014 Hz"; pvT[3][3] = kPulseName[0];
@@ -260,7 +239,7 @@ static FesScreen* fesAddScreen(ModuleWidget* mw, SynTHBloKGrainForge* fm, Module
                 fes::kBarX0, fes::kBarX1, fes::kValR, pvF[s][i], pvT[s][i]);
     bar(FXG::DRYWET_PARAM, FesBar::WET, -1, "DRY / WET", fes::kWetY, rowH, fes::kLabX, fes::kValR + 0.5f, fes::kBarX0, fes::kBarX1,
         fes::kValR, 0.45f, "");
-    // INPUT / OUTPUT trims (narrower when the FX on / off cell sits at the right)
+
     bool fxOn = onParam >= 0;
     const float tH = 4.2f;
     const float i0 = 13.7f, i1 = fxOn ? 31.5f : 37.2f, oL = fxOn ? 45.5f : 52.2f, o0 = oL + 10.5f, o1 = o0 + (i1 - i0);

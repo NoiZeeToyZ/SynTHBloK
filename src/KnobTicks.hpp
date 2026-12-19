@@ -1,10 +1,7 @@
 #pragma once
 #include "plugin.hpp"
-#include "OledUi.hpp"   // (BLOX THEMES: MTX parts themed)
+#include "OledUi.hpp"
 
-// Knob scale dashes, the same as the ones drawn into BloKMaster's panel SVG:
-// 11 ticks over 270 deg, orange end ticks, dim brown in between, long ticks at the ends and centre.
-// Sizes are for a RoundSmallBlackKnob; `scale` grows them for bigger knobs.
 struct KnobTicks : TransparentWidget {
     float scale = 1.f;
     static KnobTicks* create(Vec centreMm, float scale = 1.f) {
@@ -20,7 +17,7 @@ struct KnobTicks : TransparentWidget {
         nvgStrokeWidth(args.vg, mm2px(0.28f));
         nvgLineCap(args.vg, NVG_ROUND);
         for (int i = 0; i <= 10; i++) {
-            float a = (-135.f + 27.f * i) * (float) M_PI / 180.f;   // 0 = straight up
+            float a = (-135.f + 27.f * i) * (float) M_PI / 180.f;
             float s = std::sin(a), c = -std::cos(a);
             bool end = i == 0 || i == 10;
             float r1 = (end || i == 5) ? rLong : rShort;

@@ -1,10 +1,7 @@
 #pragma once
-// MATRIX-ECHO's looper face, shared by every module that plays an EchoLooper with it (MATRIX-ECHO, MATRIX-FX):
-// the LOOP line (state | armed action or count-in | layers and length), the waveform (playing part bright,
-// beat ticks, playhead; scroll zooms at the pointer, right-click shows all), the cell states, the REC / PLAY
-// tint cells, the COUNT-IN cycler, the record-length cells, and the loop's audio as a file (kept with a patch).
+
 #include "plugin.hpp"
-#include "OledUi.hpp"   // (BLOX THEMES: MTX parts themed)
+#include "OledUi.hpp"
 #include "Echo_dsp.hpp"
 #include <cstring>
 #include <string>
@@ -15,13 +12,10 @@ namespace echoloop {
 
 const char* const kStateName[6] = {"EMPTY", "REC", "PLAY", "REPLACE", "STOP", "ONCE"};
 const char* const kArmName[8] = {"", "> REC", "> PLAY", "> ONCE", "> PLAY", "> ONCE", "> STOP", "> DUB"};
-// record length, 3 x 3: FREE (until REC again) | 1-4 beats | 1-4 bars. 4 BT and 1 BAR are the same length,
-// so both light.
+
 const char* const kLenName[9] = {"FREE", "1 BT", "2 BT", "3 BT", "4 BT", "1 BAR", "2 BAR", "3 BAR", "4 BAR"};
 const int kLenBeats[9] = {0, 1, 2, 3, 4, 4, 8, 12, 16};
 
-// the cells' lights: lit with the state; an armed action blinks its cell (blink: 0 .. 0.25 s, lit under
-// 0.125) until the grid edge; the count-in lights REC on each beat
 inline void flashes(const EchoLooper& lp, float blink, float& rec, float& play, float& once) {
     float bl = blink < 0.125f ? 1.f : 0.f;
     EchoLooper::State st = lp.st;
@@ -35,25 +29,22 @@ inline void flashes(const EchoLooper& lp, float blink, float& rec, float& play, 
     if (a == EchoLooper::A_CLOSE_ONCE || a == EchoLooper::A_ONCE) once = bl;
 }
 
-// MATRIX-SONG's loop actions (songlink::Loop: 1 PLAY, 2 STOP, 3 REC, 4 ONCE) on a looper: each presses the
-// button only when it would do that (so a section that says PLAY never stops a playing loop); on the grid as usual
 inline void songAction(EchoLooper& lp, int a) {
     bool armed = lp.arm != EchoLooper::A_NONE;
     switch (a) {
         case 1: if (lp.len > 0 && !lp.playing() && lp.st != EchoLooper::REC && !armed) lp.press(EchoLooper::B_PLAY);
-                else if (lp.st == EchoLooper::ONCE) lp.press(EchoLooper::B_PLAY); break;   // ONCE: keep looping
+                else if (lp.st == EchoLooper::ONCE) lp.press(EchoLooper::B_PLAY); break;
         case 2: if (lp.playing() && lp.arm != EchoLooper::A_STOP) lp.press(EchoLooper::B_PLAY);
-                else if (lp.st == EchoLooper::REC) lp.press(EchoLooper::B_PLAY); break;    // a take closes and plays
+                else if (lp.st == EchoLooper::REC) lp.press(EchoLooper::B_PLAY); break;
         case 3: if (lp.st != EchoLooper::REC && lp.st != EchoLooper::DUB && lp.arm != EchoLooper::A_REC && lp.arm != EchoLooper::A_DUB)
                     lp.press(EchoLooper::B_REC); break;
         case 4: if (lp.len > 0 && lp.st != EchoLooper::ONCE && lp.st != EchoLooper::REC) lp.press(EchoLooper::B_ONCE); break;
     }
 }
 
-// the waveform's view: zoom factor and its start (fraction of the loop)
 struct View {
     float zoom = 1.f, view0 = 0.f;
-    // zoom by one step, keeping the sample under the pointer (px across a display W wide) where it is
+
     void zoomAt(float px, float W, int d) {
         float fx = clamp((px - 4.f) / std::max(1.f, W - 8.f), 0.f, 1.f);
         float at = view0 + fx / zoom;
@@ -64,8 +55,6 @@ struct View {
     void reset() { zoom = 1.f; view0 = 0.f; }
 };
 
-// LOOP state | armed action | layers and length on the line at yL; the waveform with the playing part,
-// beats and playhead between yW and yWB (fonts must be set). lp NULL: the module browser's preview.
 inline void draw(const widget::Widget::DrawArgs& args, float W, float yL, float yW, float yWB, EchoLooper* lp,
                  float blink, View& v) {
     int st = lp ? (int)lp->st : 0;
@@ -87,7 +76,7 @@ inline void draw(const widget::Widget::DrawArgs& args, float W, float yL, float 
     nvgFontSize(args.vg, 7.5f);
     nvgFillColor(args.vg, stc);
     nvgText(args.vg, mm2px(7.5f), y0, kStateName[st], NULL);
-    if (lp && lp->counting()) {   // the count-in: beats left until the take starts
+    if (lp && lp->counting()) {
         char cnt[16];
         snprintf(cnt, sizeof cnt, "COUNT %d", lp->counting());
         nvgFillColor(args.vg, oled::litFill());
@@ -100,7 +89,6 @@ inline void draw(const widget::Widget::DrawArgs& args, float W, float yL, float 
     nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
     nvgText(args.vg, W - 4.f, y0, info, NULL);
 
-    // waveform: one bar per peak bucket, mirrored round the centre line
     float x0 = 4.f, x1 = W - 4.f, yc = (yW + yWB) * 0.5f, hh = (yWB - yW) * 0.5f - 2.f;
     if (lp && lp->st == EchoLooper::REC) {
         float f = clamp((float)lp->pos / std::max(1, lp->cap), 0.f, 1.f);
@@ -109,9 +97,9 @@ inline void draw(const widget::Widget::DrawArgs& args, float W, float yL, float 
         nvgFillColor(args.vg, oled::litFill());
         nvgFill(args.vg);
     } else if (lp && lp->len > 0) {
-        // the view: [v0, v0 + span) samples; zoomed in, the bars are read from the recording itself
+
         if (v.zoom < 1.f) v.zoom = 1.f;
-        // zoomed in while it plays: the view follows the playhead, keeping it in the middle
+
         if (v.zoom > 1.f && lp->playing()) v.view0 = (float)lp->pos / lp->len - 0.5f / v.zoom;
         v.view0 = clamp(v.view0, 0.f, 1.f - 1.f / v.zoom);
         const double len = lp->len, v0 = v.view0 * len, span = len / v.zoom;
@@ -121,14 +109,14 @@ inline void draw(const widget::Widget::DrawArgs& args, float W, float yL, float 
         for (int c = 0; c < N; c++) {
             if (v.zoom <= 1.f) { pk[c] = lp->peak[c]; continue; }
             int a = (int)(v0 + c * span / N), b = std::min(lp->len, std::max(a + 1, (int)(v0 + (c + 1) * span / N)));
-            int step = std::max(1, (b - a) / 128);   // at most 128 reads a bar
+            int step = std::max(1, (b - a) / 128);
             float m = 0.f;
             for (int i = a; i < b; i += step) m = std::max(m, std::max(std::fabs(lp->l[i]), std::fabs(lp->r[i])));
             pk[c] = m;
         }
         float bw = (x1 - x0) / N;
         int L = lp->playLen > 0 ? std::min(lp->playLen, lp->len) : lp->len;
-        for (int pass = 0; pass < 2; pass++) {   // the playing part bright, the rest dim
+        for (int pass = 0; pass < 2; pass++) {
             nvgBeginPath(args.vg);
             for (int c = 0; c < N; c++) {
                 bool in = v0 + (c + 0.5) * span / N <= L;
@@ -139,7 +127,7 @@ inline void draw(const widget::Widget::DrawArgs& args, float W, float yL, float 
             nvgFillColor(args.vg, oled::amber(pass == 0 ? 170 : 45));
             nvgFill(args.vg);
         }
-        if (lp->beats > 1 && lp->beatLen > 0.0 && span / lp->beatLen <= 64.0) {   // beat ticks (bars longer)
+        if (lp->beats > 1 && lp->beatLen > 0.0 && span / lp->beatLen <= 64.0) {
             nvgBeginPath(args.vg);
             for (int k = 1; k < lp->beats; k++) {
                 double s = k * lp->beatLen;
@@ -152,7 +140,7 @@ inline void draw(const widget::Widget::DrawArgs& args, float W, float yL, float 
             nvgStrokeWidth(args.vg, 0.6f);
             nvgStroke(args.vg);
         }
-        if (lp->pos >= v0 && lp->pos <= v0 + span) {   // the playhead, when in view
+        if (lp->pos >= v0 && lp->pos <= v0 + span) {
             float px = X(lp->pos);
             nvgBeginPath(args.vg);
             nvgMoveTo(args.vg, px, yW + 1.5f);
@@ -161,7 +149,7 @@ inline void draw(const widget::Widget::DrawArgs& args, float W, float yL, float 
             nvgStrokeWidth(args.vg, 1.f);
             nvgStroke(args.vg);
         }
-        if (v.zoom > 1.f) {   // how far in, and where: a bar along the bottom edge
+        if (v.zoom > 1.f) {
             char zt[16];
             snprintf(zt, sizeof zt, "x%.0f", v.zoom);
             nvgFontSize(args.vg, 6.f);
@@ -184,7 +172,6 @@ inline void draw(const widget::Widget::DrawArgs& args, float W, float yL, float 
     }
 }
 
-// REC / PLAY: a cell in its own colour, dim (outline and label) until engaged, filled while it is
 struct TintCell : oled::Cell {
     NVGcolor tint = oled::tRGB(0xff, 0x32, 0x28);
     void drawLayer(const DrawArgs& args, int layer) override {
@@ -210,12 +197,11 @@ struct TintCell : oled::Cell {
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, fontSize);
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, on ? oled::ink() : tint);   // polish Nov 29 2026: idle label full colour (alpha 190 was 3.1:1 for REC, now 4.7:1)
+        nvgFillColor(args.vg, on ? oled::ink() : tint);
         nvgText(args.vg, W * 0.5f, H * 0.5f, label, NULL);
     }
 };
 
-// COUNT-IN: one cell that steps OFF > 1 > 2 > 3 > 4 beats (click; scroll both ways; right-click lists them)
 struct CountCell : oled::Cell {
     char text[12] = "COUNT OFF";
     CountCell() { label = text; latch = true; }
@@ -238,10 +224,6 @@ struct CountCell : oled::Cell {
     }
 };
 
-// ---- the loop's audio as a file (MATRIX-LOOP's track format): "SBLP", version 1, sample rate, samples,
-// stereo, beats, loop beats, play length, layers, beat length (double), then the left and (stereo) right ----
-
-// lp's loop from n samples at srcSr (resampled to lp's rate), stopped
 inline void restore(EchoLooper& lp, const float* L, const float* R, int n, float srcSr, int beats, int loopBeats,
                     int pl, double beatLen, int layers) {
     lp.clear();
@@ -261,7 +243,7 @@ inline void restore(EchoLooper& lp, const float* L, const float* R, int n, float
     lp.st = EchoLooper::STOP;
     lp.rebuildPeaks();
 }
-// keeps a recorded loop through EchoLooper::init() at a new sample rate (stopped, or playing on as it was)
+
 inline void reinit(EchoLooper& lp, float sampleRate, float sec) {
     const bool keep = lp.len > 0 && lp.st != EchoLooper::REC, wasPlaying = lp.playing();
     const int n = lp.len, beats = lp.beats, loopBeats = lp.loopBeats, pl = lp.playLen, layers = lp.layers;
@@ -274,7 +256,7 @@ inline void reinit(EchoLooper& lp, float sampleRate, float sec) {
     restore(lp, L.data(), R.data(), n, oldSr, beats, loopBeats, pl, beatLen, layers);
     if (wasPlaying) lp.st = EchoLooper::PLAY;
 }
-// read a loop file into lp (stopped); false if there is none or it is not one
+
 inline bool readFile(const std::string& path, EchoLooper& lp) {
     if (!system::exists(path)) return false;
     std::vector<uint8_t> d;
@@ -296,7 +278,7 @@ inline bool readFile(const std::string& path, EchoLooper& lp) {
     restore(lp, L.data(), st2 ? R.data() : L.data(), n, fsr, h[4], h[5], h[6], beatLen, h[7]);
     return true;
 }
-// write lp's loop (stereo) to path; an empty loop removes the file
+
 inline void writeFile(const std::string& path, const EchoLooper& lp) {
     if (lp.len <= 0) { if (system::exists(path)) system::remove(path); return; }
     const size_t n = (size_t)lp.len;
@@ -312,5 +294,5 @@ inline void writeFile(const std::string& path, const EchoLooper& lp) {
     system::writeFile(path, d);
 }
 
-} // namespace echoloop
-} // namespace
+}
+}

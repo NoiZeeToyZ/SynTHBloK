@@ -1,17 +1,11 @@
-// SynTHBloK MATRIX-ECHO: the MATRIX FINAL-stage DELAY / SPACE as a standalone stereo delay and looper.
-// 12 delay engines (CLASSIC = the MATRIX ping-pong), tap tempo / clock with 11 subdivisions (3 dual),
-// freeze, kill dry, bypass with trails, a SPACE reverb on the repeats, 11 user + 48 factory presets, and a 60 s stereo
-// looper (REC / REPLACE, PLAY / STOP, PLAY ONCE, UNDO / REDO, CLEAR) locked to the tempo: the transport
-// lands on the beat or bar grid, playback re-syncs to every beat, and the loop plays 1 .. all its beats.
-// One screen holds the delay, preset and looper controls.
 #include "plugin.hpp"
-#include "OledUi.hpp"   // (BLOX THEMES: MTX parts themed)
+#include "OledUi.hpp"
 #include "KnobTicks.hpp"
 #include "JackLed.hpp"
 #include "Echo_dsp.hpp"
 #include "EchoLoopUi.hpp"
-#include "Matrix8_ui.hpp"   // POLISH LOOK: PolishTheme.hpp builds on its parts
-#include "BoldFont.hpp"     // POLISH LOOK: the bold header title
+#include "Matrix8_ui.hpp"
+#include "BoldFont.hpp"
 #include "SongLink.hpp"
 
 namespace {
@@ -19,77 +13,70 @@ namespace {
 const char* const kEchoTypeName[ET_NUM] = {"CLASSIC", "2290", "2290 MOD", "ANALOG", "TAPE", "LO-FI",
                                            "DYNAMIC", "REVERSE", "PING-PONG", "SLAP", "CRYSTAL", "SPACE"};
 
-// Subdivisions of a beat (quarter note); b > 0 adds a second (dual) tap.
 struct EchoSub { const char* name; float a, b; };
 const EchoSub kEchoSub[11] = {{"1/2", 2.f, 0.f}, {"1/4.", 1.5f, 0.f}, {"1/4", 1.f, 0.f}, {"1/4T", 2.f / 3.f, 0.f},
                               {"1/8.", 0.75f, 0.f}, {"1/8", 0.5f, 0.f}, {"1/8T", 1.f / 3.f, 0.f}, {"1/16", 0.25f, 0.f},
                               {"1/4+1/8.", 1.f, 0.75f}, {"1/4+1/8T", 1.f, 1.f / 3.f}, {"1/8.+1/16", 0.75f, 0.25f}};
 
-// Preset banks: USER (stored, 11 slots), then the factory banks of 8: DRUMS, SYNTH, CINEMATIC, DUB, LO-FI,
-// RHYTHM. A preset = TYPE, TIME, SUBDIV, FEEDBACK, LEVEL, TONE, MOD, SPACE (TIME is the free-running time,
-// near the subdivision at 120 BPM). Feedback stays at 0.65 or under, so nothing runs away. DRUMS also voices
-// the repeats for beats (see process()), so the presets sit back: short, darker, modest feedback, the
-// repeats ducked under the hits.
 const int kBanks = 7, kGenreN = 8;
 const char* const kBankName[kBanks] = {"USER", "DRUMS", "SYNTH", "CINEMATIC", "DUB", "LO-FI", "RHYTHM"};
 struct EchoGenre { const char* name; const char* cell; float v[8]; };
 const EchoGenre kGenre[kBanks - 1][kGenreN] = {
-    {{"HOUSE", "HOUSE", {1, 0.5f, 4, 0.30f, 0.30f, 0.55f, 0.00f, 0.10f}},      // 2290, 1/8. offbeat bounce
-     {"TECHNO", "TECHNO", {3, 0.5f, 7, 0.35f, 0.25f, 0.45f, 0.10f, 0.15f}},    // ANALOG, 1/16 rolling texture
-     {"HIP-HOP", "HIPHOP", {4, 0.5f, 6, 0.25f, 0.30f, 0.35f, 0.25f, 0.05f}},   // TAPE, 1/8T lazy swing
-     {"DRUM&BASS", "DNB", {8, 0.5f, 5, 0.30f, 0.25f, 0.60f, 0.00f, 0.10f}},  // PING-PONG, 1/8 width
-     {"DUB", "DUB", {11, 0.5f, 1, 0.50f, 0.35f, 0.40f, 0.20f, 0.30f}},         // SPACE heads, 1/4. throws
-     {"TRAP", "TRAP", {6, 0.5f, 6, 0.30f, 0.30f, 0.65f, 0.00f, 0.10f}},        // DYNAMIC, 1/8T hat rolls
-     {"BREAKBEAT", "BREAKS", {9, 0.45f, 7, 0.30f, 0.30f, 0.50f, 0.05f, 0.10f}},  // SLAP ~68 ms, a fat snare double
-     {"GARAGE", "GARAGE", {2, 0.36f, 6, 0.30f, 0.28f, 0.55f, 0.20f, 0.10f}}},   // 2290 MOD, 1/8T shuffle
-    {{"AMBIENT", "AMBNT", {10, 0.5f, 1, 0.60f, 0.45f, 0.60f, 0.30f, 0.50f}},   // CRYSTAL, 1/4. shimmer
-     {"SYNTHWAVE", "WAVE", {2, 0.5f, 4, 0.45f, 0.40f, 0.55f, 0.35f, 0.30f}},   // 2290 MOD, 1/8. chorus
-     {"TRANCE", "TRANCE", {8, 0.5f, 4, 0.50f, 0.40f, 0.60f, 0.10f, 0.25f}},    // PING-PONG, 1/8. gate echoes
-     {"LEAD", "LEAD", {3, 0.5f, 2, 0.40f, 0.35f, 0.45f, 0.20f, 0.15f}},        // ANALOG, 1/4 warm repeats
-     {"PAD", "PAD", {11, 0.5f, 0, 0.55f, 0.45f, 0.40f, 0.25f, 0.60f}},         // SPACE, 1/2 wash
-     {"ARP", "ARP", {0, 0.5f, 10, 0.40f, 0.35f, 0.55f, 0.10f, 0.20f}},         // CLASSIC, 1/8.+1/16 cascade
-     {"PLUCK", "PLUCK", {8, 0.43f, 5, 0.35f, 0.35f, 0.65f, 0.05f, 0.15f}},     // PING-PONG, 1/8 bright bounce
-     {"BASS", "BASS", {9, 0.35f, 5, 0.15f, 0.20f, 0.35f, 0.00f, 0.00f}}},      // SLAP ~52 ms, dark thickener
-    {{"SHIMMER", "SHIMMR", {10, 0.62f, 1, 0.60f, 0.45f, 0.65f, 0.25f, 0.60f}}, // CRYSTAL, 1/4. octave bloom
-     {"CATHEDRAL", "CATHDR", {11, 0.67f, 0, 0.55f, 0.40f, 0.45f, 0.20f, 0.75f}}, // SPACE, 1/2 huge wash
-     {"GLACIER", "GLACIR", {2, 0.67f, 0, 0.60f, 0.40f, 0.70f, 0.45f, 0.50f}},  // 2290 MOD, 1/2 slow icy chorus
-     {"DRONE", "DRONE", {4, 0.62f, 8, 0.62f, 0.45f, 0.35f, 0.40f, 0.55f}},     // TAPE, 1/4+1/8. dark smear
-     {"SWELL", "SWELL", {7, 0.55f, 2, 0.45f, 0.50f, 0.50f, 0.15f, 0.45f}},     // REVERSE, 1/4 rising swells
-     {"STARFIELD", "STARS", {8, 0.55f, 3, 0.55f, 0.35f, 0.75f, 0.20f, 0.40f}}, // PING-PONG, 1/4T sparkle
-     {"HORIZON", "HRZN", {3, 0.62f, 1, 0.55f, 0.40f, 0.30f, 0.30f, 0.45f}},    // ANALOG, 1/4. warm distance
-     {"TRAILER", "TRAILR", {6, 0.67f, 0, 0.55f, 0.50f, 0.40f, 0.10f, 0.65f}}}, // DYNAMIC, 1/2 blooms between hits
-    {{"SKANK", "SKANK", {4, 0.50f, 4, 0.50f, 0.40f, 0.40f, 0.25f, 0.15f}},     // TAPE, 1/8. offbeat chops
-     {"STEPPERS", "STEPPR", {11, 0.55f, 2, 0.55f, 0.40f, 0.35f, 0.20f, 0.25f}}, // SPACE, 1/4 heads
-     {"ROOTS", "ROOTS", {3, 0.62f, 1, 0.55f, 0.40f, 0.30f, 0.20f, 0.20f}},     // ANALOG, 1/4. dark throws
-     {"SIREN", "SIREN", {4, 0.43f, 5, 0.62f, 0.45f, 0.50f, 0.60f, 0.20f}},     // TAPE, 1/8 heavy wobble
-     {"ROCKERS", "ROCKRS", {1, 0.48f, 3, 0.50f, 0.35f, 0.45f, 0.05f, 0.15f}},  // 2290, 1/4T tight repeats
-     {"SPRING", "SPRING", {9, 0.55f, 2, 0.45f, 0.35f, 0.55f, 0.10f, 0.50f}},   // SLAP ~89 ms into the SPACE: a spring
-     {"DUBSTEP", "DSTEP", {8, 0.36f, 6, 0.45f, 0.35f, 0.40f, 0.10f, 0.20f}},   // PING-PONG, 1/8T half-time
-     {"ECHO CHAMBER", "CHAMBR", {11, 0.62f, 9, 0.50f, 0.40f, 0.40f, 0.25f, 0.40f}}}, // SPACE, 1/4+1/8T
-    {{"CASSETTE", "CASSET", {4, 0.50f, 4, 0.40f, 0.40f, 0.30f, 0.50f, 0.10f}}, // TAPE, 1/8. warbly
-     {"VHS", "VHS", {2, 0.43f, 5, 0.40f, 0.35f, 0.30f, 0.65f, 0.15f}},         // 2290 MOD, 1/8 seasick chorus
-     {"8-BIT", "8-BIT", {5, 0.43f, 5, 0.40f, 0.35f, 0.60f, 0.00f, 0.00f}},     // LO-FI, 1/8 crunchy
-     {"VINYL", "VINYL", {5, 0.55f, 2, 0.35f, 0.35f, 0.25f, 0.20f, 0.20f}},     // LO-FI, 1/4 dusty
-     {"BUCKET BRIGADE", "BBD", {3, 0.48f, 3, 0.45f, 0.40f, 0.35f, 0.25f, 0.05f}}, // ANALOG, 1/4T murky
-     {"AM RADIO", "RADIO", {5, 0.31f, 7, 0.30f, 0.30f, 0.45f, 0.10f, 0.05f}},  // LO-FI, 1/16 thin
-     {"ROCKABILLY", "ROCKBL", {9, 0.62f, 2, 0.20f, 0.40f, 0.55f, 0.05f, 0.00f}}, // SLAP ~108 ms, one bright slap
-     {"WORN TAPE", "WORN", {4, 0.62f, 1, 0.55f, 0.40f, 0.20f, 0.70f, 0.20f}}}, // TAPE, 1/4. dark, wobbling
-    {{"DOTTED 8TH", "DOTTED", {1, 0.50f, 4, 0.45f, 0.40f, 0.60f, 0.00f, 0.05f}}, // 2290, 1/8. clean
-     {"TRIPLET", "TRIPLT", {8, 0.36f, 6, 0.45f, 0.35f, 0.55f, 0.00f, 0.05f}},  // PING-PONG, 1/8T
-     {"CASCADE", "CASCAD", {0, 0.50f, 10, 0.45f, 0.40f, 0.55f, 0.05f, 0.10f}}, // CLASSIC, 1/8.+1/16
-     {"GALLOP", "GALLOP", {1, 0.55f, 8, 0.40f, 0.40f, 0.55f, 0.00f, 0.05f}},   // 2290, 1/4+1/8.
-     {"SHUFFLE", "SHUFFL", {3, 0.55f, 9, 0.40f, 0.35f, 0.45f, 0.10f, 0.05f}},  // ANALOG, 1/4+1/8T
-     {"16TH ROLL", "ROLL", {6, 0.31f, 7, 0.50f, 0.40f, 0.55f, 0.00f, 0.05f}},  // DYNAMIC, 1/16 ducked roll
-     {"WIDE PING", "WIDE", {8, 0.55f, 2, 0.50f, 0.40f, 0.60f, 0.10f, 0.15f}},  // PING-PONG, 1/4
-     {"QUARTER TRIPLET", "QTR-T", {0, 0.48f, 3, 0.45f, 0.40f, 0.50f, 0.05f, 0.10f}}}}; // CLASSIC, 1/4T
+    {{"HOUSE", "HOUSE", {1, 0.5f, 4, 0.30f, 0.30f, 0.55f, 0.00f, 0.10f}},
+     {"TECHNO", "TECHNO", {3, 0.5f, 7, 0.35f, 0.25f, 0.45f, 0.10f, 0.15f}},
+     {"HIP-HOP", "HIPHOP", {4, 0.5f, 6, 0.25f, 0.30f, 0.35f, 0.25f, 0.05f}},
+     {"DRUM&BASS", "DNB", {8, 0.5f, 5, 0.30f, 0.25f, 0.60f, 0.00f, 0.10f}},
+     {"DUB", "DUB", {11, 0.5f, 1, 0.50f, 0.35f, 0.40f, 0.20f, 0.30f}},
+     {"TRAP", "TRAP", {6, 0.5f, 6, 0.30f, 0.30f, 0.65f, 0.00f, 0.10f}},
+     {"BREAKBEAT", "BREAKS", {9, 0.45f, 7, 0.30f, 0.30f, 0.50f, 0.05f, 0.10f}},
+     {"GARAGE", "GARAGE", {2, 0.36f, 6, 0.30f, 0.28f, 0.55f, 0.20f, 0.10f}}},
+    {{"AMBIENT", "AMBNT", {10, 0.5f, 1, 0.60f, 0.45f, 0.60f, 0.30f, 0.50f}},
+     {"SYNTHWAVE", "WAVE", {2, 0.5f, 4, 0.45f, 0.40f, 0.55f, 0.35f, 0.30f}},
+     {"TRANCE", "TRANCE", {8, 0.5f, 4, 0.50f, 0.40f, 0.60f, 0.10f, 0.25f}},
+     {"LEAD", "LEAD", {3, 0.5f, 2, 0.40f, 0.35f, 0.45f, 0.20f, 0.15f}},
+     {"PAD", "PAD", {11, 0.5f, 0, 0.55f, 0.45f, 0.40f, 0.25f, 0.60f}},
+     {"ARP", "ARP", {0, 0.5f, 10, 0.40f, 0.35f, 0.55f, 0.10f, 0.20f}},
+     {"PLUCK", "PLUCK", {8, 0.43f, 5, 0.35f, 0.35f, 0.65f, 0.05f, 0.15f}},
+     {"BASS", "BASS", {9, 0.35f, 5, 0.15f, 0.20f, 0.35f, 0.00f, 0.00f}}},
+    {{"SHIMMER", "SHIMMR", {10, 0.62f, 1, 0.60f, 0.45f, 0.65f, 0.25f, 0.60f}},
+     {"CATHEDRAL", "CATHDR", {11, 0.67f, 0, 0.55f, 0.40f, 0.45f, 0.20f, 0.75f}},
+     {"GLACIER", "GLACIR", {2, 0.67f, 0, 0.60f, 0.40f, 0.70f, 0.45f, 0.50f}},
+     {"DRONE", "DRONE", {4, 0.62f, 8, 0.62f, 0.45f, 0.35f, 0.40f, 0.55f}},
+     {"SWELL", "SWELL", {7, 0.55f, 2, 0.45f, 0.50f, 0.50f, 0.15f, 0.45f}},
+     {"STARFIELD", "STARS", {8, 0.55f, 3, 0.55f, 0.35f, 0.75f, 0.20f, 0.40f}},
+     {"HORIZON", "HRZN", {3, 0.62f, 1, 0.55f, 0.40f, 0.30f, 0.30f, 0.45f}},
+     {"TRAILER", "TRAILR", {6, 0.67f, 0, 0.55f, 0.50f, 0.40f, 0.10f, 0.65f}}},
+    {{"SKANK", "SKANK", {4, 0.50f, 4, 0.50f, 0.40f, 0.40f, 0.25f, 0.15f}},
+     {"STEPPERS", "STEPPR", {11, 0.55f, 2, 0.55f, 0.40f, 0.35f, 0.20f, 0.25f}},
+     {"ROOTS", "ROOTS", {3, 0.62f, 1, 0.55f, 0.40f, 0.30f, 0.20f, 0.20f}},
+     {"SIREN", "SIREN", {4, 0.43f, 5, 0.62f, 0.45f, 0.50f, 0.60f, 0.20f}},
+     {"ROCKERS", "ROCKRS", {1, 0.48f, 3, 0.50f, 0.35f, 0.45f, 0.05f, 0.15f}},
+     {"SPRING", "SPRING", {9, 0.55f, 2, 0.45f, 0.35f, 0.55f, 0.10f, 0.50f}},
+     {"DUBSTEP", "DSTEP", {8, 0.36f, 6, 0.45f, 0.35f, 0.40f, 0.10f, 0.20f}},
+     {"ECHO CHAMBER", "CHAMBR", {11, 0.62f, 9, 0.50f, 0.40f, 0.40f, 0.25f, 0.40f}}},
+    {{"CASSETTE", "CASSET", {4, 0.50f, 4, 0.40f, 0.40f, 0.30f, 0.50f, 0.10f}},
+     {"VHS", "VHS", {2, 0.43f, 5, 0.40f, 0.35f, 0.30f, 0.65f, 0.15f}},
+     {"8-BIT", "8-BIT", {5, 0.43f, 5, 0.40f, 0.35f, 0.60f, 0.00f, 0.00f}},
+     {"VINYL", "VINYL", {5, 0.55f, 2, 0.35f, 0.35f, 0.25f, 0.20f, 0.20f}},
+     {"BUCKET BRIGADE", "BBD", {3, 0.48f, 3, 0.45f, 0.40f, 0.35f, 0.25f, 0.05f}},
+     {"AM RADIO", "RADIO", {5, 0.31f, 7, 0.30f, 0.30f, 0.45f, 0.10f, 0.05f}},
+     {"ROCKABILLY", "ROCKBL", {9, 0.62f, 2, 0.20f, 0.40f, 0.55f, 0.05f, 0.00f}},
+     {"WORN TAPE", "WORN", {4, 0.62f, 1, 0.55f, 0.40f, 0.20f, 0.70f, 0.20f}}},
+    {{"DOTTED 8TH", "DOTTED", {1, 0.50f, 4, 0.45f, 0.40f, 0.60f, 0.00f, 0.05f}},
+     {"TRIPLET", "TRIPLT", {8, 0.36f, 6, 0.45f, 0.35f, 0.55f, 0.00f, 0.05f}},
+     {"CASCADE", "CASCAD", {0, 0.50f, 10, 0.45f, 0.40f, 0.55f, 0.05f, 0.10f}},
+     {"GALLOP", "GALLOP", {1, 0.55f, 8, 0.40f, 0.40f, 0.55f, 0.00f, 0.05f}},
+     {"SHUFFLE", "SHUFFL", {3, 0.55f, 9, 0.40f, 0.35f, 0.45f, 0.10f, 0.05f}},
+     {"16TH ROLL", "ROLL", {6, 0.31f, 7, 0.50f, 0.40f, 0.55f, 0.00f, 0.05f}},
+     {"WIDE PING", "WIDE", {8, 0.55f, 2, 0.50f, 0.40f, 0.60f, 0.10f, 0.15f}},
+     {"QUARTER TRIPLET", "QTR-T", {0, 0.48f, 3, 0.45f, 0.40f, 0.50f, 0.05f, 0.10f}}}};
 
 const char* const kClockDivName[3] = {"1/16 (MTX steps)", "1/8", "1/4 (beats)"};
 
-// LEN: beats on a tempo-locked loop; 1 / LEN of a free loop (defined after the module)
 struct EchoLenQuantity : ParamQuantity {
     std::string getDisplayValueString() override;
 };
-// TEMPO: 40 .. 240 BPM, with FREE (the TIME knob sets the delay) at the bottom
+
 const float kTempoFree = 39.f;
 struct EchoTempoQuantity : ParamQuantity {
     std::string getDisplayValueString() override {
@@ -97,39 +84,39 @@ struct EchoTempoQuantity : ParamQuantity {
         return v < kTempoFree + 0.5f ? "Free (the TIME knob)" : string::f("%.0f BPM", v);
     }
 };
-} // namespace
+}
 
-struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loop and mutes it
+struct SynTHBloKEcho : Module, songlink::Member {
     enum ParamId { TYPE_PARAM, TIME_PARAM, SUBDIV_PARAM, FEEDBACK_PARAM, LEVEL_PARAM, TONE_PARAM, MOD_PARAM, SPACE_PARAM,
                    LOOP_LEVEL_PARAM, TAP_PARAM, FREEZE_PARAM, KILLDRY_PARAM, ON_PARAM,
                    REC_PARAM, PLAY_PARAM, ONCE_PARAM, UNDO_PARAM, CLEAR_PARAM, QUANT_PARAM, PREFX_PARAM,
                    STORE_PARAM, ENUMS(SLOT_PARAM, 6), LEN_PARAM, LENDN_PARAM, LENUP_PARAM, BANK_PARAM, MASTER_PARAM, LENKNOB_PARAM, COUNTIN_PARAM, PAGE_PARAM,
-                   ENUMS(SLOT2_PARAM, 5),   // USER slots 7-11 (added after the rest: old patches keep their ids)
-                   TEMPO_PARAM, PARAMS_LEN };   // the tempo with no clock (bottom = FREE: the TIME knob)
+                   ENUMS(SLOT2_PARAM, 5),
+                   TEMPO_PARAM, PARAMS_LEN };
     enum InputId { IN_L_INPUT, IN_R_INPUT, CLOCK_INPUT, TAP_INPUT, FREEZE_INPUT, BYPASS_INPUT,
                    REC_INPUT, PLAY_INPUT, ONCE_INPUT, UNDO_INPUT, CLEAR_INPUT, INPUTS_LEN };
     enum OutputId { OUT_L_OUTPUT, OUT_R_OUTPUT, OUTPUTS_LEN };
     enum LightId { LIGHTS_LEN };
-    static const int kPresetN = 8;   // a preset = the first 8 params (TYPE .. SPACE)
-    static const int kSlots = 11;   // USER holds 11, the factory banks kGenreN
+    static const int kPresetN = 8;
+    static const int kSlots = 11;
     static int slotParam(int s) { return s < 6 ? SLOT_PARAM + s : SLOT2_PARAM + s - 6; }
 
     EchoEngine echo;
     EchoLooper looper;
     M8Reverb space;
-    dsp::SchmittTrigger clockTrig, trig[6];   // TAP, REC, PLAY, ONCE, UNDO, CLEAR inputs
+    dsp::SchmittTrigger clockTrig, trig[6];
     bool btnPrev[8] = {}, slotPrev[kSlots] = {};
     float slots[kSlots][kPresetN] = {};
     bool slotUsed[kSlots] = {};
-    bool slotMine[kSlots] = {};   // stored into by STORE (not a factory default): drawn darker orange
-    int curSlot = -1, curBank = 0;   // the preset last loaded or stored, and its bank
+    bool slotMine[kSlots] = {};
+    int curSlot = -1, curBank = 0;
     float slotLit[kSlots] = {};
-    // DRUMS voicing of the repeats
+
     float drumSm = 0.f, duckEnv = 0.f, hpL = 0.f, hpR = 0.f;
 
     int curType = ET_CLASSIC;
     float typeGain = 1.f;
-    int clockDiv = 0, clockCount = 0;          // clock pulse = 1/16, 1/8 or 1/4
+    int clockDiv = 0, clockCount = 0;
     float sinceClock = 10.f, clockPeriod = 0.f, sinceBeatClk = 10.f, clkBeat = 0.f;
     float sinceTap = 10.f, tapBeat = 0.f, tapKnob = 0.f, tapIv[3] = {};
     int tapN = 0;
@@ -137,15 +124,15 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
     float beatPhase = 0.f, tapFlash = 0.f, recFlash = 0.f, playFlash = 0.f, onceFlash = 0.f, blink = 0.f;
     float masterSm = 1.26f;
     float onSm = 1.f, drySm = 1.f, freezeSm = 0.f, levelSm = 0.5f, spaceSm = 0.f, loopSm = 1.f;
-    int barPos = 0;   // the beat of the bar that comes next
-    // for the display
+    int barPos = 0;
+
     float timeNow = 0.375f, beatNow = 0.f;
-    int source = 0;   // 0 free (TIME knob), 1 tap, 2 clock, 3 the TEMPO knob
+    int source = 0;
     bool onNow = true, freezeNow = false;
 
     SynTHBloKEcho() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
-        songlink::join(this, this, "ECHO", kGenreN, true);   // its "patterns": the first 8 presets of the bank in use
+        songlink::join(this, this, "ECHO", kGenreN, true);
         configSwitch(TYPE_PARAM, 0.f, ET_NUM - 1, ET_CLASSIC, "Delay type",
                      {"CLASSIC (MTX ping-pong)", "2290 (clean digital)", "2290 MOD (chorused)", "ANALOG (BBD)", "TAPE (wow, flutter)",
                       "LO-FI (crushed)", "DYNAMIC (ducking)", "REVERSE", "PING-PONG", "SLAP (20-300 ms)", "CRYSTAL (octave shimmer)",
@@ -175,9 +162,9 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         for (int i = 0; i < kSlots; i++) configButton(slotParam(i), string::f("Preset %d (click: load; STORE lit: save)", i + 1));
         configParam<EchoLenQuantity>(LEN_PARAM, 0.f, 256.f, 0.f, "Record length (with a clock; free: until REC again)");
         getParamQuantity(LEN_PARAM)->snapEnabled = true;
-        configButton(LENDN_PARAM, "(not used)");   // the old /2 and x2 cells and LENGTH knob: ids kept for old patches
+        configButton(LENDN_PARAM, "(not used)");
         configButton(LENUP_PARAM, "(not used)");
-        // the final stage: a little boost by default (+2 dB), up to +6 dB, softly held under 10 V
+
         configParam(MASTER_PARAM, 0.f, 2.f, 1.26f, "Master output (OUT L / R)", " dB", -10.f, 20.f);
         configParam(LENKNOB_PARAM, 0.f, 1.f, 1.f, "(not used)");
         configSwitch(BANK_PARAM, 0.f, kBanks - 1, 0.f, "Preset bank",
@@ -187,7 +174,7 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         getParamQuantity(TEMPO_PARAM)->snapEnabled = true;
         configSwitch(COUNTIN_PARAM, 0.f, 4.f, 0.f, "Count-in before a new take (with a clock)",
                      {"Off (starts on the next beat)", "1 beat", "2 beats", "3 beats", "4 beats"});
-        // MODE: which page the screen's readout shows: the delay types, or a bank's presets (that bank is the one used)
+
         configSwitch(PAGE_PARAM, 0.f, kBanks, 0.f, "Mode (the readout beside it)",
                      {"Classics (delay types)", "User presets", "Drums presets", "Synth presets", "Cinematic presets", "Dub presets",
                       "Lo-fi presets", "Rhythm presets"});
@@ -209,23 +196,22 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         configBypass(IN_L_INPUT, OUT_L_OUTPUT);
         configBypass(IN_R_INPUT, OUT_R_OUTPUT);
 
-        // factory presets: TYPE, TIME, SUBDIV, FEEDBACK, LEVEL, TONE, MOD, SPACE
         static const float kFactory[][kPresetN] = {
             {ET_2290, 0.5f, 2, 0.4f, 0.5f, 0.55f, 0.f, 0.f},     {ET_TAPE, 0.5f, 4, 0.45f, 0.55f, 0.45f, 0.3f, 0.1f},
             {ET_ANALOG, 0.5f, 5, 0.55f, 0.5f, 0.4f, 0.2f, 0.f},  {ET_REVERSE, 0.5f, 2, 0.35f, 0.6f, 0.5f, 0.f, 0.2f},
             {ET_CRYSTAL, 0.5f, 1, 0.6f, 0.45f, 0.6f, 0.2f, 0.4f}, {ET_SPACE, 0.5f, 4, 0.5f, 0.5f, 0.45f, 0.3f, 0.3f}};
-        static const int kFactoryN = sizeof(kFactory) / sizeof(kFactory[0]);   // the rest start empty
+        static const int kFactoryN = sizeof(kFactory) / sizeof(kFactory[0]);
         for (int s = 0; s < kFactoryN; s++) {
             for (int i = 0; i < kPresetN; i++) slots[s][i] = kFactory[s][i];
             slotUsed[s] = true;
         }
         looper.init(APP->engine->getSampleRate(), 60.f);
-        looper.replace = true;   // REC on a playing loop writes over it
+        looper.replace = true;
     }
 
     ~SynTHBloKEcho() { songlink::leave(this); }
     void songDoLoop(int a) override { echoloop::songAction(looper, a); }
-    // MTX Composer's pattern p = preset p of the bank in use (an empty USER slot leaves the delay as it is)
+
     int songPatternNow() override { return curBank == bank() && curSlot < kGenreN ? curSlot : -1; }
     void songSetPattern(int p) override { loadSlot(clamp(p, 0, kGenreN - 1)); }
 
@@ -241,7 +227,7 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
 
     int bank() { return clamp((int)params[BANK_PARAM].getValue(), 0, kBanks - 1); }
     static int bankSlots(int b) { return b > 0 ? kGenreN : kSlots; }
-    // the preset values of a slot in a bank (NULL: an empty user slot, or past the end of a factory bank)
+
     const float* preset(int b, int s) {
         if (s < 0 || s >= bankSlots(b)) return NULL;
         if (b > 0) return kGenre[b - 1][s].v;
@@ -251,16 +237,16 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         const float* v = preset(bank(), s);
         if (!v) return;
         for (int i = 0; i < kPresetN; i++) params[i].setValue(v[i]);
-        if (tapActive) tapKnob = params[TIME_PARAM].getValue();   // global tempo: a preset keeps the tapped tempo
+        if (tapActive) tapKnob = params[TIME_PARAM].getValue();
         curSlot = s; curBank = bank();
     }
-    void storeSlot(int s) {   // always into USER
+    void storeSlot(int s) {
         for (int i = 0; i < kPresetN; i++) slots[s][i] = params[i].getValue();
         slotUsed[s] = slotMine[s] = true;
         curSlot = s; curBank = 0;
     }
 
-    bool press(int btn, int param, int input) {   // a cell's press or a trigger on its jack
+    bool press(int btn, int param, int input) {
         bool b = params[param].getValue() > 0.5f;
         bool edge = b && !btnPrev[btn];
         btnPrev[btn] = b;
@@ -271,9 +257,8 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
     void process(const ProcessArgs& args) override {
         const float sr = args.sampleRate, dt = args.sampleTime;
         auto smooth = [&](float& v, float target, float tau) { v += (target - v) * (1.f - std::exp(-dt / tau)); };
-        const float songG = songPoll(dt);   // MATRIX-SONG: loop requests, and its mute on OUT L / R
+        const float songG = songPoll(dt);
 
-        // ---- tempo: clock wins, then tap (until the TIME knob moves), else the TIME knob ----
         static const float kPpq[3] = {4.f, 2.f, 1.f};
         const int ppq = (int)kPpq[clockDiv];
         sinceClock += dt;
@@ -282,16 +267,16 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         sinceBeatClk += dt;
         if (clocked && clockTrig.process(inputs[CLOCK_INPUT].getVoltage(), 0.1f, 1.f)) {
             restart = sinceClock >= std::max(2.f, 3.f * clockPeriod);
-            if (restart) clockCount = 0;   // (re)start: a downbeat
+            if (restart) clockCount = 0;
             if (sinceClock < 4.f) clockPeriod = sinceClock;
             sinceClock = 0.f;
             clockEdge = true;
             pulseBeat = clockCount % ppq == 0;
             if (pulseBeat) {
-                // the beat from beat pulse to beat pulse: steady under a swung 1/16 or 1/8 clock
+
                 if (!restart && sinceBeatClk < 8.f) clkBeat = sinceBeatClk;
                 sinceBeatClk = 0.f;
-                barPos = clockCount / ppq % 4;   // the bar counts from the downbeat, even before the tempo is known
+                barPos = clockCount / ppq % 4;
             }
             clockCount++;
         }
@@ -314,7 +299,7 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         }
         sinceTap += dt;
         if (tapActive && std::fabs(params[TIME_PARAM].getValue() - tapKnob) > 0.01f) tapActive = false;
-        // no clock: the TEMPO knob, unless it is down at FREE
+
         float tempo = params[TEMPO_PARAM].getValue();
         bool internal = !clockOn && !tapActive && tempo >= kTempoFree + 0.5f;
         float beat = clockOn ? (clkBeat > 0.f ? clkBeat : clockPeriod * kPpq[clockDiv]) : tapActive ? tapBeat
@@ -322,12 +307,10 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         source = clockOn ? 2 : tapActive ? 1 : internal ? 3 : 0;
         beatNow = beat;
 
-        // ---- type change: fade the repeats out, switch, fade in ----
         int want = clamp((int)params[TYPE_PARAM].getValue(), 0, ET_NUM - 1);
         if (want != curType) { typeGain -= dt / 0.012f; if (typeGain <= 0.f) { typeGain = 0.f; curType = want; } }
         else typeGain = std::min(1.f, typeGain + dt / 0.012f);
 
-        // ---- delay time ----
         int sub = clamp((int)params[SUBDIV_PARAM].getValue(), 0, 10);
         float kv = params[TIME_PARAM].getValue();
         float T, T2 = 0.f;
@@ -341,11 +324,10 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         }
         timeNow = T;
 
-        // ---- the beat: TAP lights on each beat (each repeat when free running) ----
         float period = beat > 0.f ? beat : T;
         bool beatEdge = false;
         if (clockOn) beatEdge = clockEdge && pulseBeat;
-        else if (tapped) { beatEdge = true; barPos = 0; }   // the last tap is a downbeat
+        else if (tapped) { beatEdge = true; barPos = 0; }
         else {
             beatPhase += dt;
             if (beatPhase >= period) { beatPhase -= period; beatEdge = true; }
@@ -354,16 +336,14 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         tapFlash -= dt;
         beatEdge = beatEdge && beat > 0.f;
 
-        // ---- looper grid: every beat (QUANT_PARAM is no longer on the screen; its id stays for old patches) ----
         const int grid = 1;
         bool gridEdge = false;
         if (beatEdge) { gridEdge = grid == 1 || barPos == 0; barPos = (barPos + 1) % 4; }
-        looper.tempoBeat = beat > 0.f ? beat * sr : 0.f;   // FREE grid: takes start on a beat, lengths in whole beats
+        looper.tempoBeat = beat > 0.f ? beat * sr : 0.f;
         looper.countIn = clamp((int)std::round(params[COUNTIN_PARAM].getValue()), 0, 4);
         looper.gridBeats = grid == 2 ? 4 : 1;
         looper.sync(beatEdge, gridEdge, grid > 0 && beat > 0.f ? beat * sr : 0.f, restart && beatEdge);
 
-        // ---- switches ----
         freezeNow = params[FREEZE_PARAM].getValue() > 0.5f || inputs[FREEZE_INPUT].getVoltage() > 1.f;
         onNow = params[ON_PARAM].getValue() > 0.5f && !(inputs[BYPASS_INPUT].getVoltage() > 1.f);
         smooth(freezeSm, freezeNow ? 1.f : 0.f, 0.01f);
@@ -373,8 +353,6 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         smooth(spaceSm, params[SPACE_PARAM].getValue(), 0.01f);
         smooth(loopSm, params[LOOP_LEVEL_PARAM].getValue(), 0.01f);
 
-        // ---- presets ----
-        // MODE on a preset page uses that bank; STORE saves to USER (the page follows)
         int page = clamp((int)std::round(params[PAGE_PARAM].getValue()), 0, kBanks);
         if (params[STORE_PARAM].getValue() > 0.5f && page != 1) { params[PAGE_PARAM].setValue(1.f); page = 1; }
         if (page > 0 && bank() != page - 1) params[BANK_PARAM].setValue((float)(page - 1));
@@ -388,17 +366,15 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
             slotLit[s] = s == curSlot && curBank == bank() ? 1.f : 0.f;
         }
 
-        // ---- looper transport (on the grid when there is a tempo) and length ----
         if (press(1, REC_PARAM, REC_INPUT)) looper.press(EchoLooper::B_REC);
         if (press(2, PLAY_PARAM, PLAY_INPUT)) looper.press(EchoLooper::B_PLAY);
         if (press(3, ONCE_PARAM, ONCE_INPUT)) looper.press(EchoLooper::B_ONCE);
         if (press(4, UNDO_PARAM, UNDO_INPUT)) looper.undo();
         if (press(5, CLEAR_PARAM, CLEAR_INPUT)) looper.clear();
-        // LEN (the FREE | 1-4 BT | 1-4 BAR cells) is the record length: every new take (with a clock) records
-        // that many beats from its first beat, then plays; FREE records until REC / PLAY / ONCE. Loops play in full.
+
         looper.setLoopBeats(0);
         looper.recBeats = std::max(0, (int)std::round(params[LEN_PARAM].getValue()));
-        // ---- audio (internal units: +-1 = +-5 V) ----
+
         float inL = inputs[IN_L_INPUT].getVoltage() / 5.f;
         float inR = inputs[IN_R_INPUT].isConnected() ? inputs[IN_R_INPUT].getVoltage() / 5.f : inL;
         bool pre = params[PREFX_PARAM].getValue() > 0.5f;
@@ -409,19 +385,18 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         EchoParams p;
         p.type = curType; p.time = T; p.time2 = T2;
         smooth(drumSm, bank() == 1 ? 1.f : 0.f, 0.02f);
-        p.fb = std::min(params[FEEDBACK_PARAM].getValue(), 1.f - 0.35f * drumSm);   // DRUMS: repeats never build up
+        p.fb = std::min(params[FEEDBACK_PARAM].getValue(), 1.f - 0.35f * drumSm);
         p.tone = params[TONE_PARAM].getValue();
         p.mod = params[MOD_PARAM].getValue();
         p.freeze = freezeSm;
         float wL, wR, rl, rr;
-        echo.process((inL + lL) * onSm, (inR + lR) * onSm, p, sr, wL, wR);   // bypass shuts the input: the tails ring on
+        echo.process((inL + lL) * onSm, (inR + lR) * onSm, p, sr, wL, wR);
         wL *= typeGain; wR *= typeGain;
         space.process(wL, wR, sr, rl, rr);
         wL += rl * spaceSm; wR += rr * spaceSm;
         float wg = levelSm * (trails ? 1.f : onSm);
         wL *= wg; wR *= wg;
-        // DRUMS: the repeats sit under the beat: low cut at 160 Hz (the kick stays dry and tight), ducked
-        // half way down by the hits (2 ms attack, 150 ms release), and a soft ceiling from 4 V so they never overload
+
         {
             float lp = 1.f - std::exp(-2.f * (float)M_PI * 160.f * dt);
             hpL += (wL - hpL) * lp; hpR += (wR - hpR) * lp;
@@ -442,7 +417,7 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
             looper.process(oL, oR, lL, lR);
             oL += lL * loopSm; oR += lR * loopSm;
         }
-        // master: gain, then a soft ceiling from 8 V (never past 10 V) so the boost can't clip hard
+
         smooth(masterSm, params[MASTER_PARAM].getValue(), 0.01f);
         auto outCeil = [](float v) {
             float a = std::fabs(v);
@@ -452,7 +427,6 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         outputs[OUT_R_OUTPUT].setVoltage(outCeil(5.f * oR * masterSm) * songG);
         songMeter(outputs[OUT_L_OUTPUT].getVoltage(), outputs[OUT_R_OUTPUT].getVoltage());
 
-        // cells: lit with the state; an armed action blinks its cell until the grid edge
         blink += dt;
         if (blink >= 0.25f) blink -= 0.25f;
         echoloop::flashes(looper, blink, recFlash, playFlash, onceFlash);
@@ -494,7 +468,7 @@ struct SynTHBloKEcho : Module, songlink::Member {   // MATRIX-SONG plays its loo
         if (json_t* j = json_object_get(root, "curBank")) curBank = clamp((int)json_integer_value(j), 0, kBanks - 1);
         if (json_t* j = json_object_get(root, "clockDiv")) clockDiv = clamp((int)json_integer_value(j), 0, 2);
         if (json_t* j = json_object_get(root, "trails")) trails = json_boolean_value(j);
-        // a patch from before the TEMPO knob: keep it free running, as it was
+
         if (!json_object_get(root, "tempoKnob")) params[TEMPO_PARAM].setValue(kTempoFree);
     }
 };
@@ -506,19 +480,12 @@ std::string EchoLenQuantity::getDisplayValueString() {
     int v = (int)getValue();
     return v <= 0 ? "Free (record until REC / PLAY)" : string::f("Record %d beat%s", v, v == 1 ? "" : "s");
 }
-} // namespace
-
-// ------------------------------------------------------------ widgets ------------------------------------------------------------
+}
 
 namespace {
 
-// POLISH LOOK (Dec 16 2026, Nick's approved mock-up Echo_polish_v1, mocks/POLISH_STANDARD.md): MTX-DRUM's look, see
-// PolishTheme.hpp: one orange (#ff7a00) for lit / on things and the value arcs; everything else neutral grey; no outlines
-// or frames. Same layout, params, clicks and menus as before. The widget below sits inside this namespace too, so its
-// oled:: parts are the polished ones.
 #include "PolishTheme.hpp"
-// POLISH LOOK: echoloop::draw (EchoLoopUi.hpp, shared: stays as it is) as a local copy in the neutral look: state PLAY /
-// count-in / armed in orange, waveform light grey, ticks and the flat line grey (were amber / green outlines)
+
 inline void ptLoopDraw(const widget::Widget::DrawArgs& args, float W, float yL, float yW, float yWB, EchoLooper* lp,
                        float blink, echoloop::View& v) {
     int st = lp ? (int)lp->st : 0;
@@ -632,14 +599,14 @@ inline void ptLoopDraw(const widget::Widget::DrawArgs& args, float W, float yL, 
         nvgStroke(args.vg);
     }
 }
-// echoloop::TintCell (REC / PLAY / FREEZE ...), filled: orange while engaged, grey with a light label until then, no outline
+
 struct PtTintCell : oled::Cell {
     NVGcolor tint = oled::acc();
     void drawLayer(const DrawArgs& args, int layer) override {
         ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
-        if (nztTransportKey(args, box.size, label, on, fontSize, module && jack >= 0 && module->inputs[jack].isConnected())) return;   // TRANSPORT KEYS (Dec 18 2026)
+        if (nztTransportKey(args, box.size, label, on, fontSize, module && jack >= 0 && module->inputs[jack].isConnected())) return;
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
@@ -660,7 +627,7 @@ struct PtTintCell : oled::Cell {
         nvgText(args.vg, W * 0.5f, H * 0.5f, label, NULL);
     }
 };
-// echoloop::CountCell (COUNT OFF > 1 > 2 > 3 > 4, same clicks), on the polished cell
+
 struct PtCountCell : oled::Cell {
     char text[12] = "COUNT OFF";
     PtCountCell() { label = text; latch = true; }
@@ -683,7 +650,6 @@ struct PtCountCell : oled::Cell {
     }
 };
 
-// Value arc around a knob (as on MATRIX-DRUM): amber track, orange arc.
 struct EchoRing : TransparentWidget {
     Module* module = NULL;
     int param = 0;
@@ -710,7 +676,7 @@ struct EchoRing : TransparentWidget {
 
 struct EchoLabel : TransparentWidget {
     std::string text;
-    bool face = false;   // (Dec 17 2026) a caption on the face itself (the small knobs' names): dark ink on a light face
+    bool face = false;
     void draw(const DrawArgs& args) override {
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
@@ -730,7 +696,7 @@ struct EchoTitle : TransparentWidget {
         nvgFontFaceId(args.vg, font->handle);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
         nvgFontSize(args.vg, 11.f);
-        nvgFillColorRaw(args.vg, nztHdrTitle(oled::tRGB(0xff, 0xff, 0xff)));   // LIGHT PANEL: the first mock-up's light header, title near-black
+        nvgFillColorRaw(args.vg, nztHdrTitle(oled::tRGB(0xff, 0xff, 0xff)));
         nvgText(args.vg, 0.f, mm2px(3.5f), "SynTHBloK", NULL);
         nvgFontSize(args.vg, 10.f);
         nvgTextLetterSpacing(args.vg, 0.8f);
@@ -739,7 +705,6 @@ struct EchoTitle : TransparentWidget {
     }
 };
 
-// Dim name at the left of a line, amber value at its right (fonts must be set).
 void echoLine(const widget::Widget::DrawArgs& args, float x0, float x1, float yc, const char* name, const char* val,
               NVGcolor col = oled::amber(), float valSize = 7.5f) {
     nvgFontSize(args.vg, 6.f);
@@ -752,23 +717,21 @@ void echoLine(const widget::Widget::DrawArgs& args, float x0, float x1, float yc
     nvgText(args.vg, x1 - 4.f, yc, val, NULL);
 }
 
-// The screen, top to bottom (mm from its top edge). Info rows are drawn by EchoScreen; the cell rows are
-// oled::Cells laid over it by the widget, on a 6-column grid where it fits.
 namespace es {
-const float kGap = 0.9f;                                   // cell row gap
-// the looper on top
-const float yLoop = 0.f;                                   // LOOP line
+const float kGap = 0.9f;
+
+const float yLoop = 0.f;
 const float kWaveH = 14.4f;
-const float yWave = yLoop + oled::kRow;                    // the loop's waveform
-// under the waveform: two rows at the left, the record-length block (3 x 3) at the right beside both
-const float yGrid = yWave + kWaveH + 0.5f;                 // COUNT | LOOP BEFORE DELAY
-const float yTrans = yGrid + oled::kCellH + kGap;          // REC | PLAY | ONCE | UNDO | CLEAR, tall cells
-const float kTransH = 2.f * oled::kCellH + kGap;           // as tall as two rows: near square
-const float kLenW = 30.f;                                  // the record-length block's width
-// the delay below
-const float yInfo = yTrans + kTransH + 0.8f;               // TIME | SUBDIV | tempo
-const float yPage = yInfo + oled::kRow;                    // the MODE page and what is chosen on it
-// left: FREEZE | KILL DRY over ON | MODE (as big as REC / PLAY); right: the page's cells, 3 rows
+const float yWave = yLoop + oled::kRow;
+
+const float yGrid = yWave + kWaveH + 0.5f;
+const float yTrans = yGrid + oled::kCellH + kGap;
+const float kTransH = 2.f * oled::kCellH + kGap;
+const float kLenW = 30.f;
+
+const float yInfo = yTrans + kTransH + 0.8f;
+const float yPage = yInfo + oled::kRow;
+
 const float yBlk = yPage + oled::kRow + 0.3f;
 const float kBlkH = 3.f * oled::kCellH + 2.f * kGap;
 const float kH = yBlk + kBlkH + 0.5f;
@@ -777,7 +740,7 @@ const float kPad = 2.f, kCG = 1.f;
 
 struct EchoScreen : TransparentWidget {
     EC* module = NULL;
-    echoloop::View view;   // the waveform's zoom
+    echoloop::View view;
     float col6(float W, int i) const { return mm2px(es::kPad) + i * (cw6(W) + mm2px(es::kCG)); }
     float cw6(float W) const { return (W - mm2px(2.f * es::kPad) - 5.f * mm2px(es::kCG)) / 6.f; }
 
@@ -789,9 +752,9 @@ struct EchoScreen : TransparentWidget {
         const float yL = mm2px(es::yLoop), yW = mm2px(es::yWave), yWB = mm2px(es::yWave + es::kWaveH);
         const float yI = mm2px(es::yInfo);
         nvgBeginPath(args.vg);
-        oled::divider(args, 4.f, yI - mm2px(0.4f), W - 4.f, yI - mm2px(0.4f));   // looper above, delay below
+        oled::divider(args, 4.f, yI - mm2px(0.4f), W - 4.f, yI - mm2px(0.4f));
         oled::divider(args, 4.f, yI + R, W - 4.f, yI + R);
-        oled::divider(args, 4.f, mm2px(es::yBlk - 0.15f), W - 4.f, mm2px(es::yBlk - 0.15f));   // under the MODE page line
+        oled::divider(args, 4.f, mm2px(es::yBlk - 0.15f), W - 4.f, mm2px(es::yBlk - 0.15f));
         oled::divider(args, W / 3.f, yI + 2.f, W / 3.f, yI + R - 2.f);
         oled::divider(args, 2.f * W / 3.f, yI + 2.f, 2.f * W / 3.f, yI + R - 2.f);
         oled::divider(args, 4.f, yW, W - 4.f, yW);
@@ -807,11 +770,9 @@ struct EchoScreen : TransparentWidget {
         nvgResetScissor(args.vg);
     }
 
-    // the MODE page: TYPE and the delay type, or the bank and its loaded preset (or the STORE prompt)
-    // (the title a little bigger and brighter than the other lines, in pale gold, so the page stands out)
     void pageLine(const DrawArgs& args, float W, float y, const char* title, const char* val, NVGcolor col) {
         nvgFontSize(args.vg, 7.5f);
-        nvgFillColor(args.vg, nvgRGB(0xec, 0xec, 0xec));   // POLISH LOOK: the page title a brighter grey (was pale gold)
+        nvgFillColor(args.vg, nvgRGB(0xec, 0xec, 0xec));
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgText(args.vg, 4.f, y, title, NULL);
         nvgFontSize(args.vg, 8.f);
@@ -842,7 +803,6 @@ struct EchoScreen : TransparentWidget {
         pageLine(args, W, y, kBankName[b], val, oled::amber());
     }
 
-    // TIME | SUBDIV (click / scroll steps) | the tempo, with the beat of the bar
     void drawDelay(const DrawArgs& args, float W, float y) {
         float T = module ? module->timeNow : 0.375f;
         char tm[24], src[32] = "--- BPM", sub[16] = "1/8.";
@@ -851,7 +811,7 @@ struct EchoScreen : TransparentWidget {
         NVGcolor srcCol = oled::dim();
         bool tempo = false;
         if (module) {
-            if (module->source > 0) {   // the clock's tempo
+            if (module->source > 0) {
                 snprintf(src, sizeof src, "%.1f BPM", 60.f / module->beatNow);
                 srcCol = oled::amber();
                 tempo = true;
@@ -864,27 +824,25 @@ struct EchoScreen : TransparentWidget {
         else if (module && !module->onNow) { tname = "BYPASS"; tc = oled::dim(); }
         echoLine(args, 0.f, W / 3.f, y, tname, tm, tc);
         echoLine(args, W / 3.f, 2.f * W / 3.f, y, "SUBDIV", sub);
-        // four beat squares, the current beat lit
+
         float x = 2.f * W / 3.f + 4.f;
         int cur = module ? (module->barPos + 3) % 4 : 0;
         for (int k = 0; k < 4; k++) {
             nvgBeginPath(args.vg);
             nvgRect(args.vg, x + k * 4.5f, y - 1.5f, 3.f, 3.f);
-            nvgFillColor(args.vg, tempo && k == cur ? oled::litFill() : tempo ? nvgRGB(0x5a, 0x5a, 0x5e) : nvgRGB(0x3a, 0x3a, 0x3d));   // POLISH LOOK
+            nvgFillColor(args.vg, tempo && k == cur ? oled::litFill() : tempo ? nvgRGB(0x5a, 0x5a, 0x5e) : nvgRGB(0x3a, 0x3a, 0x3d));
             nvgFill(args.vg);
         }
-        nvgFontSize(args.vg, 8.f);   // the headline value (as BPM on the other OLEDs)
+        nvgFontSize(args.vg, 8.f);
         nvgFillColor(args.vg, srcCol);
         nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         nvgText(args.vg, W - 4.f, y, src, NULL);
     }
 
-    // LOOP state | armed action | layers and length; the waveform with the playing part, beats and playhead
     void drawLoop(const DrawArgs& args, float W, float yL, float yW, float yWB) {
-        ptLoopDraw(args, W, yL, yW, yWB, module ? &module->looper : NULL, module ? module->blink : 0.f, view);   // POLISH LOOK
+        ptLoopDraw(args, W, yL, yW, yWB, module ? &module->looper : NULL, module ? module->blink : 0.f, view);
     }
 
-    // clickable value: SUBDIV; the waveform zooms with the scroll wheel (right-click: all of it)
     int zone(Vec p) {
         float W = box.size.x;
         if (p.y >= mm2px(es::yInfo) && p.y < mm2px(es::yInfo + oled::kRow) && p.x >= W / 3.f && p.x < 2.f * W / 3.f) return 1;
@@ -902,7 +860,7 @@ struct EchoScreen : TransparentWidget {
         int z = zone(e.pos);
         if (e.action != GLFW_PRESS || !z) return;
         if (e.button != GLFW_MOUSE_BUTTON_LEFT && e.button != GLFW_MOUSE_BUTTON_RIGHT) return;
-        if (z == 3) {   // the waveform: right-click shows all of it again
+        if (z == 3) {
             if (e.button != GLFW_MOUSE_BUTTON_RIGHT) return;
             view.reset();
         } else stepValue(z, e.button == GLFW_MOUSE_BUTTON_LEFT ? 1 : -1);
@@ -917,11 +875,8 @@ struct EchoScreen : TransparentWidget {
     }
 };
 
-// REC / PLAY (and FREEZE, KILL DRY, STORE in ice blue): a cell in its own colour, dim until engaged
-typedef PtTintCell EchoTintCell;   // POLISH LOOK: orange while engaged, grey until then
+typedef PtTintCell EchoTintCell;
 
-// A preset slot: the amber cell; once you have stored a preset into it (USER), filled a darker orange
-// while not loaded (loaded, it lights as any cell)
 struct EchoSlotCell : oled::Cell {
     const bool* stored = NULL;
     void drawLayer(const DrawArgs& args, int layer) override {
@@ -930,7 +885,7 @@ struct EchoSlotCell : oled::Cell {
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
-        nvgFillColor(args.vg, nvgLerpRGBA(oled::offFill(), oled::acc(), 0.35f));   // POLISH LOOK: a dim orange, no outline
+        nvgFillColor(args.vg, nvgLerpRGBA(oled::offFill(), oled::acc(), 0.35f));
         nvgFill(args.vg);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
@@ -942,12 +897,9 @@ struct EchoSlotCell : oled::Cell {
     }
 };
 
-// MODE: steps the page CLASSICS > USER > DRUMS > SYNTH > CINEMATIC > DUB > LO-FI > RHYTHM (click; scroll both
-// ways; right-click lists them). Lit
-// while pressed; the page shows in the line above the cells.
 struct EchoModeCell : oled::Cell {
     bool held = false;
-    int flashFrames = 0;   // lit a moment even for a quick click
+    int flashFrames = 0;
     EchoModeCell() { latch = true; }
     void step() override {
         if (flashFrames > 0) flashFrames--;
@@ -958,19 +910,19 @@ struct EchoModeCell : oled::Cell {
         ParamQuantity* pq = getParamQuantity();
         if (!pq) return;
         int v = (int)std::round(pq->getValue()) + d;
-        const int n = kBanks + 1;   // CLASSICS and the banks
+        const int n = kBanks + 1;
         pq->setValue((float)(wrap ? (v % n + n) % n : clamp(v, 0, n - 1)));
     }
     void drawLayer(const DrawArgs& args, int layer) override {
         ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
-        // lit while pressed (the page it is on shows in the line above the cells)
+
         bool on = held || flashFrames > 0;
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
         nvgFillColor(args.vg, on ? oled::litFill() : oled::offFill());
-        nvgFill(args.vg);   // POLISH LOOK: no outline
+        nvgFill(args.vg);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(args.vg, font->handle);
@@ -981,7 +933,7 @@ struct EchoModeCell : oled::Cell {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);
             step_(1, true);
             held = true; flashFrames = 8;
             e.consume(this);
@@ -996,10 +948,8 @@ struct EchoModeCell : oled::Cell {
     }
 };
 
-// COUNT-IN: one cell that steps OFF > 1 > 2 > 3 > 4 beats
-typedef PtCountCell EchoCountCell;   // POLISH LOOK
+typedef PtCountCell EchoCountCell;
 
-// (POLISH LOOK: the widget now sits inside the namespace, with the polished oled:: parts)
 struct SynTHBloKEchoWidget : ModuleWidget {
     oled::Cell* undoCell = NULL;
     EchoSlotCell* slotCell[EC::kSlots] = {};
@@ -1008,15 +958,15 @@ struct SynTHBloKEchoWidget : ModuleWidget {
 
     SynTHBloKEchoWidget(EC* module) {
         setModule(module);
-        addLightSwap(this, "res/SynTHBloKEcho.svg");   // LIGHT PANEL (Dec 5 2026)
+        addLightSwap(this, "res/SynTHBloKEcho.svg");
         setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKEcho.svg")));
-        addChild(songlink::RowBadge::create(box.size, module));   // the Composer row conducting it
+        addChild(songlink::RowBadge::create(box.size, module));
         using namespace rack::componentlibrary;
-        const float PW = 101.6f;   // 20 HP
+        const float PW = 101.6f;
         (void)PW;
-        addStdScrews(this);   // polish Nov 29 2026: VCV's screw spots (were 3.5 mm in from each corner)
+        addStdScrews(this);
         addNztFooter(this);
-        addChild(PTTitle::create("MTX-ECHO", "DELAY \xc2\xb7 LOOPER"));   // POLISH LOOK: the one-line header title
+        addChild(PTTitle::create("MTX-ECHO", "DELAY \xc2\xb7 LOOPER"));
 
         auto label = [&](float cx, float cy, const char* text) {
             EchoLabel* l = createWidget<EchoLabel>(mm2px(Vec(cx - 12.f, cy - 2.f)));
@@ -1024,10 +974,10 @@ struct SynTHBloKEchoWidget : ModuleWidget {
             addChild(l);
             return l;
         };
-        // a trimpot with the knob dress scaled down to it: ticks and ring, the name under it
+
         auto smallKnob = [&](float x, float y, int param, const char* name) {
             const float k = 0.78f, rs = 11.f * k;
-            addChild(PTTicks::create(Vec(x, y), k));   // POLISH LOOK: neutral ticks
+            addChild(PTTicks::create(Vec(x, y), k));
             EchoRing* r = createWidget<EchoRing>(mm2px(Vec(x - 0.5f * rs, y - 0.5f * rs)));
             r->box.size = mm2px(Vec(rs, rs)); r->module = module; r->param = param; r->width = 1.5f;
             addChild(r);
@@ -1035,7 +985,6 @@ struct SynTHBloKEchoWidget : ModuleWidget {
             label(x, y + 6.2f, name)->face = true;
         };
 
-        // ---------------- the screen ----------------
         const float OX = 3.5f, OY = 9.5f, OW = PW - 7.f;
         const float CG = es::kCG, CH = oled::kCellH;
         EchoScreen* scr = createWidget<EchoScreen>(mm2px(Vec(OX, OY)));
@@ -1047,16 +996,12 @@ struct SynTHBloKEchoWidget : ModuleWidget {
             addParam(c);
             return c;
         };
-        const float inner = OW - 2.f * es::kPad;   // the cells' width across the screen
+        const float inner = OW - 2.f * es::kPad;
 
-        // the looper's two left rows and the delay's left column share one width: REC / PLAY and ON / MODE match
-        const float leftW = inner - es::kLenW - 1.5f;   // the two rows' width
+        const float leftW = inner - es::kLenW - 1.5f;
         const float lenX = es::kPad + leftW + 1.5f;
-        const float tw = (leftW - 4.f * CG) / 5.f;      // a transport cell's width
+        const float tw = (leftW - 4.f * CG) / 5.f;
 
-        // ---- delay: left, ON | MODE over FREEZE | KILL DRY; right, the page MODE shows ----
-        // (no TAP cell or jack: the tempo comes from CLOCK, else the TIME knob)
-        // FREEZE and KILL DRY in ice blue (dim until on), apart from the amber cells
         const float yOM = es::yBlk, yFK = es::yBlk + es::kTransH + es::kGap;
         static const int fkParam[2] = {EC::FREEZE_PARAM, EC::KILLDRY_PARAM};
         static const char* const fkName[2] = {"FREEZE", "KILL DRY"};
@@ -1068,23 +1013,23 @@ struct SynTHBloKEchoWidget : ModuleWidget {
             addParam(t);
         }
         oled::Cell* on = cell(es::kPad, yOM, tw, EC::ON_PARAM, "ON");
-        on->keyTint = true; on->keyCol = nvgRGB(0x40, 0xd9, 0x66);   // ON green (Dec 18 2026)
+        on->keyTint = true; on->keyCol = nvgRGB(0x40, 0xd9, 0x66);
         on->box.size = mm2px(Vec(tw, es::kTransH));
         on->latch = true; on->green = true; on->jack = EC::BYPASS_INPUT; on->fontSize = 7.f;
         EchoModeCell* mode = createParam<EchoModeCell>(mm2px(Vec(OX + es::kPad + tw + CG, OY + yOM)), module, EC::PAGE_PARAM);
         mode->box.size = mm2px(Vec(tw, es::kTransH)); mode->module = module; mode->label = "MODE"; mode->fontSize = 7.f;
         addParam(mode);
 
-        const float px0 = es::kPad + 2.f * tw + CG + 1.5f, pW = es::kPad + inner - px0;   // the page's area
-        // CLASSICS: the 12 delay types, 4 x 3
+        const float px0 = es::kPad + 2.f * tw + CG + 1.5f, pW = es::kPad + inner - px0;
+
         const float tcw = (pW - 3.f * CG) / 4.f;
         for (int k = 0; k < ET_NUM; k++) {
             oled::Cell* tc = cell(px0 + (k % 4) * (tcw + CG), es::yBlk + (k / 4) * (CH + es::kGap), tcw, EC::TYPE_PARAM, kEchoTypeName[k]);
             tc->setTo = k; tc->fontSize = 6.f;
-            tc->keyTint = true; tc->keyCol = nztRampCol(k / (float)(ET_NUM - 1));   // yellow > red (Dec 18 2026)
+            tc->keyTint = true; tc->keyCol = nztRampCol(k / (float)(ET_NUM - 1));
             typeCell[k] = tc;
         }
-        // a bank: its presets on the CLASSICS grid (4 x 3: USER 11, a factory bank 8), STORE in the last cell
+
         static const char* const num[EC::kSlots] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"};
         for (int s = 0; s < EC::kSlots; s++) {
             EchoSlotCell* c = createParam<EchoSlotCell>(mm2px(Vec(OX + px0 + (s % 4) * (tcw + CG), OY + es::yBlk + (s / 4) * (CH + es::kGap))),
@@ -1094,7 +1039,7 @@ struct SynTHBloKEchoWidget : ModuleWidget {
             if (module) c->flash = &module->slotLit[s];
             slotCell[s] = c;
         }
-        // STORE in ice blue as FREEZE / KILL DRY (dim until armed), apart from the amber presets
+
         EchoTintCell* st = createParam<EchoTintCell>(mm2px(Vec(OX + px0 + 3.f * (tcw + CG), OY + es::yBlk + 2.f * (CH + es::kGap))),
                                                      module, EC::STORE_PARAM);
         st->box.size = mm2px(Vec(tcw, CH)); st->module = module; st->label = "STORE";
@@ -1102,16 +1047,13 @@ struct SynTHBloKEchoWidget : ModuleWidget {
         addParam(st);
         storeCell = st;
 
-        // record length, 3 x 3: FREE (until REC again) | 1-4 beats | 1-4 bars
         const float lw = (es::kLenW - 2.f * CG) / 3.f;
         for (int i = 0; i < 9; i++) {
             oled::Cell* c = cell(lenX + (i % 3) * (lw + CG), es::yGrid + (i / 3) * (CH + es::kGap), lw, EC::LEN_PARAM, echoloop::kLenName[i]);
             c->setTo = echoloop::kLenBeats[i]; c->fontSize = 5.5f;
-            c->keyTint = true; c->keyCol = nztRampCol(i / 8.f);   // FREE yellow > 4 BAR red (Dec 18 2026)
+            c->keyTint = true; c->keyCol = nztRampCol(i / 8.f);
         }
 
-        // REC | PLAY | ONCE | UNDO | CLEAR: tall, near-square cells along the bottom. REC red and PLAY green
-        // (dim until engaged, bright while they are)
         struct LC { const char* label; int param, jack; };
         const LC lc[5] = {{"REC", EC::REC_PARAM, EC::REC_INPUT}, {"PLAY", EC::PLAY_PARAM, EC::PLAY_INPUT},
                           {"ONCE", EC::ONCE_PARAM, EC::ONCE_INPUT}, {"UNDO", EC::UNDO_PARAM, EC::UNDO_INPUT},
@@ -1136,56 +1078,53 @@ struct SynTHBloKEchoWidget : ModuleWidget {
             if (i == 3) undoCell = c;
         }
 
-        // COUNT-IN | LOOP BEFORE DELAY (the looper works to the beat whenever there is a clock: no grid cells)
         const float halfW = (leftW - CG) / 2.f;
         EchoCountCell* cc = createParam<EchoCountCell>(mm2px(Vec(OX + es::kPad, OY + es::yGrid)), module, EC::COUNTIN_PARAM);
         cc->box.size = mm2px(Vec(halfW, CH)); cc->module = module;
         addParam(cc);
         cell(es::kPad + halfW + CG, es::yGrid, halfW, EC::PREFX_PARAM, "LOOP BEFORE DELAY")->latch = true;
 
-        // ---------------- knobs ----------------
         auto col = [&](int n, int i) { return 2.f + (PW - 4.f) * (i + 0.5f) / n; };
-        // one row of knobs: TEMPO (used with no clock) and the six delay knobs
+
         const float KA = 77.f;
         static const int knobParam[7] = {EC::TEMPO_PARAM, EC::TIME_PARAM, EC::SUBDIV_PARAM, EC::FEEDBACK_PARAM, EC::TONE_PARAM, EC::MOD_PARAM, EC::SPACE_PARAM};
         static const char* const knobName[7] = {"TEMPO", "TIME", "SUBDIV", "FEEDBACK", "TONE", "MOD", "SPACE"};
         for (int i = 0; i < 7; i++) smallKnob(col(7, i), KA, knobParam[i], knobName[i]);
-        // ---------------- jacks: the input plate | the looper plate | the output plate (plates drawn in the SVG) ----------------
-        // (TAP, FREEZE and BYPASS have no jacks: their input ids stay so old patches keep their cables in place)
-        const float P = 10.f, Y1 = 107.f, Y2 = 118.6f;   // polish Nov 29 2026: was 108.5 / 120.5 (the plates end 122.4 now)   // P: the jack pitch on the input and output plates
-        const float xI = 8.25f;              // IN L (plate x 2.4 .. 24.1, as wide as the output plate): MIX over IN L / R
-        const float xL = 31.75f, PL = 9.5f;  // the 5 looper jacks in one row along the bottom of the plate (x 26.1 .. 75.4)
-        const float xC = xL + 4.f * PL;      // CLOCK, top right of the looper plate (over CLEAR), mirroring the LOOP knob
-        const float xK = 34.f;               // the LOOP knob, at the left of the plate, in the MASTER row
-        const float xO = 83.25f;             // OUT L (plate x 77.4 .. 99.1)
+
+        const float P = 10.f, Y1 = 107.f, Y2 = 118.6f;
+        const float xI = 8.25f;
+        const float xL = 31.75f, PL = 9.5f;
+        const float xC = xL + 4.f * PL;
+        const float xK = 34.f;
+        const float xO = 83.25f;
         auto jack = [&](float x, float y, int id, bool out, const char* name, bool labelBelow = false) {
             label(x, labelBelow ? y + 6.2f : y - 4.6f, name);
             if (out) {
                 addOutput(createOutputCentered<SmallJack>(mm2px(Vec(x, y)), module, id));
-                addChild(PTJackLed::make(Vec(x + 3.9f, y), module, id, true));   // POLISH LOOK: neutral lens
+                addChild(PTJackLed::make(Vec(x + 3.9f, y), module, id, true));
             } else addInput(createInputCentered<SmallJack>(mm2px(Vec(x, y)), module, id));
         };
-        auto plateKnob = [&](float x, float y, int param) {   // dressed as the knobs above: ticks and ring
+        auto plateKnob = [&](float x, float y, int param) {
             addChild(PTTicks::create(Vec(x, y)));
             EchoRing* r = createWidget<EchoRing>(mm2px(Vec(x - 5.5f, y - 5.5f)));
             r->box.size = mm2px(Vec(11.f, 11.f)); r->module = module; r->param = param;
             addChild(r);
             addParam(createParamCentered<NztGK_S>(mm2px(Vec(x, y)), module, param));
         };
-        // the input plate: MIX (no label, as MASTER) over IN L / R; the signal runs IN -> looper -> OUT along the bottom
+
         plateKnob(xI + 0.5f * P, Y1, EC::LEVEL_PARAM);
         jack(xI, Y2, EC::IN_L_INPUT, false, "IN L");
         jack(xI + P, Y2, EC::IN_R_INPUT, false, "IN R");
-        jack(xC, Y1 + 1.f, EC::CLOCK_INPUT, false, "CLOCK");   // the label above it, as on the jacks below
+        jack(xC, Y1 + 1.f, EC::CLOCK_INPUT, false, "CLOCK");
         jack(xL, Y2, EC::REC_INPUT, false, "REC");
         jack(xL + PL, Y2, EC::PLAY_INPUT, false, "PLAY");
         jack(xL + 2.f * PL, Y2, EC::ONCE_INPUT, false, "ONCE");
         jack(xL + 3.f * PL, Y2, EC::UNDO_INPUT, false, "UNDO");
         jack(xL + 4.f * PL, Y2, EC::CLEAR_INPUT, false, "CLEAR");
         plateKnob(xK, Y1, EC::LOOP_LEVEL_PARAM);
-        label(xK + 11.f, Y1, "LOOP");   // beside the knob: the jack labels take the line below it
-        plateKnob(xO + 0.5f * P, Y1, EC::MASTER_PARAM);   // MASTER: no label, it heads the outputs
-        jack(xO, Y2, EC::OUT_L_OUTPUT, true, "L");   // (Nov 29 2026) one "L OUT R" caption; the output card is the house output plate (SVG)
+        label(xK + 11.f, Y1, "LOOP");
+        plateKnob(xO + 0.5f * P, Y1, EC::MASTER_PARAM);
+        jack(xO, Y2, EC::OUT_L_OUTPUT, true, "L");
         jack(xO + P, Y2, EC::OUT_R_OUTPUT, true, "R");
         label(xO + 0.5f * P, Y2 - 4.6f, "OUT");
     }
@@ -1195,13 +1134,13 @@ struct SynTHBloKEchoWidget : ModuleWidget {
         if (undoCell) undoCell->label = m && m->looper.undone ? "REDO" : "UNDO";
         static const char* const num[EC::kSlots] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"};
         int b = m ? m->bank() : 0;
-        for (int s = 0; s < EC::kSlots; s++) {   // the slots show the genres in the factory banks
+        for (int s = 0; s < EC::kSlots; s++) {
             if (!slotCell[s]) continue;
             slotCell[s]->label = b > 0 && s < kGenreN ? kGenre[b - 1][s].cell : num[s];
             slotCell[s]->fontSize = b > 0 ? 5.5f : 6.5f;
-            slotCell[s]->stored = m && b == 0 ? &m->slotMine[s] : NULL;   // USER: darker orange once stored into
+            slotCell[s]->stored = m && b == 0 ? &m->slotMine[s] : NULL;
         }
-        // MODE's page: the delay types, or a bank's presets + STORE (the browser shows the types)
+
         int page = m ? clamp((int)std::round(m->params[EC::PAGE_PARAM].getValue()), 0, kBanks) : 0;
         for (int k = 0; k < ET_NUM; k++) if (typeCell[k]) typeCell[k]->visible = page == 0;
         for (int s = 0; s < EC::kSlots; s++) if (slotCell[s]) slotCell[s]->visible = page > 0 && s < EC::bankSlots(page - 1);
@@ -1210,7 +1149,7 @@ struct SynTHBloKEchoWidget : ModuleWidget {
     }
 
     void appendContextMenu(Menu* menu) override {
-        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
+        addLightMenu(menu, module);
         EC* m = getModule<EC>();
         if (!m) return;
         menu->addChild(new MenuSeparator);
@@ -1221,6 +1160,6 @@ struct SynTHBloKEchoWidget : ModuleWidget {
     }
 };
 
-} // namespace
+}
 
 Model* modelSynTHBloKEcho = createModel<WithLight<SynTHBloKEcho>, SynTHBloKEchoWidget>("Echo");

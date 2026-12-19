@@ -1,6 +1,6 @@
 #include "plugin.hpp"
 #include "OledUi.hpp"
-#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
+#include "BoldFont.hpp"
 
 struct SynTHBloKFXModule : Module {
 
@@ -98,21 +98,18 @@ struct SynTHBloKFXModule : Module {
     float clockPeriod = 0.5f;
 
     float envFollower = 0.f;
-    float fbZL = 0.f, fbZR = 0.f;   // per-instance feedback lowpass state (was static)
+    float fbZL = 0.f, fbZR = 0.f;
     float wowPhase = 0.f;
     float flutterPhase = 0.f;
 
-    // REVERSE: two read heads play the last chunk backwards, half a chunk apart, crossfaded
     float revPhase = 0.f;
     int revAnchorA = 0, revAnchorB = 0;
 
-    // for the OLED: the delay time in use, the clock tempo (0 = free running), the feedback in use
     float shownDelayMs = 0.f, shownBpm = 0.f, shownFb = 0.f;
 
     SynTHBloKFXModule() {
         config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
 
-        // === PARAMS (Short Names) ===
         configParam(TIME_PARAM,      0.f, 1.f, 0.25f, "Time");
         configParam(FEEDBACK_PARAM,  0.f, 1.f, 0.30f, "FBK");
         configParam(MIX_PARAM,       0.f, 1.f, 0.50f, "Mix");
@@ -129,11 +126,9 @@ struct SynTHBloKFXModule : Module {
         configSwitch(SUBDIV_PARAM, 0.f, 2.f, 0.f, "Div",
             {"1/1", "3/4", "2/3"});
 
-        // SYNC / RESET keep their ids so old patches load; they are now HOLD and CLEAR
         configSwitch(SYNC_PARAM, 0.f, 1.f, 0.f, "Hold (loop the buffer as it is)", {"Off", "On"});
         configButton(RESET_PARAM, "Clear the buffer");
 
-        // === INPUTS (Short Names) ===
         configInput(TIME_CV_INPUT,      "Time CV");
         configInput(FEEDBACK_CV_INPUT,  "FBK CV");
         configInput(MIX_CV_INPUT,       "Mix CV");
@@ -142,12 +137,11 @@ struct SynTHBloKFXModule : Module {
         configInput(MOD_RATE_CV_INPUT,  "Rate CV");
         configInput(DUCKING_CV_INPUT,   "Duck CV");
         configInput(WIDTH_CV_INPUT,     "Width CV");
-        configParam(PREPOST_MIX_PARAM, 0.f, 1.f, 0.5f, "Pre/Post (unused)");   // kept so old patches load
+        configParam(PREPOST_MIX_PARAM, 0.f, 1.f, 0.5f, "Pre/Post (unused)");
         configInput(CLOCK_INPUT, "Clk");
         configInput(IN_L_INPUT,  "In L");
         configInput(IN_R_INPUT,  "In R");
 
-        // === OUTPUTS (Short Names) ===
         configOutput(LEFT_OUTPUT,  "Out L");
         configOutput(RIGHT_OUTPUT, "Out R");
         configOutput(SIDE_OUT_OUTPUT, "Side");
@@ -159,7 +153,6 @@ struct SynTHBloKFXModule : Module {
         delayBufferR.resize(maxDelaySamples, 0.f);
     }
 
-    // deep yellow -> yellow-orange -> orange -> orange-red -> red -> deep red -> deep dark red -> darker reds -> ember
     static void ledRamp(float w, float& r, float& g, float& b) {
         static const float C[10][3] = {
             {1.00f, 0.72f, 0.00f}, {1.00f, 0.55f, 0.00f}, {1.00f, 0.38f, 0.00f},
@@ -206,7 +199,6 @@ struct SynTHBloKFXModule : Module {
     float reverseCrossfade(float a, float b, float t);
     void  pingPongMix(float& dl, float& dr, float width);
 
-    // Keep the 2-second delay buffer correct if the engine sample rate changes
     void onSampleRateChange(const SampleRateChangeEvent& e) override {
         int maxDelaySamples = (int)(e.sampleRate * 2.0f);
         delayBufferL.assign(maxDelaySamples, 0.f);
@@ -216,31 +208,24 @@ struct SynTHBloKFXModule : Module {
 
     void process(const ProcessArgs& args) override;
 };
-// -----------------------------------------------------------------------------
-// PANEL: one OLED (mode, DIV, time, clock, repeats, the 8 mode cells), 8 knobs with CV jacks,
-// HOLD / CLEAR cells over the clock jack, IN L, IN R, OUT L, OUT R, SIDE along the bottom.
-// -----------------------------------------------------------------------------
-namespace {   // POLISH LOOK: the panel code below sees the local `oled` colours
 
-// ---- POLISH LOOK (Dec 16 2026, Nick's approved mock-up mocks/FX_polish_v1.png, mocks/POLISH_STANDARD.md) ----
-// Local copy of PolishTheme.hpp's `oled` override (that header needs the MTX parts, so the pieces this module uses are
-// copied here): one accent #ff7a00 for lit / on things, neutral greys, screens near-black, no outlines. Like PolishTheme,
-// the code below draws its colours as given (no light-panel remap); panel-level greys use nztFillColorMapped explicitly.
+namespace {
+
 #undef nvgFillColor
 #undef nvgStrokeColor
 namespace oled {
 using namespace ::oled;
 inline NVGcolor grey(int v, int a = 255) { return nvgRGBA(v, v, v, a); }
-inline NVGcolor acc(int a = 255) { return ::oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }   // the one accent (BACKDROP themes still turn it)
+inline NVGcolor acc(int a = 255) { return ::oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }
 inline NVGcolor tRGBA(unsigned char r, unsigned char g, unsigned char b, unsigned char a) {
     switch ((r << 16) | (g << 8) | b) {
-        case 0x0e0903: return nvgRGBA(0x0f, 0x0f, 0x10, a);   // screen body: near-black neutral
-        case 0xffbe5a: return grey(0xd6, a);                   // screen values: light grey
-        case 0xffb45a: return grey(0xb4, a);                   // tracks, dividers, ticks
+        case 0x0e0903: return nvgRGBA(0x0f, 0x0f, 0x10, a);
+        case 0xffbe5a: return grey(0xd6, a);
+        case 0xffb45a: return grey(0xb4, a);
         case 0xff700f: case 0xff7814: case 0xffaa46: case 0x78e65a: case 0xff281e: case 0xffb03c: case 0xff3228: return acc(a);
-        case 0x281908: return nvgRGBA(0x2c, 0x2c, 0x2e, a);   // unlit cell
-        case 0x2e1d0a: return nvgRGBA(0x3a, 0x3a, 0x3d, a);   // unlit meter segment
-        case 0xfff0c8: return grey(0xff, a);                   // playhead
+        case 0x281908: return nvgRGBA(0x2c, 0x2c, 0x2e, a);
+        case 0x2e1d0a: return nvgRGBA(0x3a, 0x3a, 0x3d, a);
+        case 0xfff0c8: return grey(0xff, a);
     }
     return nvgRGBA(r, g, b, a);
 }
@@ -248,7 +233,7 @@ inline NVGcolor tRGB(unsigned char r, unsigned char g, unsigned char b) { return
 inline NVGcolor amber(int a = 255) { return grey(0xd6, a); }
 inline NVGcolor dim() { return grey(0x9a); }
 inline NVGcolor green() { return acc(); }
-inline NVGcolor outline(int a = 80) { return grey(0, 0); }   // no outlines
+inline NVGcolor outline(int a = 80) { return grey(0, 0); }
 inline NVGcolor litFill() { return acc(); }
 inline NVGcolor offFill() { return nvgRGB(0x2c, 0x2c, 0x2e); }
 inline NVGcolor ink() { return nvgRGBA(20, 10, 2, 255); }
@@ -257,20 +242,20 @@ inline void box(const widget::Widget::DrawArgs& args, float W, float H, NVGcolor
     nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.f);
     nvgFillColor(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
     nvgFill(args.vg);
-    nvgBeginPath(args.vg);   // (no outline) start a fresh path, so dividers stroked next don't trace the body's edge
+    nvgBeginPath(args.vg);
 }
 inline void dividerStroke(const widget::Widget::DrawArgs& args) {
     nvgStrokeColor(args.vg, grey(0xb4, 40));
     nvgStrokeWidth(args.vg, 0.6f);
     nvgStroke(args.vg);
 }
-// the display button cell, filled (lit: orange, dark ink; unlit: grey, light text), no outline
+
 struct Cell : ::oled::Cell {
     void drawLayer(const DrawArgs& args, int layer) override {
         app::ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
-        // COLOUR KEYS (Dec 18 2026): a cell given a colour draws as a colour key (soft wash off, bright + glow on)
+
         if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize, module && jack >= 0 && module->inputs[jack].isConnected()); return; }
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
@@ -292,21 +277,18 @@ struct Cell : ::oled::Cell {
         nvgText(args.vg, W * 0.5f, H * 0.5f, label, NULL);
     }
 };
-// a bare display for Cells to sit on: near-black, no outline
+
 struct Box : TransparentWidget {
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer == 1) oled::box(args, box.size.x, box.size.y);
         Widget::drawLayer(args, layer);
     }
 };
-} // namespace oled
+}
 
-// ---- POLISH LOOK parts (local copies of PolishTheme.hpp's PTOutPlate / PTTitle and the knob value ring) ----
-// Knob value ring (NztGrayKnob's ring: same radius, width and panel-ring lookup), grey track, orange value.
 template <int K>
 struct PolGK : nztgk::GrayKnob<K> {
-    // tick-only panels (nztgk::ringTickOnly): GrayKnob's scan runs in onAdd, before the widget knows its model, so a knob
-    // without a panel ring (MORPH FILTER's MIX trimpot) never got its ring; look again once the model is known.
+
     bool polTickChecked = false;
     void draw(const widget::Widget::DrawArgs& args) override {
         nztgk::GrayKnob<K>::draw(args);
@@ -330,21 +312,21 @@ struct PolGK : nztgk::GrayKnob<K> {
         nvgStrokeWidth(args.vg, this->ringW);
         nvgBeginPath(args.vg);
         nvgArc(args.vg, cx, cy, this->ringR, a0, a1, NVG_CW);
-        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));   // neutral track
+        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));
         nvgStroke(args.vg);
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
-            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));
             nvgStroke(args.vg);
         }
     }
 };
-// The house output plate: tonal lift + a SOLID orange edge (JACK RINGS + OUT PLATE rule, Dec 16 2026 21:44).
+
 struct PolOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -361,12 +343,10 @@ inline NztOutPlate* polOutPlate(app::ModuleWidget* mw, float x0, float y0, float
     return p;
 }
 
-// The header title, narrow-module form (POLISH_STANDARD TITLE rule): the name in white bold centred (shrunk only if it would
-// crowd a screw spot: 38 px each side), the description small and grey, centred on a second line under it.
 struct PolTitleN : TransparentWidget {
     const char* name = "";
     const char* desc = "";
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, name, desc);
     }
     static PolTitleN* create(app::ModuleWidget* mw, const char* name, const char* desc) {
@@ -380,7 +360,6 @@ struct PolTitleN : TransparentWidget {
 
 using DL = SynTHBloKFXModule;
 
-// OLED rows in mm from its top
 static const float kDlOx = 3.5f, kDlOy = 9.5f, kDlOw = 54.f, kDlOh = 27.f;
 static const float kDlBarsY = 10.f, kDlBarsH = 4.6f, kDlCells = 16.2f, kDlCellGap = 0.9f;
 static const char* const kDlModes[8] = {"CLEAN", "TAPE", "ANALOG", "MODERN", "PING-PONG", "DYNAMIC", "SPACE", "REVERSE"};
@@ -399,7 +378,6 @@ struct DelayDisplay : TransparentWidget {
         oled::divider(args, 4.f, mm2px(kDlCells - 0.7f), W - 4.f, mm2px(kDlCells - 0.7f));
         oled::dividerStroke(args);
 
-        // the module browser has no module: show the defaults
         int mode = module ? clamp((int)std::round(module->params[DL::DELAY_TYPE_PARAM].getValue()), 0, 7) : 0;
         int div = module ? clamp((int)std::round(module->params[DL::SUBDIV_PARAM].getValue()), 0, 2) : 0;
         float ms = module ? module->shownDelayMs : 515.f;
@@ -440,7 +418,6 @@ struct DelayDisplay : TransparentWidget {
             value(xe, y2, buf, NVG_ALIGN_RIGHT, 7.5f, oled::green());
         } else value(xe, y2, "FREE", NVG_ALIGN_RIGHT, 7.5f, oled::dim());
 
-        // repeats: each bar is one echo, fb^k loud; HOLD keeps them all
         float bx = mm2px(2.5f), bw = (W - 2.f * bx) / 8.f, by = mm2px(kDlBarsY), bh = mm2px(kDlBarsH);
         for (int k = 0; k < 8; k++) {
             float a = hold ? 1.f : std::pow(fb, (float)k);
@@ -453,7 +430,6 @@ struct DelayDisplay : TransparentWidget {
     }
 };
 
-// The DIV value: click / scroll up steps forward, right-click / scroll down steps back.
 struct DelayDivHit : OpaqueWidget {
     DL* module = NULL;
     void nudge(int d) {
@@ -490,11 +466,10 @@ struct SynTHBloKFXWidget : ModuleWidget {
 
         using namespace rack::componentlibrary;
 
-        // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
-        addLightSwap(this, "res/SynTHBloKFX.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
-        PolTitleN::create(this, "DELAY", "CHARACTER DELAY");   // POLISH LOOK: the header title (narrow form; was baked into the SVG)
+        addLightSwap(this, "res/SynTHBloKFX.svg");
+        PolTitleN::create(this, "DELAY", "CHARACTER DELAY");
 
         DelayDisplay* oledW = new DelayDisplay;
         oledW->module = module;
@@ -506,17 +481,16 @@ struct SynTHBloKFXWidget : ModuleWidget {
         divHit->box.pos = mm2px(Vec(kDlOx + 32.f, kDlOy));
         divHit->box.size = mm2px(Vec(kDlOw - 32.f, 5.f));
         addChild(divHit);
-        // mode cells: 4 x 2, 2 mm side padding, 1 mm column gap
+
         const float cw = (kDlOw - 4.f - 3.f) / 4.f;
         for (int i = 0; i < 8; i++) {
             oled::Cell* c = cell(module, Vec(kDlOx + 2.f + (i % 4) * (cw + 1.f), kDlOy + kDlCells + (i / 4) * (oled::kCellH + kDlCellGap)),
                                  Vec(cw, oled::kCellH), DL::DELAY_TYPE_PARAM, kDlCellNames[i]);
             c->setTo = i;
             c->fontSize = 6.f;
-            c->keyTint = true; c->keyCol = nztBankCol(i);   // COLOUR PASS (Dec 18 2026): yellow -> red
+            c->keyTint = true; c->keyCol = nztBankCol(i);
         }
 
-        // knobs (rows 47.3 / 70.8 / 94.3) with their CV jacks below and a light between
         const float KX[3] = {10.f, 30.5f, 51.f}, KY[3] = {47.3f, 70.8f, 94.3f}, JY[3] = {58.2f, 81.7f, 104.2f};
         const int knob[8] = {DL::TIME_PARAM, DL::FEEDBACK_PARAM, DL::MIX_PARAM, DL::COLOR_PARAM,
                              DL::MOD_DEPTH_PARAM, DL::MOD_RATE_PARAM, DL::DUCKING_PARAM, DL::WIDTH_PARAM};
@@ -531,7 +505,6 @@ struct SynTHBloKFXWidget : ModuleWidget {
             addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(x, JY[i / 3] - 4.6f)), module, led[i]));
         }
 
-        // HOLD (latch: the buffer loops as it is) and CLEAR (wipes the buffer) in a box beside WIDTH
         oled::Box* hb = new oled::Box;
         hb->box.pos = mm2px(Vec(44.5f, 88.15f));
         hb->box.size = mm2px(Vec(13.f, 2.f * oled::kCellH + kDlCellGap + 1.6f));
@@ -541,9 +514,8 @@ struct SynTHBloKFXWidget : ModuleWidget {
         addInput(createInputCentered<BlackJack>(mm2px(Vec(KX[2], JY[2])), module, DL::CLOCK_INPUT));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(56.3f, JY[2])), module, DL::CLOCK_TINY_RED));
 
-        // bottom row: IN L, IN R, then OUT L, OUT R, SIDE on the output plate
-        const float BX[5] = {7.3f, 18.1f, 31.6f, 41.6f, 51.6f}, BY = 115.6f, LY = 120.3f;   // (Nov 29 2026) outs evenly at 10 mm
-        polOutPlate(this, 26.58f, 108.6f, 56.62f, 122.0f);   // house output plate: L OUT R + SIDE
+        const float BX[5] = {7.3f, 18.1f, 31.6f, 41.6f, 51.6f}, BY = 115.6f, LY = 120.3f;
+        polOutPlate(this, 26.58f, 108.6f, 56.62f, 122.0f);
         addInput(createInputCentered<BlackJack>(mm2px(Vec(BX[0], BY)), module, DL::IN_L_INPUT));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(BX[1], BY)), module, DL::IN_R_INPUT));
         addOutput(createOutputCentered<BlackJack>(mm2px(Vec(BX[2], BY)), module, DL::LEFT_OUTPUT));
@@ -553,12 +525,10 @@ struct SynTHBloKFXWidget : ModuleWidget {
         for (int i = 0; i < 5; i++)
             addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(BX[i], LY)), module, bl[i]));
     }
-    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }
 };
-} // namespace (POLISH LOOK)
-// -----------------------------------------------------------------------------
-// HELPER DSP FUNCTIONS (UPGRADED ENGINE)
-// -----------------------------------------------------------------------------
+}
+
 inline float hermite4(float xm1, float x0, float x1, float x2, float t) {
     float c0 = x0;
     float c1 = 0.5f * (x1 - xm1);
@@ -584,9 +554,6 @@ inline float softSat(float x) {
     return tanhf(x * 0.7f);
 }
 
-// -----------------------------------------------------------------------------
-// PROCESS
-// -----------------------------------------------------------------------------
 void SynTHBloKFXModule::process(const ProcessArgs& args) {
     float sr = args.sampleRate;
 
@@ -606,7 +573,7 @@ void SynTHBloKFXModule::process(const ProcessArgs& args) {
         resetState = true;
 
     float inL = inputs[IN_L_INPUT].isConnected() ? inputs[IN_L_INPUT].getVoltage() : 0.f;
-    // a mono patch into IN L feeds both sides
+
     float inR = inputs[IN_R_INPUT].isConnected() ? inputs[IN_R_INPUT].getVoltage() : inL;
 
     float time     = params[TIME_PARAM].getValue();
@@ -673,13 +640,11 @@ void SynTHBloKFXModule::process(const ProcessArgs& args) {
 
     fb = clamp(fb, 0.f, 0.95f);
 
-    // TONE shapes every mode (CLEAN included)
     bool colorModeOn = true;
 
     bool colorActive = colorModeOn &&
         ((params[COLOR_PARAM].getValue() > 0.f) || inputs[COLOR_CV_INPUT].isConnected());
 
-    // DEPTH / RATE move the read head in every mode but REVERSE
     bool modModeOn = delayType != 7;
 
     bool modDepthActive = modModeOn &&
@@ -687,7 +652,6 @@ void SynTHBloKFXModule::process(const ProcessArgs& args) {
     bool modRateActive = modModeOn &&
         ((params[MOD_RATE_PARAM].getValue() > 0.f) || inputs[MOD_RATE_CV_INPUT].isConnected());
 
-    // DUCK works in every mode (the wet signal dips under the input)
     bool duckModeOn = true;
     bool duckingActive = duckModeOn &&
         ((params[DUCKING_PARAM].getValue() > 0.f) || inputs[DUCKING_CV_INPUT].isConnected());
@@ -713,7 +677,7 @@ void SynTHBloKFXModule::process(const ProcessArgs& args) {
 
     float modOffset = 0.f;
 
-    if (delayType != 1 && delayType != 7) {   // a plain sine wobble; TAPE has its own wow + flutter
+    if (delayType != 1 && delayType != 7) {
         float rate = 0.1f + modRate * 3.f;
         wowPhase += 2.f * M_PI * rate * args.sampleTime;
         modOffset = sinf(wowPhase) * (modDepth * 0.003f * sr);
@@ -730,7 +694,7 @@ void SynTHBloKFXModule::process(const ProcessArgs& args) {
     float readPosF = (float)writePos - (delaySamples + modOffset);
     while (readPosF < 0.f)
         readPosF += maxDelay;
-    if (readPosF >= maxDelay)   // a tiny negative value + maxDelay rounds to exactly maxDelay in float (RareBreeds #4)
+    if (readPosF >= maxDelay)
         readPosF -= maxDelay;
 
     int readPos0 = (int)readPosF;
@@ -774,12 +738,11 @@ void SynTHBloKFXModule::process(const ProcessArgs& args) {
         dr = mid - side;
     }
     switch (delayType) {
-        case 0: { // CLEAN (studio-grade)
-            // HF damping set by TONE (the old fixed 0.45 at noon)
+        case 0: {
+
             dl = toneFilter(dl, toneZL, 0.20f + color * 0.50f, sr);
             dr = toneFilter(dr, toneZR, 0.20f + color * 0.50f, sr);
 
-            // Micro‑decorrelation (adds width without coloration)
             float widen = 0.002f;
             float mid   = 0.5f * (dl + dr);
             float side  = 0.5f * (dl - dr) * (1.f + widen);
@@ -788,52 +751,46 @@ void SynTHBloKFXModule::process(const ProcessArgs& args) {
         }
         break;
 
-        case 1: { // TAPE (pre-emphasis → saturation → de-emphasis)
-            // Pre‑emphasis (tape head EQ)
+        case 1: {
+
             dl = toneFilter(dl, toneZL, 0.35f + color * 0.25f, sr);
             dr = toneFilter(dr, toneZR, 0.35f + color * 0.25f, sr);
 
-            // Saturation
             dl = tanhf(dl * (0.7f + color * 0.4f));
             dr = tanhf(dr * (0.7f + color * 0.4f));
 
-            // De‑emphasis (playback EQ)
             dl = toneFilter(dl, toneZL, 0.18f + color * 0.15f, sr);
             dr = toneFilter(dr, toneZR, 0.18f + color * 0.15f, sr);
         }
         break;
 
-        case 2: { // ANALOG (BBD-style)
-            // BBD HF rolloff
+        case 2: {
+
             dl = toneFilter(dl, toneZL, 0.12f + color * 0.18f, sr);
             dr = toneFilter(dr, toneZR, 0.12f + color * 0.18f, sr);
 
-            // Envelope‑dependent saturation (compander feel)
             float env = clamp(envFollower * 0.3f, 0.f, 1.f);
             float drive = 0.5f + env * 0.4f;
 
             dl = tanhf(dl * drive);
             dr = tanhf(dr * drive);
 
-            // Tiny BBD clock bleed (very subtle)
             dl += sinf(wowPhase * 37.f) * 0.0004f;
             dr += sinf(wowPhase * 41.f) * 0.0004f;
         }
         break;
 
-        case 3: { // MODERN (ultra-clean)
-            // Clean digital tone shaping
+        case 3: {
+
             dl = toneFilter(dl, toneZL, 0.28f + color * 0.25f, sr);
             dr = toneFilter(dr, toneZR, 0.28f + color * 0.25f, sr);
 
-            // Transient softening (removes harsh spikes)
             dl = dl - 0.02f * (dl - d1L);
             dr = dr - 0.02f * (dr - d1R);
 
             d1L = dl;
             d1R = dr;
 
-            // Subtle stereo widening
             float widen = 0.003f;
             float mid   = 0.5f * (dl + dr);
             float side  = 0.5f * (dl - dr) * (1.f + widen);
@@ -842,87 +799,74 @@ void SynTHBloKFXModule::process(const ProcessArgs& args) {
         }
         break;
 
-        case 4: { // PING-PONG (enhanced)
-            // Swap channels
+        case 4: {
+
             std::swap(dl, dr);
 
-            // Width enhancement
             float widen = 0.15f + width * 0.3f;
             float mid   = 0.5f * (dl + dr);
             float side  = 0.5f * (dl - dr) * widen;
             dl = mid + side;
             dr = mid - side;
 
-            // Alternating tone (L brighter, R darker)
             dl = toneFilter(dl, toneZL, 0.30f + color * 0.2f, sr);
             dr = toneFilter(dr, toneZR, 0.15f + color * 0.1f, sr);
         }
         break;
 
-        case 5: { // DYNAMIC (finally implemented)
+        case 5: {
             float env = clamp(envFollower * 0.25f, 0.f, 1.f);
 
-            // Dynamic feedback reduction (fixed amount: DUCK is applied to every mode below)
             float dyn = 1.f - env * 0.5f;
             dl *= dyn;
             dr *= dyn;
 
-            // Dynamic tone brightening
             float dynCut = 0.20f + color * 0.25f + env * 0.15f;
             dl = toneFilter(dl, toneZL, dynCut, sr);
             dr = toneFilter(dr, toneZR, dynCut, sr);
 
-            // Dynamic saturation
             float drive = 0.6f + env * 0.5f;
             dl = tanhf(dl * drive);
             dr = tanhf(dr * drive);
         }
         break;
-case 6: { // SPACE (lush, evolving, cinematic)
-    // --- Dual diffusion for reverb-like smear ---
-    float smear1 = 0.45f + color * 0.25f;   // early reflections
-    float smear2 = 0.30f + color * 0.20f;   // late tail
+case 6: {
+
+    float smear1 = 0.45f + color * 0.25f;
+    float smear2 = 0.30f + color * 0.20f;
     dl = diffuse(dl, smearZL, smear1);
     dr = diffuse(dr, smearZR, smear1);
     dl = diffuse(dl, smearZL, smear2);
     dr = diffuse(dr, smearZR, smear2);
 
-    // --- Slow modulation (cloud-like movement) ---
-    float slowMod = sinf(wowPhase * 0.25f) * 0.015f;   // ±1.5%
-    float fastMod = sinf(flutterPhase * 0.15f) * 0.005f; // ±0.5%
+    float slowMod = sinf(wowPhase * 0.25f) * 0.015f;
+    float fastMod = sinf(flutterPhase * 0.15f) * 0.005f;
     float mod = slowMod + fastMod;
 
     dl += dl * mod;
-    dr -= dr * mod;   // opposite phase for stereo motion
+    dr -= dr * mod;
 
-    // --- Soft bloom saturation (keeps it warm, not harsh) ---
     dl = tanhf(dl * 0.55f);
     dr = tanhf(dr * 0.55f);
 
-    // --- Depth tone shaping (darker = deeper space) ---
     float cut = 0.10f + color * 0.20f;
     dl = toneFilter(dl, toneZL, cut, sr);
     dr = toneFilter(dr, toneZR, cut, sr);
 
-    // --- Stereo warp (big ambient field) ---
-    float widen = 0.20f + width * 0.35f;  // 20–55%
+    float widen = 0.20f + width * 0.35f;
     float mid   = 0.5f * (dl + dr);
     float side  = 0.5f * (dl - dr) * (1.f + widen);
     dl = mid + side;
     dr = mid - side;
 
-    // --- Air shimmer (no pitch shift, just psychoacoustic lift) ---
     float air = 0.002f + color * 0.0035f;
     dl += dl * air;
     dr += dr * air;
 }
 break;
 
-case 7: { // TRUE REVERSE (actual backwards playback)
-    // Each head takes the chunk recorded just before it started (chunk = TIME) and plays it backwards:
-    // it reads anchor - phase while the writer moves on, so it runs back through the buffer.
-    // Two heads half a chunk apart, with sin^2 windows that sum to 1, hide the jump at each chunk start.
-    // A head reaches up to 2 chunks behind the writer, so a chunk is at most half the buffer.
+case 7: {
+
     float chunk = clamp(delaySamples, 64.f, maxDelay * 0.5f - 4.f);
     revPhase += 1.f;
     if (revPhase >= chunk) revPhase = fmodf(revPhase, chunk);
@@ -941,21 +885,17 @@ case 7: { // TRUE REVERSE (actual backwards playback)
     dl = at(delayBufferL, revAnchorA, phA) * wA + at(delayBufferL, revAnchorB, phB) * wB;
     dr = at(delayBufferR, revAnchorA, phA) * wA + at(delayBufferR, revAnchorB, phB) * wB;
 
-    // Optional: tiny modulation for life
     float revMod = (random::uniform() - 0.5f) * 0.002f;
     dl += dl * revMod;
     dr -= dr * revMod;
 
-    // Tone shaping (reverse tends to be dull)
     float tilt = 0.15f + color * 0.20f;
     dl = toneFilter(dl, toneZL, tilt, sr);
     dr = toneFilter(dr, toneZR, tilt, sr);
 
-    // Soft saturation
     dl = tanhf(dl * 0.7f);
     dr = tanhf(dr * 0.7f);
 
-    // Stereo widening
     float widen = 0.005f;
     float mid   = 0.5f * (dl + dr);
     float side  = 0.5f * (dl - dr) * (1.f + widen);
@@ -963,7 +903,6 @@ case 7: { // TRUE REVERSE (actual backwards playback)
     dr = mid - side;
 }
 break;
-
 
     }
 
@@ -977,7 +916,6 @@ break;
     dl *= duckGain;
     dr *= duckGain;
 
-    // HOLD: the buffer keeps what it has and loops it; new input is not written
     bool freeze = params[SYNC_PARAM].getValue() > 0.5f;
     float fbSafe = freeze ? 0.999f : fb;
 
@@ -990,7 +928,6 @@ break;
     fbL = softSat(fbL);
     fbR = softSat(fbR);
 
-    // held: copy the stored sample one delay back forward unchanged, so the loop neither fades nor darkens
     float writeL = freeze ? delayBufferL[readPos0] : (inL + fbL);
     float writeR = freeze ? delayBufferR[readPos0] : (inR + fbR);
 
@@ -1012,7 +949,6 @@ break;
     outL = clamp(outL, -5.f, 5.f);
     outR = clamp(outR, -5.f, 5.f);
 
-    // MIX is the only dry/wet: the old Pre/Post trim (a second dry/wet after it) is gone from the panel
     outputs[LEFT_OUTPUT].setVoltage(outL);
     outputs[RIGHT_OUTPUT].setVoltage(outR);
     outputs[SIDE_OUT_OUTPUT].setVoltage(side);
@@ -1052,9 +988,7 @@ break;
     setSignalLED(OUT_R_TINY_RED, outActive ? outR : 0.f);
     setSignalLED(SIDE_TINY_RED,  outActive ? side : 0.f);
 }
-// -----------------------------------------------------------------------------
-// ORIGINAL HELPERS (KEPT FOR MODES / COMPAT)
-// -----------------------------------------------------------------------------
+
 float SynTHBloKFXModule::saturateSoft(float x, float drive) {
     float k = 1.f + drive * 3.f;
     float y = tanhf(x * k);
@@ -1087,8 +1021,5 @@ void SynTHBloKFXModule::pingPongMix(float& dl, float& dr, float width) {
     dr = mid - side;
 }
 
-// -----------------------------------------------------------------------------
-// MODEL
-// -----------------------------------------------------------------------------
 Model* modelSynTHBloKFX =
     createModel<WithLight<SynTHBloKFXModule>, SynTHBloKFXWidget>("FX");

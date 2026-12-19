@@ -1,33 +1,22 @@
-// ============================================================================
-// SynTHBloK GRAIN-FORGE  (shuffle / glitch / robot voice / pulse / warp delay FX chain)
-//  IN -> SHUFFLE -> GLITCH -> ROBOT -> PULSE -> WARP DELAY -> OUT, each stage with ON and its own mix.
-//  SHUFFLE rearranges the clean beat first, GLITCH breaks it up, ROBOT voices it, PULSE gates and
-//  filters it in time, and WARP DELAY echoes it. The delay's feedback can loop back through ROBOT and
-//  PULSE (ROUTE), so repeats get "sung" and filtered as they cycle. Clock-locked (120 BPM internal).
-// ============================================================================
 #include "SynTHBloKGrainForge.hpp"
 
 namespace {
 
-// ---- POLISH LOOK (Dec 16 2026, Nick's approved mock-up mocks/GrainForge_polish_v1.png, mocks/POLISH_STANDARD.md) ----
-// Local copy of PolishTheme.hpp's `oled` override (that header needs the MTX parts, so the pieces this module uses are
-// copied here): one accent #ff7a00 for lit / on things, neutral greys, screens near-black, no outlines. Like PolishTheme,
-// the code below draws its colours as given (no light-panel remap); panel-level greys use nztFillColorMapped explicitly.
 #undef nvgFillColor
 #undef nvgStrokeColor
 namespace oled {
 using namespace ::oled;
 inline NVGcolor grey(int v, int a = 255) { return nvgRGBA(v, v, v, a); }
-inline NVGcolor acc(int a = 255) { return ::oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }   // the one accent (BACKDROP themes still turn it)
+inline NVGcolor acc(int a = 255) { return ::oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }
 inline NVGcolor tRGBA(unsigned char r, unsigned char g, unsigned char b, unsigned char a) {
     switch ((r << 16) | (g << 8) | b) {
-        case 0x0e0903: return nvgRGBA(0x0f, 0x0f, 0x10, a);   // screen body: near-black neutral
-        case 0xffbe5a: return grey(0xd6, a);                   // screen values: light grey
-        case 0xffb45a: return grey(0xb4, a);                   // tracks, dividers, ticks
+        case 0x0e0903: return nvgRGBA(0x0f, 0x0f, 0x10, a);
+        case 0xffbe5a: return grey(0xd6, a);
+        case 0xffb45a: return grey(0xb4, a);
         case 0xff700f: case 0xff7814: case 0xffaa46: case 0x78e65a: case 0xff281e: case 0xffb03c: case 0xff3228: return acc(a);
-        case 0x281908: return nvgRGBA(0x2c, 0x2c, 0x2e, a);   // unlit cell
-        case 0x2e1d0a: return nvgRGBA(0x3a, 0x3a, 0x3d, a);   // unlit meter segment
-        case 0xfff0c8: return grey(0xff, a);                   // playhead
+        case 0x281908: return nvgRGBA(0x2c, 0x2c, 0x2e, a);
+        case 0x2e1d0a: return nvgRGBA(0x3a, 0x3a, 0x3d, a);
+        case 0xfff0c8: return grey(0xff, a);
     }
     return nvgRGBA(r, g, b, a);
 }
@@ -35,7 +24,7 @@ inline NVGcolor tRGB(unsigned char r, unsigned char g, unsigned char b) { return
 inline NVGcolor amber(int a = 255) { return grey(0xd6, a); }
 inline NVGcolor dim() { return grey(0x9a); }
 inline NVGcolor green() { return acc(); }
-inline NVGcolor outline(int a = 80) { return grey(0, 0); }   // no outlines
+inline NVGcolor outline(int a = 80) { return grey(0, 0); }
 inline NVGcolor litFill() { return acc(); }
 inline NVGcolor offFill() { return nvgRGB(0x2c, 0x2c, 0x2e); }
 inline NVGcolor ink() { return nvgRGBA(20, 10, 2, 255); }
@@ -44,14 +33,14 @@ inline void box(const widget::Widget::DrawArgs& args, float W, float H, NVGcolor
     nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.f);
     nvgFillColor(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
     nvgFill(args.vg);
-    nvgBeginPath(args.vg);   // (no outline) start a fresh path, so dividers stroked next don't trace the body's edge
+    nvgBeginPath(args.vg);
 }
 inline void dividerStroke(const widget::Widget::DrawArgs& args) {
     nvgStrokeColor(args.vg, grey(0xb4, 40));
     nvgStrokeWidth(args.vg, 0.6f);
     nvgStroke(args.vg);
 }
-// the display button cell, filled (lit: orange, dark ink; unlit: grey, light text), no outline
+
 struct Cell : ::oled::Cell {
     void drawLayer(const DrawArgs& args, int layer) override {
         app::ParamWidget::drawLayer(args, layer);
@@ -77,21 +66,18 @@ struct Cell : ::oled::Cell {
         nvgText(args.vg, W * 0.5f, H * 0.5f, label, NULL);
     }
 };
-// a bare display for Cells to sit on: near-black, no outline
+
 struct Box : TransparentWidget {
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer == 1) oled::box(args, box.size.x, box.size.y);
         Widget::drawLayer(args, layer);
     }
 };
-} // namespace oled
+}
 
-// ---- POLISH LOOK parts (local copies of PolishTheme.hpp's PTOutPlate / PTTitle and the knob value ring) ----
-// Knob value ring (NztGrayKnob's ring: same radius, width and panel-ring lookup), grey track, orange value.
 template <int K>
 struct PolGK : nztgk::GrayKnob<K> {
-    // tick-only panels (nztgk::ringTickOnly): GrayKnob's scan runs in onAdd, before the widget knows its model, so a knob
-    // without a panel ring (MORPH FILTER's MIX trimpot) never got its ring; look again once the model is known.
+
     bool polTickChecked = false;
     void draw(const widget::Widget::DrawArgs& args) override {
         nztgk::GrayKnob<K>::draw(args);
@@ -115,21 +101,21 @@ struct PolGK : nztgk::GrayKnob<K> {
         nvgStrokeWidth(args.vg, this->ringW);
         nvgBeginPath(args.vg);
         nvgArc(args.vg, cx, cy, this->ringR, a0, a1, NVG_CW);
-        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));   // neutral track
+        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));
         nvgStroke(args.vg);
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
-            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));
             nvgStroke(args.vg);
         }
     }
 };
-// The house output plate: tonal lift + a SOLID orange edge (JACK RINGS + OUT PLATE rule, Dec 16 2026 21:44).
+
 struct PolOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -146,12 +132,10 @@ inline NztOutPlate* polOutPlate(app::ModuleWidget* mw, float x0, float y0, float
     return p;
 }
 
-// The header title, one line (PolishTheme.hpp's PTTitle, approved 21:17): the name in white bold, then a small grey spaced
-// description on the same baseline. Place it at mm (11.5, 0). The light face keeps its header rules.
 struct PolTitle : TransparentWidget {
     const char* name = "";
     const char* desc = "";
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, name, desc);
     }
     static PolTitle* create(const char* name, const char* desc) {
@@ -162,13 +146,6 @@ struct PolTitle : TransparentWidget {
     }
 };
 
-// ---- POLISH LOOK (Dec 16 2026, Nick's approved mock-up mocks/GrainForge_polish_v1.png, mocks/POLISH_STANDARD.md) ----
-// GRAIN-FORGE's panel parts (SynTHBloKGrainForge.hpp, shared with the FORGE FX modules, so it stays as it is) are
-// subclassed here with the polish drawing: same positions, sizes, params, clicks and menus. One accent #ff7a00 for lit /
-// on things and the knob value arcs, neutral greys, screens near-black, no outlines or frames. The white panel labels and
-// the THROW STEPS head stay (Nick's Nov 26 GRAIN-FORGE choice). Output meters: lit segments orange, unlit grey.
-
-// Knob scale dashes (as KnobTicks), neutral: grey end ticks, dark grey in between.
 struct PolTicks : TransparentWidget {
     float scale = 1.f;
     static PolTicks* create(Vec centreMm, float scale = 1.f) {
@@ -197,7 +174,6 @@ struct PolTicks : TransparentWidget {
     }
 };
 
-// Value arc around a knob (GFRing: same size and value), grey track, orange value.
 struct PolRing : GFRing {
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
@@ -219,7 +195,6 @@ struct PolRing : GFRing {
     }
 };
 
-// Stage screen: near-black, no outline; name + status light grey, the ON flag orange (was green).
 struct PolStageDisplay : GFStageDisplay {
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
@@ -243,7 +218,6 @@ struct PolStageDisplay : GFStageDisplay {
     }
 };
 
-// RND / throw-step / BYP buttons: soft grey, orange when on, no outline; the step that plays shows lighter (was a white frame).
 struct PolButton : GFButton {
     void draw(const DrawArgs& args) override {
         ParamQuantity* pq = getParamQuantity();
@@ -266,7 +240,6 @@ struct PolButton : GFButton {
     }
 };
 
-// THROW STEPS' RND (same roll), filled, no outline.
 struct PolThrowRoll : GFThrowRoll {
     void draw(const DrawArgs& args) override {
         nvgBeginPath(args.vg);
@@ -285,7 +258,6 @@ struct PolThrowRoll : GFThrowRoll {
     }
 };
 
-// Three-way picker (same clicks): filled segments, the active one orange, no outline.
 struct PolModeButton : GFModeButton {
     void draw(const DrawArgs& args) override {
         ParamQuantity* pq = getParamQuantity();
@@ -310,8 +282,6 @@ struct PolModeButton : GFModeButton {
     }
 };
 
-// BPM / step screen and the output meters (same click: peak reset). Meters: the 24 dBFS segments lit orange (the
-// light-amber / orange / red zones become the one accent), unlit grey, the peak-hold segment orange at half strength.
 struct PolStatus : GFStatus {
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
@@ -375,7 +345,6 @@ struct PolStatus : GFStatus {
     }
 };
 
-// RANDOM screen (same clicks / scroll): FREEZE a filled segment (orange while frozen), faint grey dividers, no frames.
 struct PolRndPanel : GFRndPanel {
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
@@ -388,7 +357,7 @@ struct PolRndPanel : GFRndPanel {
         nvgRoundedRect(args.vg, 2.f * w + 2.f, 3.f, w - 4.f, H - 6.f, 1.5f);
         nvgFillColor(args.vg, fz ? oled::litFill() : oled::offFill());
         nvgFill(args.vg);
-        for (int i = 1; i < 3; i++) {   // dividers
+        for (int i = 1; i < 3; i++) {
             nvgBeginPath(args.vg);
             nvgMoveTo(args.vg, i * w, 4.f); nvgLineTo(args.vg, i * w, H - 4.f);
             nvgStrokeColor(args.vg, oled::grey(0xb4, 50));
@@ -414,7 +383,6 @@ struct PolRndPanel : GFRndPanel {
     }
 };
 
-// PRESET screen (same clicks and list): the colour ramp goes, unlit cells grey, the current preset orange, the name light grey.
 struct PolPresetBar : GFPresetBar {
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
@@ -437,7 +405,6 @@ struct PolPresetBar : GFPresetBar {
     }
 };
 
-// Filter SEQ screen (same clicks, painting and menu): on bars orange, off bars faint grey, beat ticks faint grey.
 struct PolSeqScreen : GFSeqScreen {
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
@@ -467,13 +434,13 @@ struct PolSeqScreen : GFSeqScreen {
             bool on = module ? module->seqOn[i] : i % 2 == 0;
             float lv = module ? module->seqLvl[i] : 0.5f;
             float bx = x0 + i * bw + 0.6f, bh = 1.5f + lv * (H - 4.5f);
-            int a = i >= len ? 40 : seqMode ? 255 : 110;   // dim when SEQ isn't the trigger, dimmer past LENGTH
+            int a = i >= len ? 40 : seqMode ? 255 : 110;
             nvgBeginPath(args.vg);
             nvgRect(args.vg, bx, H - 1.5f - bh, bw - 1.2f, bh);
             if (on) nvgFillColor(args.vg, i == pos && seqMode ? nvgRGBA(255, 255, 255, a) : oled::acc(a * 9 / 10));
             else nvgFillColor(args.vg, oled::grey(0xb4, a / 5));
             nvgFill(args.vg);
-            if (i % 4 == 0) {   // beat ticks
+            if (i % 4 == 0) {
                 nvgBeginPath(args.vg);
                 nvgRect(args.vg, bx, H - 1.2f, bw - 1.2f, 0.6f);
                 nvgFillColor(args.vg, oled::grey(0xb4, 90));
@@ -483,16 +450,12 @@ struct PolSeqScreen : GFSeqScreen {
     }
 };
 
-// ===== HYBRID (Dec 18 2026, Nick: "a hybrid version with knobs and jacks with the OLED option"; every knob kept) =====
-// TWO COLOURS (Nick: "one color for the buttons and one color for the throw and sequencer"): the keys in bank colour 2,
-// THROW + the filter SEQ in bank colour 4; the filter's STG / TYPE keys keep their yellow -> red steps.
 static NVGcolor gfKeyCol() { return nztBankCol(1); }
 static NVGcolor gfStepCol() { return nztBankCol(3); }
 
-// a toggle key (stage ON, RND, FREEZE, BYP) in the key colour: soft wash = off, bright + glow = on
 struct GfKey : app::ParamWidget {
     const char* label = "";
-    bool previewOn = false;   // lit in the module browser's picture (the stage ON keys)
+    bool previewOn = false;
     float fs = 7.f, soft = 0.28f;
     void draw(const DrawArgs& args) override {
         ParamQuantity* pq = getParamQuantity();
@@ -500,7 +463,7 @@ struct GfKey : app::ParamWidget {
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module && getParamQuantity()) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn
+            if (module && getParamQuantity()) APP->scene->rack->setTouchedParam(this);
             if (ParamQuantity* pq = getParamQuantity()) pq->setValue(pq->getValue() > 0.5f ? 0.f : 1.f);
             e.consume(this);
             return;
@@ -510,7 +473,6 @@ struct GfKey : app::ParamWidget {
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
 
-// a throw step in the step colour; the step that plays shows lighter
 struct GfStep : GFButton {
     void draw(const DrawArgs& args) override {
         ParamQuantity* pq = getParamQuantity();
@@ -523,7 +485,6 @@ struct GfStep : GFButton {
     }
 };
 
-// THROW's RND: a key-coloured key that flashes
 struct GfThrowRoll : GFThrowRoll {
     void draw(const DrawArgs& args) override {
         nztColourKey(args, box.size, gfKeyCol(), flash > 0.3f, "RND", 5.5f, false, 0.22f);
@@ -531,7 +492,6 @@ struct GfThrowRoll : GFThrowRoll {
     }
 };
 
-// three-way picker: PULSE LP / BP / HP in the key colour; the filter's STG / TYPE on the yellow -> red ramp
 struct GfPick : GFModeButton {
     bool ramp = false;
     void draw(const DrawArgs& args) override {
@@ -548,7 +508,6 @@ struct GfPick : GFModeButton {
     }
 };
 
-// filter SEQ: the bars in the step colour (same clicks and painting)
 struct GfSeqScreen : GFSeqScreen {
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
@@ -588,11 +547,9 @@ struct GfSeqScreen : GFSeqScreen {
     }
 };
 
-// THE SCREEN across the top: line 1 the chain (each stage's pick, its name in its colour); line 2 BPM, the meters and
-// four click-through settings (< value >): CYCLE, GLIDE, PRESET, TRIG. Click the arrows (or scroll) to step them.
 struct GfScreen : GFStatus {
     std::function<std::string()> pick[5];
-    static constexpr float kX0 = 3.4f;   // the screen's left edge on the panel (mm)
+    static constexpr float kX0 = 3.4f;
     struct Stepper { float x, w; const char* name; };
     static const Stepper* steppers() {
         static const Stepper s[4] = {{58.3f - kX0, 28.5f, "CYCLE"}, {92.1f - kX0, 28.5f, "GLIDE"}, {126.f - kX0, 28.5f, "PRESET"}, {162.6f - kX0, 33.9f, "TRIG"}};
@@ -628,7 +585,7 @@ struct GfScreen : GFStatus {
     }
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
-        NztKeepDark keepDark;   // the screen stays dark on the light face
+        NztKeepDark keepDark;
         typedef SynTHBloKGrainForge G;
         float W = box.size.x, H = box.size.y;
         oled::box(args, W, H);
@@ -654,7 +611,7 @@ struct GfScreen : GFStatus {
             }
         }
         nvgBeginPath(vg); nvgRect(vg, mm(2.f), mm(7.f), W - mm(4.f), 0.6f); nvgFillColor(vg, oled::grey(0xb4, 22)); nvgFill(vg);
-        // BPM (or STEP when clocked)
+
         char bpm[32] = "120.0 BPM", sub[48] = "INTERNAL";
         if (module && module->inputs[G::CLOCK_INPUT].isConnected()) {
             if (module->clockPeriod > 0.f && module->sinceClock < 2.f) snprintf(bpm, sizeof bpm, "%.1f BPM", 60.f / (module->clockPeriod * 4.f));
@@ -665,14 +622,14 @@ struct GfScreen : GFStatus {
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFontSize(vg, 6.4f); nvgFillColor(vg, oled::amber()); nvgText(vg, mm(2.f), yr, bpm, NULL);
         nvgFontSize(vg, 5.2f); nvgFillColor(vg, oled::dim()); nvgText(vg, mm(15.5f), yr, sub, NULL);
-        // meters (the house LED colours)
+
         float lv[2] = {module ? module->meterL : 0.6f, module ? module->meterR : 0.5f};
         for (int i = 0; i < 2; i++) {
             float y = mm(8.1f + i * 1.45f);
             nvgFontSize(vg, 4.2f); nvgFillColor(vg, oled::dim()); nvgText(vg, mm(28.f), y + mm(0.5f), i ? "R" : "L", NULL);
             bar(args, mm(29.8f), y, mm(22.f), mm(1.05f), lv[i], peak[i]);
         }
-        // the click-through settings
+
         for (int k = 0; k < 4; k++) {
             const Stepper& s = steppers()[k];
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
@@ -687,7 +644,7 @@ struct GfScreen : GFStatus {
     void onButton(const ButtonEvent& e) override {
         if (e.action != GLFW_PRESS) return;
         int k = stepperAt(e.pos);
-        if (k < 0) { GFStatus::onButton(e); return; }   // elsewhere: the meters' peak reset
+        if (k < 0) { GFStatus::onButton(e); return; }
         const Stepper& s = steppers()[k];
         float xm = e.pos.x / mm2px(1.f);
         if (e.button == GLFW_MOUSE_BUTTON_RIGHT) step(k, -1);
@@ -702,13 +659,12 @@ struct GfScreen : GFStatus {
     }
 };
 
-// gfAddPanel() (SynTHBloKGrainForge.hpp) with the parts above: the same params, lights and jacks; HYBRID layout.
 static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
     using namespace rack::componentlibrary;
     auto at = [&](float x, float y) { return mm2px(Vec(x, y)); };
     auto label = [&](float cx, float cy, const std::string& text) {
         GFLabel* l = createWidget<GFLabel>(at(cx - 10.f, cy - 2.f));
-        l->box.size = mm2px(Vec(20.f, 4.f)); l->text = text; l->white = true;   // white labels (Nov 26)
+        l->box.size = mm2px(Vec(20.f, 4.f)); l->text = text; l->white = true;
         mw->addChild(l);
     };
     auto knob = [&](float x, float y, int param, const char* name) {
@@ -721,14 +677,13 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
     };
     SynTHBloKGrainForge* m = module;
     typedef SynTHBloKGrainForge G;
-    const float DY = 7.86f;   // the stage knobs sit this much lower than before (the screen moved to the top)
+    const float DY = 7.86f;
     auto key = [&](float x, float y, float w, float h, int param, const char* lab, float fs, float soft) {
         GfKey* k = createParam<GfKey>(at(x, y), module, param);
         k->box.size = mm2px(Vec(w, h)); k->label = lab; k->fs = fs; k->soft = soft;
         mw->addParam(k);
     };
 
-    // ---- THE SCREEN ----
     GfScreen* scr = createWidget<GfScreen>(at(GfScreen::kX0, 9.5f));
     scr->box.size = mm2px(Vec(195.f, 11.4f)); scr->module = module;
     scr->pick[0] = [m]() -> std::string {
@@ -757,7 +712,6 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
     };
     mw->addChild(scr);
 
-    // ---- five stages: an ON key + RND key on top, the knobs as before ----
     static const char* const SN[5] = {"SHUFFLE", "GLITCH", "ROBOT", "PULSE", "WARP DELAY"};
     static const int ONP[5] = {G::SH_ON_PARAM, G::GL_ON_PARAM, G::RB_ON_PARAM, G::PU_ON_PARAM, G::DL_ON_PARAM};
     auto stage = [&](int i) {
@@ -765,7 +719,7 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
         key(x0 + 2.17f, 24.4f, 22.5f, 4.9f, ONP[i], SN[i], 7.f, 0.28f);
         if (GfKey* k = dynamic_cast<GfKey*>(mw->getParam(ONP[i]))) k->previewOn = true;
         key(x0 + 38.8f - 13.f, 24.4f, 10.8f, 4.9f, G::RND_PARAM + i, "RND", 6.5f, 0.22f);
-        return x0 + 19.4f;   // section centre
+        return x0 + 19.4f;
     };
     float c = stage(0);
     knob(c - 9.f, 29.f + DY, G::SH_PATTERN_PARAM, "PATTERN"); knob(c + 9.f, 29.f + DY, G::SH_AMOUNT_PARAM, "AMOUNT");
@@ -803,7 +757,6 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
         mw->addParam(b);
     }
 
-    // ---- bottom: FREEZE + the filter SEQ (left), the master knobs (as before, a little lower) ----
     const float BY = 6.64f;
     key(5.4f, 85.4f, 17.9f, 6.5f, G::RND_FREEZE_PARAM, "FREEZE", 7.f, 0.28f);
     GfSeqScreen* sq = createWidget<GfSeqScreen>(at(25.7f, 83.8f));
@@ -827,15 +780,14 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
     mw->addParam(stg);
     label(154.25f, 93.f + BY, "STG");
     GfPick* typ = createParam<GfPick>(at(158.f, 77.5f + BY), module, G::FLT_MODE_PARAM);
-    typ->box.size = mm2px(Vec(7.f, 13.5f)); typ->vertical = true; typ->ramp = true;   // LP / BP / HP
+    typ->box.size = mm2px(Vec(7.f, 13.5f)); typ->vertical = true; typ->ramp = true;
     mw->addParam(typ);
     label(161.5f, 93.f + BY, "TYPE");
     midKnob(174.f, 86.5f + BY, G::DRYWET_PARAM, "DRY / WET");
     knob(191.f, 86.5f + BY, G::OUT_GAIN_PARAM, "OUTPUT");
 
-    // ---- bottom centre: BYP + the filter ADSR + V (moved down, Nick Dec 18) ----
-    const float AX = -32.66f, AY = 105.14f + 10.57f;   // the A D S R row's new centre line
-    key(71.8f - 2.5f, AY - 2.f + 0.4f, 5.f, 4.f, G::FLT_BYPASS_PARAM, "BYP", 6.f, 0.28f);   // lit = filter bypassed
+    const float AX = -32.66f, AY = 105.14f + 10.57f;
+    key(71.8f - 2.5f, AY - 2.f + 0.4f, 5.f, 4.f, G::FLT_BYPASS_PARAM, "BYP", 6.f, 0.28f);
     const int adsr[4] = {G::FLT_ATK_PARAM, G::FLT_DEC_PARAM, G::FLT_SUS_PARAM, G::FLT_REL_PARAM};
     const char* an[4] = {"A", "D", "S", "R"};
     for (int i = 0; i < 4; i++) {
@@ -844,10 +796,9 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
         label(x - 4.6f, AY, an[i]);
         mw->addChild(createLightCentered<GFMicroLight<RedGreenBlueLight>>(at(x, AY + 4.7f), module, G::ADSR_LED + i * 3));
     }
-    mw->addParam(createParamCentered<NztGK_T>(at(161.f + AX, AY), module, G::FLT_AMP_PARAM));   // env -> level
+    mw->addParam(createParamCentered<NztGK_T>(at(161.f + AX, AY), module, G::FLT_AMP_PARAM));
     label(156.2f + AX, AY, "V");
 
-    // ---- JACKS (Nick Dec 18): the CV row on the left above the audio inputs; the outputs on the right, level with them ----
     const char* cvn[5] = {"CLOCK", "RESET", "OPEN", "GLITCH", "GATE"};
     for (int k = 0; k < 5; k++) {
         float x = 12.2f + k * 13.f;
@@ -860,7 +811,7 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
         label(x, 111.9f, inn[k]);
         mw->addInput(createInputCentered<BlackJack>(at(x, 117.3f), module, G::IN_L_INPUT + k));
     }
-    polOutPlate(mw, 176.18f, 109.4f, 176.18f + 20.04f, 122.2f);   // house output plate
+    polOutPlate(mw, 176.18f, 109.4f, 176.18f + 20.04f, 122.2f);
     label(186.1f, 111.9f, "OUT");
     label(181.f, 111.9f, "L"); label(191.1f, 111.9f, "R");
     mw->addOutput(createOutputCentered<BlackJack>(at(181.f, 117.3f), module, G::OUT_L_OUTPUT));
@@ -872,17 +823,17 @@ struct SynTHBloKGrainForgeWidget : ModuleWidget {
         setModule(module);
         setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKGrainForge.svg")));
         using namespace rack::componentlibrary;
-        addStdScrews(this);   // polish Nov 29 2026: VCV's screw spots (were 3.5 mm in from each corner)
+        addStdScrews(this);
         addNztFooter(this);
-        addLightSwap(this, "res/SynTHBloKGrainForge.svg");   // LIGHT PANEL (Dec 5 2026)
-        // POLISH LOOK: the one-line header title (was GFTitle: "SynTHBloK" over an orange "GRAIN-FORGE")
+        addLightSwap(this, "res/SynTHBloKGrainForge.svg");
+
         addChild(PolTitle::create("GRAIN-FORGE", "5-STAGE FX CHAIN \xC2\xB7 SHUFFLE \xC2\xB7 GLITCH \xC2\xB7 ROBOT \xC2\xB7 PULSE \xC2\xB7 WARP DELAY"));
         polAddPanel(this, module);
-        (void) &gfAddPanel;   // the shared header's own panel builder (FORGE FX uses it), not used here
+        (void) &gfAddPanel;
     }
-    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }
 };
 
-} // namespace
+}
 
 Model* modelSynTHBloKGrainForge = createModel<WithLight<SynTHBloKGrainForge>, SynTHBloKGrainForgeWidget>("GrainForge");

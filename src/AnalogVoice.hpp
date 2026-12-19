@@ -1,14 +1,11 @@
 #pragma once
-// Analog-style building blocks shared by the DUO and MATRIX-8 voices (Nov 2026 "lush" pass):
-// a cheap tanh, slow random pitch drift, and a driven 4-pole ladder (the QUAD's design, with the cheap tanh).
-// No Rack headers, so tools/sound_check/ can render the voices offline.
+
 #include <cmath>
 #include <cstdint>
 #include <algorithm>
 
 namespace {
 
-// tanh, close enough for audio (Pade 3/2, exact at 0, clamped to +-1 past |x| = 3). Smooth and monotonic.
 static inline float fastTanh(float x) {
     if (x > 3.f) return 1.f;
     if (x < -3.f) return -1.f;
@@ -16,8 +13,6 @@ static inline float fastTanh(float x) {
     return x * (27.f + x2) / (27.f + 9.f * x2);
 }
 
-// A slow random wander in -1..1: a new target every 0.3-1.2 s, glided to. Each oscillator gets its own, so the
-// beating between detuned oscillators never settles into one fixed, machine-like rate.
 struct AnalogDrift {
     uint32_t rng;
     float v = 0.f, target = 0.f, timer = 0.f;
@@ -31,13 +26,10 @@ struct AnalogDrift {
     }
 };
 
-// Driven 4-pole ladder, 2x oversampled. Every stage saturates, so high resonance sings instead of whistling and
-// can't run away; the passband is compensated so the low end stays as RES goes up.
-// res 0..1 (self-oscillates near the top), drive 0..1 (pushes the input stage).
 struct WarmLadder {
     float st[4] = {0.f, 0.f, 0.f, 0.f};
     float last = 0.f;
-    float resIn = -1.f, k = 0.f;   // k worked out again only when RES moves
+    float resIn = -1.f, k = 0.f;
     void reset() { st[0] = st[1] = st[2] = st[3] = 0.f; last = 0.f; }
     float process(float in, float fc, float res, float sr, float drive = 0.f) {
         float hdt = 0.5f / sr;
@@ -63,4 +55,4 @@ struct WarmLadder {
     }
 };
 
-} // namespace
+}

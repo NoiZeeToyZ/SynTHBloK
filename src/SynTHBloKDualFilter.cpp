@@ -1,18 +1,7 @@
-// SynTHBloK DUAL FILTER (44 HP): two stereo multimode filters, A and B.
-// Each has CUTOFF, RES, DRIVE, MODE (a continuous sweep LP -> BP -> NOTCH -> HP) and a SLOPE of 12, 24 or 48 dB/oct.
-// ROUTING runs them in SERIES (A into B), PARALLEL (both on the input, mixed) or STEREO (A on the left, B on the
-// right). LINK makes B's cutoff follow A's, OFFSET octaves away. MIX blends the filtered signal with the dry one.
-// LFO: TRI / SAW / SQR / RND, on A, B or both, to the cutoff (TO CUT) and the resonance (TO RES); SYNC locks it to
-// a clock on the SYNC jack (RATE then picks the clock division).
-// ENVELOPE: FOLLOW (follows the input level) or ADSR (played by the GATE jack or the TRIG cell); AMOUNT sends it
-// to both cutoffs, up or down.
-// After the mix: a stereo phaser (6 all-pass stages, its own LFO, the right side a quarter cycle on) and a
-// three-band EQ (low shelf 120 Hz, peak 1 kHz, high shelf 8 kHz, +-12 dB).
 #include "plugin.hpp"
 #include "OledUi.hpp"
-#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
+#include "BoldFont.hpp"
 
-// Zavalishin TPT state-variable filter, run at 2x the sample rate (see DFFilter::process)
 struct DFSvf {
     float s1 = 0.f, s2 = 0.f, lp = 0.f, bp = 0.f, hp = 0.f;
     void process(float x, float g, float k) {
@@ -23,11 +12,11 @@ struct DFSvf {
         float v2 = g * bp;
         lp = v2 + s2;
         s2 = lp + v2;
-        // a resonant peak driven hard is held soft, and a NaN or inf can't stick in the state
+
         s1 = 20.f * std::tanh(s1 * 0.05f);
         if (!std::isfinite(s1) || !std::isfinite(s2)) s1 = s2 = 0.f;
     }
-    // the output morphed LP -> BP -> NOTCH -> HP over m = 0..3
+
     float out(float m) const {
         float nt = lp + hp;
         if (m < 1.f) return lp + (bp - lp) * m;
@@ -36,25 +25,21 @@ struct DFSvf {
     }
 };
 
-// SLOPE: 1, 2 or 4 SVF stages with Butterworth Qs, so 24 and 48 dB/oct keep the -3 dB point at the cutoff.
-// RES lifts the Q of the last (highest-Q) stage, by the same amount at every slope.
 static const int kStages[3] = {1, 2, 4};
 static const float kBwQ[3][4] = {{0.7071f}, {0.5412f, 1.3066f}, {0.5098f, 0.6013f, 0.9000f, 2.5629f}};
 
-// One filter channel: drive, then the stage cascade at 2x
 struct DFFilter {
     DFSvf svf[4];
     float last = 0.f;
-    // x: input (V), g: tan(pi f / 2sr), k[]: damping per stage, n: stages, drive 0..1, m: mode 0..3
+
     float process(float x, float g, const float* k, int n, float drive, float m) {
-        // drive: tanh with 5 V in -> 5 V out, so turning it up thickens the sound more than it gets louder;
-        // faded in over the first quarter of the knob so 0 is the clean signal
+
         if (drive > 0.f) {
             float pre = 1.f + drive * 9.f;
             float sat = 5.f * std::tanh(0.2f * pre * x) / std::tanh(pre);
             x += (sat - x) * std::min(1.f, drive * 4.f);
         }
-        // 2x, so high cutoffs and high resonance stay stable: the midpoint first, then the sample itself
+
         float y = 0.f;
         for (int sub = 0; sub < 2; sub++) {
             y = sub ? x : 0.5f * (x + last);
@@ -65,7 +50,6 @@ struct DFFilter {
     }
 };
 
-// Stereo phaser: 6 first-order all-passes per side, swept between 150 Hz and up to 4.8 kHz
 struct DFPhaser {
     float z[2][6] = {}, fb[2] = {};
     float process(int c, float x, float a, float feedback, float mix) {
@@ -81,10 +65,9 @@ struct DFPhaser {
     }
 };
 
-// RBJ biquad (transposed direct form II)
 struct DFBiquad {
     float b0 = 1.f, b1 = 0.f, b2 = 0.f, a1 = 0.f, a2 = 0.f, z1[2] = {}, z2[2] = {};
-    // type 0 low shelf, 1 peak, 2 high shelf
+
     void set(int type, float hz, float db, float sr) {
         float A = std::pow(10.f, db / 40.f), w = 2.f * float(M_PI) * hz / sr, cw = std::cos(w), sw = std::sin(w);
         float a0, q = type == 1 ? 0.7f : 0.7071f, al = sw / (2.f * q);
@@ -129,20 +112,19 @@ struct SynTHBloKDualFilter : Module {
     enum DestId { DEST_AB, DEST_A, DEST_B };
     enum EnvSrcId { FOLLOW, ADSR };
 
-    DFFilter fa[2], fb[2];                 // [channel]
+    DFFilter fa[2], fb[2];
     DFPhaser phaser;
     DFBiquad eq[3];
     float eqSet[3] = {99.f, 99.f, 99.f}, eqSr = 0.f;
     float lfoPhase = 0.f, lfoOut = 0.f, rnd = 0.f, phPhase = 0.f;
     float follow = 0.f, adsr = 0.f, env = 0.f;
     bool attacking = false, gate = false;
-    float gateLit = 0.f;                   // the TRIG cell lights while the envelope is gated
+    float gateLit = 0.f;
     dsp::SchmittTrigger syncTrig, gateTrig;
     float sinceClock = 0.f, clockPeriod = 0.5f;
     int clockCount = 0;
-    float cutAHz = 1000.f, cutBHz = 1000.f;   // for the displays
+    float cutAHz = 1000.f, cutBHz = 1000.f;
 
-    // SYNC on: the RATE knob picks how many clock pulses one LFO cycle takes
     static constexpr int kDivs = 7;
     static constexpr float kDiv[kDivs] = {32.f, 16.f, 8.f, 4.f, 2.f, 1.f, 0.5f};
 
@@ -205,7 +187,6 @@ struct SynTHBloKDualFilter : Module {
         attacking = gate = false;
     }
 
-    // segment time (s) of an ADSR knob: 1 ms .. 5 s
     static float segTime(float k) { return 0.001f * std::pow(5000.f, k); }
 
     void process(const ProcessArgs& args) override {
@@ -213,17 +194,15 @@ struct SynTHBloKDualFilter : Module {
         float inR = inputs[IN_R_INPUT].isConnected() ? inputs[IN_R_INPUT].getVoltage() : inL;
         float dt = args.sampleTime;
 
-        // envelope follower: 5 ms attack, 150 ms release, 0..1 for 0..5 V
         float lvl = std::min(1.f, 0.5f * (std::fabs(inL) + std::fabs(inR)) * 0.2f);
         follow += (lvl - follow) * (1.f - std::exp(-dt / (lvl > follow ? 0.005f : 0.15f)));
 
-        // ADSR: gated by the GATE jack or a held TRIG; a new gate restarts the attack from where it is
         bool g = inputs[GATE_INPUT].getVoltage() >= 1.f || params[ENV_TRIG_PARAM].getValue() > 0.5f;
         if (g && !gate) attacking = true;
         gate = g;
         if (!gate) attacking = false;
         if (attacking) {
-            // aims past 1 so the attack lands in its set time instead of creeping up on 1
+
             adsr += (1.2f - adsr) * (1.f - std::exp(-dt / (segTime(params[ENV_A_PARAM].getValue()) * 0.56f)));
             if (adsr >= 1.f) { adsr = 1.f; attacking = false; }
         } else {
@@ -234,7 +213,6 @@ struct SynTHBloKDualFilter : Module {
         gateLit = gate ? 1.f : 0.f;
         env = params[ENV_SRC_PARAM].getValue() > 0.5f ? adsr : follow;
 
-        // LFO: free (0.04..20 Hz) or locked to SYNC
         float rateK = params[LFO_RATE_PARAM].getValue(), lfoHz;
         bool synced = params[SYNC_PARAM].getValue() > 0.5f && inputs[SYNC_INPUT].isConnected();
         sinceClock += dt;
@@ -244,13 +222,13 @@ struct SynTHBloKDualFilter : Module {
         if (synced) {
             float div = kDiv[clamp((int)(rateK * kDivs), 0, kDivs - 1)];
             lfoHz = 1.f / (clockPeriod * div);
-            if (tick && div >= 1.f && clockCount % (int)div == 0) lfoPhase = 0.f;   // the cycle starts on the clock
+            if (tick && div >= 1.f && clockCount % (int)div == 0) lfoPhase = 0.f;
         } else {
             lfoHz = 0.04f * std::pow(512.f, rateK);
         }
         lfoPhase += lfoHz * dt;
         lfoPhase -= std::floor(lfoPhase);
-        if (lfoPhase < prev) rnd = random::uniform() * 2.f - 1.f;   // a new random step each cycle
+        if (lfoPhase < prev) rnd = random::uniform() * 2.f - 1.f;
         int shape = (int)std::round(params[LFO_SHAPE_PARAM].getValue());
         float raw;
         switch (shape) {
@@ -259,12 +237,11 @@ struct SynTHBloKDualFilter : Module {
             case RND: raw = rnd; break;
             default: { float p = lfoPhase + 0.25f; p -= std::floor(p); raw = 1.f - 4.f * std::fabs(p - 0.5f); }
         }
-        // the jumps of SAW / SQR / RND are rounded off over about 1 ms so the cutoff doesn't click
+
         lfoOut += (raw - lfoOut) * (1.f - std::exp(-dt / 0.001f));
         int dest = (int)std::round(params[LFO_DEST_PARAM].getValue());
         float lfoA = dest == DEST_B ? 0.f : lfoOut, lfoB = dest == DEST_A ? 0.f : lfoOut;
 
-        // cutoffs, in octaves above 20 Hz
         float common = inputs[VOCT_INPUT].getVoltage() + env * params[ENV_AMT_PARAM].getValue() * 5.f;
         float lfoCut = params[LFO_AMT_PARAM].getValue() * 4.f;
         float octA = params[A_CUT_PARAM].getValue() * 10.f + common + lfoA * lfoCut + inputs[CUT_A_INPUT].getVoltage();
@@ -277,8 +254,7 @@ struct SynTHBloKDualFilter : Module {
             return std::tan(float(M_PI) * hz / sr2);
         };
         float gA = coef(octA, cutAHz), gB = coef(octB, cutBHz);
-        // RES 0 is Butterworth. RES sets the gain at the cutoff, the same at every slope: Q = 1/(sqrt2 (1 - 0.99 res))
-        // (about 70 at full RES), reached by the last stage's Q over the product of the other stages' Qs
+
         float lfoRes = params[LFO_RES_PARAM].getValue() * 0.5f;
         float kA[4], kB[4];
         int nA = 0, nB = 0;
@@ -299,7 +275,7 @@ struct SynTHBloKDualFilter : Module {
         float in[2] = {inL, inR}, a[2], b[2], wet[2];
         for (int c = 0; c < 2; c++) {
             if (route == STEREO) {
-                // A on the left, B on the right; the other filter of each pair stays quiet
+
                 a[c] = c == 0 ? fa[0].process(in[0], gA, kA, nA, dA, mA) : 0.f;
                 b[c] = c == 1 ? fb[1].process(in[1], gB, kB, nB, dB, mB) : 0.f;
                 wet[c] = c == 0 ? a[0] : b[1];
@@ -310,13 +286,11 @@ struct SynTHBloKDualFilter : Module {
             }
         }
 
-        // phaser: its own sine LFO sweeps the all-passes exponentially; the right side runs a quarter cycle on
         float phMix = params[PH_MIX_PARAM].getValue();
         phPhase += 0.02f * std::pow(500.f, params[PH_RATE_PARAM].getValue()) * dt;
         phPhase -= std::floor(phPhase);
         float depth = params[PH_DEPTH_PARAM].getValue() * 5.f, fbk = params[PH_FDBK_PARAM].getValue() * 0.85f;
 
-        // EQ coefficients follow the knobs (and the sample rate) only when they move
         if (eqSr != args.sampleRate) { eqSr = args.sampleRate; for (float& s : eqSet) s = 99.f; }
         static const float eqHz[3] = {120.f, 1000.f, 8000.f};
         bool eqOn = false;
@@ -346,28 +320,23 @@ struct SynTHBloKDualFilter : Module {
 };
 constexpr float SynTHBloKDualFilter::kDiv[];
 
-// ---------------- widgets ----------------
-namespace {   // POLISH LOOK: the panel code below sees the local `oled` colours
+namespace {
 
-// ---- POLISH LOOK (Dec 16 2026, Nick's approved mock-up mocks/DualFilter_polish_v1.png, mocks/POLISH_STANDARD.md) ----
-// Local copy of PolishTheme.hpp's `oled` override (that header needs the MTX parts, so the pieces this module uses are
-// copied here): one accent #ff7a00 for lit / on things, neutral greys, screens near-black, no outlines. Like PolishTheme,
-// the code below draws its colours as given (no light-panel remap); panel-level greys use nztFillColorMapped explicitly.
 #undef nvgFillColor
 #undef nvgStrokeColor
 namespace oled {
 using namespace ::oled;
 inline NVGcolor grey(int v, int a = 255) { return nvgRGBA(v, v, v, a); }
-inline NVGcolor acc(int a = 255) { return ::oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }   // the one accent (BACKDROP themes still turn it)
+inline NVGcolor acc(int a = 255) { return ::oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }
 inline NVGcolor tRGBA(unsigned char r, unsigned char g, unsigned char b, unsigned char a) {
     switch ((r << 16) | (g << 8) | b) {
-        case 0x0e0903: return nvgRGBA(0x0f, 0x0f, 0x10, a);   // screen body: near-black neutral
-        case 0xffbe5a: return grey(0xd6, a);                   // screen values: light grey
-        case 0xffb45a: return grey(0xb4, a);                   // tracks, dividers, ticks
+        case 0x0e0903: return nvgRGBA(0x0f, 0x0f, 0x10, a);
+        case 0xffbe5a: return grey(0xd6, a);
+        case 0xffb45a: return grey(0xb4, a);
         case 0xff700f: case 0xff7814: case 0xffaa46: case 0x78e65a: case 0xff281e: case 0xffb03c: case 0xff3228: return acc(a);
-        case 0x281908: return nvgRGBA(0x2c, 0x2c, 0x2e, a);   // unlit cell
-        case 0x2e1d0a: return nvgRGBA(0x3a, 0x3a, 0x3d, a);   // unlit meter segment
-        case 0xfff0c8: return grey(0xff, a);                   // playhead
+        case 0x281908: return nvgRGBA(0x2c, 0x2c, 0x2e, a);
+        case 0x2e1d0a: return nvgRGBA(0x3a, 0x3a, 0x3d, a);
+        case 0xfff0c8: return grey(0xff, a);
     }
     return nvgRGBA(r, g, b, a);
 }
@@ -375,7 +344,7 @@ inline NVGcolor tRGB(unsigned char r, unsigned char g, unsigned char b) { return
 inline NVGcolor amber(int a = 255) { return grey(0xd6, a); }
 inline NVGcolor dim() { return grey(0x9a); }
 inline NVGcolor green() { return acc(); }
-inline NVGcolor outline(int a = 80) { return grey(0, 0); }   // no outlines
+inline NVGcolor outline(int a = 80) { return grey(0, 0); }
 inline NVGcolor litFill() { return acc(); }
 inline NVGcolor offFill() { return nvgRGB(0x2c, 0x2c, 0x2e); }
 inline NVGcolor ink() { return nvgRGBA(20, 10, 2, 255); }
@@ -384,14 +353,14 @@ inline void box(const widget::Widget::DrawArgs& args, float W, float H, NVGcolor
     nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.f);
     nvgFillColor(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
     nvgFill(args.vg);
-    nvgBeginPath(args.vg);   // (no outline) start a fresh path, so dividers stroked next don't trace the body's edge
+    nvgBeginPath(args.vg);
 }
 inline void dividerStroke(const widget::Widget::DrawArgs& args) {
     nvgStrokeColor(args.vg, grey(0xb4, 40));
     nvgStrokeWidth(args.vg, 0.6f);
     nvgStroke(args.vg);
 }
-// the display button cell, filled (lit: orange, dark ink; unlit: grey, light text), no outline
+
 struct Cell : ::oled::Cell {
     void drawLayer(const DrawArgs& args, int layer) override {
         app::ParamWidget::drawLayer(args, layer);
@@ -417,21 +386,18 @@ struct Cell : ::oled::Cell {
         nvgText(args.vg, W * 0.5f, H * 0.5f, label, NULL);
     }
 };
-// a bare display for Cells to sit on: near-black, no outline
+
 struct Box : TransparentWidget {
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer == 1) oled::box(args, box.size.x, box.size.y);
         Widget::drawLayer(args, layer);
     }
 };
-} // namespace oled
+}
 
-// ---- POLISH LOOK parts (local copies of PolishTheme.hpp's PTOutPlate / PTTitle and the knob value ring) ----
-// Knob value ring (NztGrayKnob's ring: same radius, width and panel-ring lookup), grey track, orange value.
 template <int K>
 struct PolGK : nztgk::GrayKnob<K> {
-    // tick-only panels (nztgk::ringTickOnly): GrayKnob's scan runs in onAdd, before the widget knows its model, so a knob
-    // without a panel ring (MORPH FILTER's MIX trimpot) never got its ring; look again once the model is known.
+
     bool polTickChecked = false;
     void draw(const widget::Widget::DrawArgs& args) override {
         nztgk::GrayKnob<K>::draw(args);
@@ -455,21 +421,21 @@ struct PolGK : nztgk::GrayKnob<K> {
         nvgStrokeWidth(args.vg, this->ringW);
         nvgBeginPath(args.vg);
         nvgArc(args.vg, cx, cy, this->ringR, a0, a1, NVG_CW);
-        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));   // neutral track
+        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));
         nvgStroke(args.vg);
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
-            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));
             nvgStroke(args.vg);
         }
     }
 };
-// The house output plate: tonal lift + a SOLID orange edge (JACK RINGS + OUT PLATE rule, Dec 16 2026 21:44).
+
 struct PolOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -486,12 +452,10 @@ inline NztOutPlate* polOutPlate(app::ModuleWidget* mw, float x0, float y0, float
     return p;
 }
 
-// The header title, one line (PolishTheme.hpp's PTTitle, approved 21:17): the name in white bold, then a small grey spaced
-// description on the same baseline. Place it at mm (11.5, 0). The light face keeps its header rules.
 struct PolTitle : TransparentWidget {
     const char* name = "";
     const char* desc = "";
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, name, desc);
     }
     static PolTitle* create(const char* name, const char* desc) {
@@ -504,12 +468,10 @@ struct PolTitle : TransparentWidget {
 
 using DF = SynTHBloKDualFilter;
 
-// A filter's display: LP | BP | NT | HP (the nearest type to the MODE knob is lit; a sweep between two lights
-// both, dimmer; a click sets the knob to that type), SLOPE 12 / 24 / 48 dB, then the cutoff in Hz.
 struct DFFilterDisplay : TransparentWidget {
     DF* module = NULL;
     int filter = 0;
-    // cell rows, mm from the top of the display
+
     static constexpr float kModeY = 1.5f, kSlopeY = 10.9f, kPad = 1.4f, kGap = 0.8f;
     float mode() { return module ? module->params[DF::A_MODE_PARAM + filter * 4].getValue() : (filter ? 0.f : 2.f); }
     int slope() { return module ? (int)std::round(module->params[DF::A_SLOPE_PARAM + filter].getValue()) : 1; }
@@ -518,7 +480,7 @@ struct DFFilterDisplay : TransparentWidget {
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, x, y, w, ch, 1.2f);
         nvgFillColor(args.vg, lit > 0.f ? nvgLerpRGBA(oled::offFill(), oled::litFill(), lit) : oled::offFill());
-        nvgFill(args.vg);   // POLISH LOOK: filled, no outline
+        nvgFill(args.vg);
         if (!font) return;
         nvgFontSize(args.vg, 6.5f);
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
@@ -569,7 +531,6 @@ struct DFFilterDisplay : TransparentWidget {
     }
 };
 
-// The envelope display: a bar of the envelope's level under its cells
 struct DFEnvDisplay : oled::Box {
     DF* module = NULL;
     void drawLayer(const DrawArgs& args, int layer) override {
@@ -590,7 +551,6 @@ struct DFEnvDisplay : oled::Box {
     }
 };
 
-// ===== HYBRID (Dec 18 2026, Nick): 30 HP; one screen with tabs for every setting, the main knobs kept, the jacks as before =====
 struct DFLabel : TransparentWidget {
     std::string text;
     float fs = 6.5f;
@@ -600,12 +560,11 @@ struct DFLabel : TransparentWidget {
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, fs);
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        nztFillColorMapped(args.vg, nvgRGB(0xff, 0xff, 0xff));   // white; dark on the light face
+        nztFillColorMapped(args.vg, nvgRGB(0xff, 0xff, 0xff));
         nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, text.c_str(), NULL);
     }
 };
 
-// a filter's LP / BP / NT / HP keys (yellow -> red): the nearest type to MODE is lit; a click sets MODE to that type
 struct DFTypeKeys : app::ParamWidget {
     void draw(const DrawArgs& args) override {
         static const char* const N[4] = {"LP", "BP", "NT", "HP"};
@@ -631,7 +590,6 @@ struct DFTypeKeys : app::ParamWidget {
     }
 };
 
-// SERIES / PARALLEL / STEREO (yellow -> red), one key each
 struct DFRouteKey : app::ParamWidget {
     int setTo = 0;
     const char* label = "";
@@ -650,8 +608,6 @@ struct DFRouteKey : app::ParamWidget {
     }
 };
 
-// THE SCREEN: both filters' curves, then tabs (FILTER A | FILTER B | LFO | ENVELOPE | PHASER | EQ) with every setting as
-// a < value > line, two columns. Click the arrows (or scroll) to step a line; right-click a line for the exact value.
 struct DFScreen : OpaqueWidget {
     DF* module = NULL;
     int tab = 0;
@@ -676,7 +632,7 @@ struct DFScreen : OpaqueWidget {
         return X[clamp((int) m, 0, 2)];
     }
     std::string show(int p) {
-        if (!module) {   // the module browser's picture
+        if (!module) {
             switch (p) {
                 case DF::A_CUT_PARAM: case DF::B_CUT_PARAM: return "1.00 kHz";
                 case DF::A_RES_PARAM: case DF::B_RES_PARAM: return "20 %";
@@ -720,7 +676,7 @@ struct DFScreen : OpaqueWidget {
         float nv = sw ? std::round(v) + dir : v + dir * (hi - lo) / 40.f;
         q->setValue(clamp(nv, lo, hi));
     }
-    // a filter's magnitude (dB) at frequency f, for the curve: the 2-pole SVF responses blended by MODE, the slope's stages
+
     float magDb(int f, float hz) {
         float fc = module ? (f ? module->cutBHz : module->cutAHz) : (f ? 1400.f : 1000.f);
         float res = module ? module->params[DF::A_RES_PARAM + f * 4].getValue() : 0.3f;
@@ -746,7 +702,7 @@ struct DFScreen : OpaqueWidget {
         if (!font) return;
         nvgFontFaceId(vg, font->handle);
         auto mm = [](float v) { return mm2px(v); };
-        // header: A and B, the routing / LFO / envelope
+
         for (int f = 0; f < 2; f++) {
             float x = mm(2.f + f * 48.f);
             int o = f * 4;
@@ -769,7 +725,7 @@ struct DFScreen : OpaqueWidget {
             nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
             nvgFontSize(vg, 5.4f); nvgFillColor(vg, oled::amber()); nvgText(vg, W - mm(2.f), mm(2.3f), s.c_str(), NULL);
         }
-        // the curves, 20 Hz .. 20 kHz, -30 .. +18 dB
+
         float cx = mm(2.f), cy = mm(kCurveY), cw = W - mm(4.f), ch = mm(kCurveH);
         nvgBeginPath(vg); nvgRect(vg, cx, cy, cw, ch); nvgFillColor(vg, nvgRGB(0x16, 0x16, 0x18)); nvgFill(vg);
         for (int k = 1; k < 6; k++) { nvgBeginPath(vg); nvgRect(vg, cx + cw * k / 6.f, cy, 0.5f, ch); nvgFillColor(vg, oled::grey(0xb4, 14)); nvgFill(vg); }
@@ -786,7 +742,7 @@ struct DFScreen : OpaqueWidget {
             nvgStrokeColor(vg, nztBankCol(f ? 3 : 0)); nvgStrokeWidth(vg, 1.3f); nvgStroke(vg);
         }
         nvgRestore(vg);
-        // tabs
+
         static const char* const T[6] = {"FILTER A", "FILTER B", "LFO", "ENVELOPE", "PHASER", "EQ \xc2\xb7 MIX"};
         float tw = (W - mm(4.f)) / 6.f;
         for (int i = 0; i < 6; i++) {
@@ -798,7 +754,7 @@ struct DFScreen : OpaqueWidget {
             nvgFontSize(vg, 5.4f); nvgFillColor(vg, on ? oled::ink() : oled::grey(0x96));
             nvgText(vg, x + tw * 0.5f, mm(kTabY + kTabH * 0.5f), T[i], NULL);
         }
-        // the lines: two columns of three
+
         const std::vector<Row>& R = rows(tab);
         float colW = (W - mm(4.f)) / 2.f;
         for (int i = 0; i < (int) R.size(); i++) {
@@ -828,7 +784,7 @@ struct DFScreen : OpaqueWidget {
     void onButton(const ButtonEvent& e) override {
         if (e.action != GLFW_PRESS) return;
         float ym = e.pos.y / mm2px(1.f);
-        if (ym >= kTabY && ym < kTabY + kTabH) {   // a tab
+        if (ym >= kTabY && ym < kTabY + kTabH) {
             if (e.button == GLFW_MOUSE_BUTTON_LEFT) tab = clamp((int) ((e.pos.x - mm2px(2.f)) / ((box.size.x - mm2px(4.f)) / 6.f)), 0, 5);
             e.consume(this);
             return;
@@ -868,15 +824,13 @@ struct SynTHBloKDualFilterWidget : ModuleWidget {
         setPanel(createPanel(asset::plugin(pluginInstance, "res/SynTHBloKDualFilter.svg")));
         addStdScrews(this);
         addNztFooter(this);
-        addLightSwap(this, "res/SynTHBloKDualFilter.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
+        addLightSwap(this, "res/SynTHBloKDualFilter.svg");
         addChild(PolTitle::create("DUAL FILTER", "2 FILTERS \xC2\xB7 LFO \xC2\xB7 ENV \xC2\xB7 PHASER \xC2\xB7 EQ"));
 
-        // THE SCREEN
         DFScreen* scr = createWidget<DFScreen>(mm2px(Vec(4.3f, 10.0f)));
         scr->box.size = mm2px(Vec(143.8f, 33.1f)); scr->module = module;
         addChild(scr);
 
-        // the two filters: CUTOFF, RES, DRIVE, MODE + the type keys
         for (int f = 0; f < 2; f++) {
             float dx = f * 75.2f;
             int o = f * 4;
@@ -891,7 +845,6 @@ struct SynTHBloKDualFilterWidget : ModuleWidget {
             addParam(tk);
         }
 
-        // movement + mix: fixed knobs
         const int MP[6] = {DF::LFO_RATE_PARAM, DF::LFO_AMT_PARAM, DF::ENV_AMT_PARAM, DF::PH_MIX_PARAM, DF::OFFSET_PARAM, DF::MIX_PARAM};
         const char* MN[6] = {"LFO RATE", "LFO \xe2\x86\x92 CUT", "ENV AMT", "PHASER", "OFFSET", "MIX"};
         const float MX[6] = {11.5f, 28.0f, 44.6f, 61.1f, 77.6f, 94.1f};
@@ -899,7 +852,7 @@ struct SynTHBloKDualFilterWidget : ModuleWidget {
             addParam(createParamCentered<PolGK<2>>(mm2px(Vec(MX[i], 91.9f)), module, MP[i]));
             label(MX[i], 100.5f, MN[i]);
         }
-        // routing keys, LINK / TRIG / SYNC
+
         const char* RN[3] = {"SERIES", "PARALLEL", "STEREO"};
         for (int i = 0; i < 3; i++) {
             DFRouteKey* k = createParam<DFRouteKey>(mm2px(Vec(111.8f, 84.8f + i * 6.5f)), module, DF::ROUTE_PARAM);
@@ -920,7 +873,6 @@ struct SynTHBloKDualFilterWidget : ModuleWidget {
         oled::Cell* sync = cell(97.8f, DF::SYNC_PARAM, "SYNC");
         sync->latch = true; sync->jack = DF::SYNC_INPUT;
 
-        // jacks: the inputs as before; the OUT plate as before, moved left with the narrower panel
         const int ins[7] = {DF::IN_L_INPUT, DF::IN_R_INPUT, DF::VOCT_INPUT, DF::CUT_A_INPUT, DF::CUT_B_INPUT, DF::SYNC_INPUT, DF::GATE_INPUT};
         for (int i = 0; i < 7; i++) addInput(createInputCentered<BlackJack>(mm2px(Vec(10.f + i * 12.8f, 113.f)), module, ins[i]));
         const int outs[4] = {DF::OUT_A_OUTPUT, DF::OUT_B_OUTPUT, DF::OUT_L_OUTPUT, DF::OUT_R_OUTPUT};
@@ -929,9 +881,9 @@ struct SynTHBloKDualFilterWidget : ModuleWidget {
         const float OX[4] = {177.7f + SX, 187.7f + SX, 197.7f + SX, 207.7f + SX};
         for (int i = 0; i < 4; i++) addOutput(createOutputCentered<BlackJack>(mm2px(Vec(OX[i], 113.f)), module, outs[i]));
     }
-    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }
 };
 
-} // namespace (POLISH LOOK)
+}
 
 Model* modelSynTHBloKDualFilter = createModel<WithLight<SynTHBloKDualFilter>, SynTHBloKDualFilterWidget>("DualFilter");

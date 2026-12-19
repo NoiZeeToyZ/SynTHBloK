@@ -1,19 +1,5 @@
-// Module pictures for PATCH GEN (liquidnick.com/patchgen): the page shows each module of a generated patch as it looks
-// in Rack, from Rack's own screenshots in <Rack user folder>/screenshots/<plugin>/<module>.png. Rack only makes those when
-// started with "-t", only one Rack may run at a time, and a web page can't start programs, so this menu item does it:
-//   1. asks first, then starts a small helper script and closes Rack the normal way (the autosave keeps the patch);
-//   2. the helper waits for Rack to exit, then makes a private Rack user folder (<user folder>-pictures) whose plugins
-//      folder is a link to the real one (a directory junction on Windows, a symlink elsewhere), so the real settings,
-//      autosave and log.txt are never touched;
-//   3. runs Rack minimised on that folder in screenshot mode ("-u <folder> -t 1"): it pictures every installed module
-//      and quits by itself;
-//   4. copies the pictures into the real screenshots folder, removes the link on its own (never followed), then the
-//      private folder;
-//   5. reopens Rack (with the patch) and PATCH GEN in the browser, and leaves the count in <user folder>-pictures.txt
-//      for this menu to show.
 #include "ModulePictures.hpp"
-// It closes Rack and starts programs, so it is only in development builds (make with SYNTHBLOK_DEV=1, as
-// build_and_install.bat does). Release builds (make dist, GitHub Actions, VCV Library) leave the menu item out.
+
 #ifndef SYNTHBLOK_DEV
 namespace ModulePictures {
 void appendMenu(rack::ui::Menu*) {}
@@ -41,7 +27,6 @@ namespace {
 
 const char* URL = "https://liquidnick.com/patchgen/";
 
-// the running Rack's own executable
 std::string rackExecutable() {
 #if defined ARCH_WIN
     wchar_t buf[MAX_PATH * 4];
@@ -61,14 +46,14 @@ std::string resultPath() { return asset::userDir + "-pictures.txt"; }
 
 #if defined ARCH_WIN
 std::string winPath(std::string p) { for (char& c : p) if (c == '/') c = '\\'; return p; }
-std::string psq(const std::string& s) {   // a PowerShell single-quoted string
+std::string psq(const std::string& s) {
     std::string o = "'";
     for (char c : s) { if (c == '\'') o += "''"; else o += c; }
     return o + "'";
 }
 
 std::string helperScript(int pid, const std::string& exe) {
-    return std::string("\xEF\xBB\xBF")   // UTF-8 BOM: Windows PowerShell then reads non-ASCII folder names right
+    return std::string("\xEF\xBB\xBF")
         + "# SynTHBloK: module pictures for PATCH GEN (written by the plugin; safe to delete)\n"
         + "$ErrorActionPreference = 'SilentlyContinue'\n"
         + "$rackPid = " + std::to_string(pid) + "\n"
@@ -124,14 +109,14 @@ bool startHelper(const std::string& script) {
     std::wstring cmd = string::UTF8toUTF16("\"" + ps + "\" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + winPath(path) + "\"");
     STARTUPINFOW si = {}; si.cb = sizeof(si);
     PROCESS_INFORMATION pi = {};
-    // its own process: it keeps running after Rack closes
+
     if (!CreateProcessW(NULL, &cmd[0], NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, NULL, NULL, &si, &pi)) return false;
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     return true;
 }
 int processId() { return (int) GetCurrentProcessId(); }
 #else
-std::string shq(const std::string& s) {   // a shell single-quoted string
+std::string shq(const std::string& s) {
     std::string o = "'";
     for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; }
     return o + "'";
@@ -189,7 +174,7 @@ bool startHelper(const std::string& script) {
     pid_t pid = fork();
     if (pid < 0) return false;
     if (pid == 0) {
-        setsid();   // its own session: it keeps running after Rack closes
+        setsid();
         execl("/bin/sh", "sh", path.c_str(), (char*) NULL);
         _exit(127);
     }
@@ -216,14 +201,14 @@ void makePictures() {
         osdialog_message(OSDIALOG_WARNING, OSDIALOG_OK, "SynTHBloK couldn't start the picture helper. Nothing was changed.");
         return;
     }
-    APP->window->close();   // a normal close: Rack saves the autosave as it quits
+    APP->window->close();
 }
 
-}  // namespace
+}
 
 void appendMenu(ui::Menu* menu) {
     menu->addChild(new MenuSeparator);
-    // the last run's count, left by the helper
+
     int last = -1;
     try { std::ifstream f(resultPath()); if (f) f >> last; } catch (...) {}
     if (last > 0)
@@ -235,5 +220,5 @@ void appendMenu(ui::Menu* menu) {
                                   "", []() { makePictures(); }));
 }
 
-}  // namespace ModulePictures
-#endif  // SYNTHBLOK_DEV
+}
+#endif

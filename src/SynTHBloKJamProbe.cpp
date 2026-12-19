@@ -1,24 +1,13 @@
-// ============================================================================
-// SynTHBloK-J  JAM PROBE
-//  MIDI monitor + test transmitter for learning a controller's note/CC map
-//  (built for the Maschine JAM). Shows every incoming message, keeps per-control
-//  statistics, can send test notes/CCs back (to find which values light which
-//  pads) and can sweep through all 128 numbers automatically.
-//  Right-click: copy map summary to clipboard / save it to a text file.
-//  Right-click LEARN: builds a controller profile for any 8x8 grid (GridLearn.hpp, docs/CONTROLLER_PROFILES.md);
-//  the JAM modules then list it in their Controller menu.
-// ============================================================================
 #include "plugin.hpp"
 #include "GridPort.hpp"
 #include "GridLearn.hpp"
-#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
+#include "BoldFont.hpp"
 #include <deque>
 #include <map>
 #include <mutex>
 #include <cstdio>
 #include <algorithm>
 
-// LEARN prompts are longer than the log is wide: wrap them (continuation lines start with two spaces)
 static void pushWrapped(std::deque<std::string>& log, const std::string& text, size_t width = 26) {
     std::string line, word;
     bool first = true;
@@ -44,8 +33,8 @@ struct ProbeInput : midi::Input {
     std::map<int, ProbeStat>* stats = NULL;
     int* total = NULL;
     std::string* last = NULL;
-    const int* decode = NULL;   // decode as a grid controller profile (GridController.hpp), -1 = off
-    gridctl::Learner* learn = NULL;   // LEARN: builds a controller profile from what comes in
+    const int* decode = NULL;
+    gridctl::Learner* learn = NULL;
 
     void onMessage(const midi::Message& m) override {
         if (!mtx || m.bytes.empty()) return;
@@ -67,7 +56,7 @@ struct ProbeInput : midi::Input {
             default:   snprintf(buf, sizeof buf, "RX %02X len%d %02X %02X", st, (int)m.bytes.size(), a, b); key = (0xF0 << 8) | (st & 0x0f); val = a; break;
         }
         std::string line = buf;
-        // e.g. the lights a module sends to an APC / Launchpad profile, read back over a MIDI loopback
+
         if (decode && *decode >= 0) {
             std::string d = gridctl::describe(*decode, m.bytes.data(), (int)m.bytes.size());
             if (!d.empty()) line += "  " + d;
@@ -100,8 +89,8 @@ struct SynTHBloKJamProbe : Module {
     std::map<int, ProbeStat> stats;
     int total = 0;
     std::string lastMsg;
-    int decodeKind = -1;   // "Decode as controller" (menu)
-    gridctl::Learner learner;   // LEARN (menu); guarded by mtx
+    int decodeKind = -1;
+    gridctl::Learner learner;
 
     dsp::SchmittTrigger sendTrig, offTrig, clearTrig, saveTrig, copyTrig, litTrig;
     struct LitInfo { int ch = 1, val = 0; };
@@ -111,7 +100,7 @@ struct SynTHBloKJamProbe : Module {
     int pendingOffNum = -1;
     bool doSave = false, copyReq = false;
     bool autoWas = false;
-    int autoIdx = 0, autoPhase = 2, autoPrev = -1;   // phase 0 notes, 1 CC, 2 idle/done
+    int autoIdx = 0, autoPhase = 2, autoPrev = -1;
     float autoClock = 0.f;
     int lastSavedTotal = -1;
     float autoTimer = 0.f;
@@ -141,15 +130,14 @@ struct SynTHBloKJamProbe : Module {
         gridctl::ensureUserProfilesLoaded();
     }
 
-    // LEARN (UI thread): menu actions; the prompts go to the log
-    void learnDo(int what) {   // 0 start, 1 skip, 2 cancel
+    void learnDo(int what) {
         std::lock_guard<std::mutex> lk(mtx);
         if (what == 0) learner.start(); else if (what == 1) learner.skip(); else learner.cancel();
         for (const std::string& l : learner.out) pushWrapped(log, l);
         learner.out.clear();
         while (log.size() > 64) log.pop_front();
     }
-    // FINISH: write <Rack user folder>/NoiZeeToyZ/controllers/<device>.json and load it, so every JAM module can pick it
+
     void learnFinish() {
         std::string dev;
         if (midiIn.getDeviceId() >= 0) dev = midiIn.getDeviceName(midiIn.getDeviceId());
@@ -231,7 +219,7 @@ struct SynTHBloKJamProbe : Module {
 
     void saveFile(bool quiet) {
         std::string s = summary();
-        // only into Rack's user folder: a plugin's own folder is replaced on updates and may be read-only
+
         const std::string path = asset::user("SynTHBloK_JamProbe.txt");
         bool ok = false;
         FILE* f = fopen(path.c_str(), "wb");
@@ -342,22 +330,15 @@ struct SynTHBloKJamProbe : Module {
         if (json_t* j = json_object_get(r, "in")) midiIn.fromJson(j);
         if (json_t* j = json_object_get(r, "out")) midiOut.fromJson(j);
         if (json_t* j = json_object_get(r, "decode")) decodeKind = clamp((int)json_integer_value(j), -1, gridctl::NUM_BUILTIN - 1);
-        if (json_t* j = json_object_get(r, "decodeId")) {   // a user profile is saved by id (its slot number can change)
+        if (json_t* j = json_object_get(r, "decodeId")) {
             int k = gridctl::kindFromId(json_string_value(j));
             if (k >= 0) decodeKind = k;
         }
     }
 };
 
-// ---- POLISH LOOK (Dec 16 2026, Nick's approved mock-up mocks/JamProbe_polish_v1, rules mocks/POLISH_STANDARD.md): one accent
-// #ff7a00 for lit / on things and the knob value arcs, everything else neutral grey, no frames; the one-line header title.
-// Local copies of PolishTheme.hpp's parts (that header needs the MTX UI headers), so the shared headers stay as they are.
-// Jack rings keep RingPort's colouring (src/JackRings.hpp: audio out orange, audio in gold, the rest grey). ----
 namespace {
-// GrayKnob (same knob, same ring found from the panel's orange circle / tick-only ring), its value ring drawn on a NEUTRAL
-// dim track (was dim orange): grey all round, orange from the minimum up to the value.
-// The "tick-only" ring (NztGrayKnob.hpp's ringTickOnly modules: a thin ring just outside the knob) is looked up here once
-// the module widget knows its model: GrayKnob looks while the widget is still being built, before Rack sets the model.
+
 template <int K>
 struct PLKnob : nztgk::GrayKnob<K> {
     bool plTickTried = false;
@@ -402,8 +383,6 @@ using PLK_S = PLKnob<1>;
 using PLK_M = PLKnob<2>;
 using PLK_MSnap = PLSnapKnob<2>;
 
-// An RGB status LED (same light ids) in the one orange: brightness = its knob's value (paramId set) or the brightest of
-// its three channels; a neutral light-grey lens while off (and in the module browser's preview).
 struct PLValueLight : GrayModuleLightWidget {
     int paramId = -1;
     PLValueLight() {
@@ -422,7 +401,7 @@ struct PLValueLight : GrayModuleLightWidget {
         setBrightnesses({b});
     }
 };
-// A light of the given diameter, centred on posPx (a fresh widget's box is infinite, so the size is set before centring).
+
 template <class W>
 inline W* plLight(Vec posPx, float dMm, engine::Module* m, int firstLightId) {
     W* l = createWidget<W>(Vec(0.f, 0.f));
@@ -437,7 +416,7 @@ inline PLValueLight* plValueLight(Vec posMm, float dMm, engine::Module* m, int f
     l->paramId = paramId;
     return l;
 }
-// A single-colour status light (was red / green / yellow): orange when lit, a dark grey lens when off.
+
 struct PLOrangeLight : GrayModuleLightWidget {
     PLOrangeLight() {
         bgColor = nvgRGB(0x3a, 0x3a, 0x3d);
@@ -445,12 +424,10 @@ struct PLOrangeLight : GrayModuleLightWidget {
     }
 };
 
-// The house output plate: tonal lift + a SOLID orange 0.3 mm edge (Nick, Dec 16 2026 21:44). Still an NztOutPlate, so
-// the LIGHT PANEL swap keeps switching it.
 struct PLOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -467,40 +444,35 @@ inline PLOutPlate* plOutPlate(app::ModuleWidget* mw, float x0, float y0, float x
     return p;
 }
 
-// The header title (approved 21:17). One line (PolishTheme.hpp's PTTitle): the name in white bold at x 11.5 mm, then a
-// small grey spaced description on the same baseline. Narrow form (`narrow`): the name centred on the panel, the
-// description centred on a small second line under it (POLISH_STANDARD TITLE rule for narrow modules).
 struct PLTitle : TransparentWidget {
     const char* name = "";
     const char* desc = "";
     bool narrow = false;
-    float nameSize = 13.2f, nameLs = 2.6f, nameBase = 12.3f;   // narrow form: SVG font size, spacing, baseline (px)
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    float nameSize = 13.2f, nameLs = 2.6f, nameBase = 12.3f;
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, name, desc);
     }
-    static PLTitle* create(const char* name, const char* desc) {   // one line, at mm (11.5, 0)
+    static PLTitle* create(const char* name, const char* desc) {
         PLTitle* t = createWidget<PLTitle>(mm2px(Vec(11.5f, 0.f)));
         t->box.size = mm2px(Vec(130.f, 7.f));
         t->name = name; t->desc = desc;
         return t;
     }
-    static PLTitle* createNarrow(float panelWmm, const char* name, const char* desc) {   // centred, two lines
+    static PLTitle* createNarrow(float panelWmm, const char* name, const char* desc) {
         PLTitle* t = createWidget<PLTitle>(Vec(0.f, 0.f));
         t->box.size = Vec(mm2px(panelWmm), mm2px(7.f));
         t->name = name; t->desc = desc; t->narrow = true;
         return t;
     }
 };
-} // namespace
+}
 
-// POLISH LOOK: the screens below draw their colours as given (nvgFillColorRaw: the light face keeps them, as the
-// dark wells stay dark there): near-black, no frame; names mid grey, values light grey, sent (TX) lines white.
 struct ProbeLogDisplay : TransparentWidget {
     SynTHBloKJamProbe* module = NULL;
     void draw(const DrawArgs& args) override {
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0, 0, box.size.x, box.size.y, 3.f);
-        nvgFillColorRaw(args.vg, nvgRGB(0x0f, 0x0f, 0x10));   // POLISH LOOK: the well's colour, no outline (one screen)
+        nvgFillColorRaw(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
         nvgFill(args.vg);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
@@ -519,13 +491,13 @@ struct ProbeLogDisplay : TransparentWidget {
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
         char hdr[64];
         snprintf(hdr, sizeof hdr, "msgs %d   controls %d", total, keys);
-        nvgFillColorRaw(args.vg, nvgRGB(0x9a, 0x9a, 0x9a));   // POLISH LOOK: names grey (was orange)
+        nvgFillColorRaw(args.vg, nvgRGB(0x9a, 0x9a, 0x9a));
         nvgText(args.vg, 4.f, 3.f, hdr, NULL);
         float y = 15.f;
         for (auto& s : lines) {
             bool isTx = s.compare(0, 2, "TX") == 0;
-            bool isLearn = s.compare(0, 5, "LEARN") == 0 || s.compare(0, 2, "  ") == 0;   // LEARN prompts (wrapped)
-            nvgFillColorRaw(args.vg, isLearn ? nvgRGB(0xf0, 0xf0, 0xf0) : isTx ? nvgRGB(0xff, 0xff, 0xff) : nvgRGB(0xd6, 0xd6, 0xd6));   // POLISH LOOK: RX light grey, TX white (were gold / red)
+            bool isLearn = s.compare(0, 5, "LEARN") == 0 || s.compare(0, 2, "  ") == 0;
+            nvgFillColorRaw(args.vg, isLearn ? nvgRGB(0xf0, 0xf0, 0xf0) : isTx ? nvgRGB(0xff, 0xff, 0xff) : nvgRGB(0xd6, 0xd6, 0xd6));
             nvgText(args.vg, 4.f, y, s.c_str(), NULL);
             y += 10.5f;
         }
@@ -539,14 +511,14 @@ struct TinyBtn : app::ParamWidget {
         ParamQuantity* pq = getParamQuantity();
         bool on = pq && pq->getValue() > 0.5f;
         float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f;
-        nvgBeginPath(args.vg);   // POLISH LOOK: soft filled grey, orange-filled when on, no ring
+        nvgBeginPath(args.vg);
         nvgCircle(args.vg, cx, cy, mm2px(1.9f));
         nvgFillColorRaw(args.vg, on ? nvgRGB(0xff, 0x7a, 0x00) : nvgRGB(0x2a, 0x2a, 0x2d));
         nvgFill(args.vg);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);   // MIDI-MAP learn (Dec 3 2026)
+            if (module && getParamQuantity() && e.button == GLFW_MOUSE_BUTTON_LEFT) APP->scene->rack->setTouchedParam(this);
             if (ParamQuantity* pq = getParamQuantity()) {
                 if (LATCH) pq->setValue(pq->getValue() > 0.5f ? 0.f : 1.f);
                 else pq->setValue(1.f);
@@ -577,9 +549,9 @@ struct ProbePortDisplay : TransparentWidget {
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, 8.5f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColorRaw(args.vg, nvgRGB(0x9a, 0x9a, 0x9a));   // POLISH LOOK: name grey (was orange)
+        nvgFillColorRaw(args.vg, nvgRGB(0x9a, 0x9a, 0x9a));
         nvgText(args.vg, 5.f, box.size.y * 0.28f, drv.c_str(), NULL);
-        nvgFillColorRaw(args.vg, nvgRGB(0xd6, 0xd6, 0xd6));   // POLISH LOOK: value light grey (was yellow)
+        nvgFillColorRaw(args.vg, nvgRGB(0xd6, 0xd6, 0xd6));
         nvgText(args.vg, 5.f, box.size.y * 0.74f, dev.c_str(), NULL);
         nvgResetScissor(args.vg);
     }
@@ -607,7 +579,7 @@ struct ProbeLastDisplay : TransparentWidget {
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, 12.5f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColorRaw(args.vg, nvgRGB(0xd6, 0xd6, 0xd6));   // POLISH LOOK: light grey (was yellow)
+        nvgFillColorRaw(args.vg, nvgRGB(0xd6, 0xd6, 0xd6));
         nvgText(args.vg, 5.f, box.size.y * 0.5f, t.c_str(), NULL);
         nvgResetScissor(args.vg);
     }
@@ -645,11 +617,10 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
         setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKJamProbe.svg")));
         using namespace rack::componentlibrary;
 
-        // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
-        addLightSwap(this, "res/SynTHBloKJamProbe.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
-        addChild(PLTitle::create("JAM PROBE", "MIDI MONITOR"));   // POLISH LOOK: the one-line header title (was in the panel SVG)
+        addLightSwap(this, "res/SynTHBloKJamProbe.svg");
+        addChild(PLTitle::create("JAM PROBE", "MIDI MONITOR"));
 
         ProbePortDisplay* di = createWidget<ProbePortDisplay>(mm2px(Vec(4.f, 14.f)));
         di->box.size = mm2px(Vec(43.52f, 8.f)); di->port = module ? &module->midiIn : NULL;
@@ -664,7 +635,7 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
         addChild(ad);
 
         ProbeLogDisplay* ld = createWidget<ProbeLogDisplay>(mm2px(Vec(53.f, 14.f)));
-        ld->box.size = mm2px(Vec(39.5f, 107.4f));   // polish Nov 29 2026: inside the shorter frame
+        ld->box.size = mm2px(Vec(39.5f, 107.4f));
         ld->module = module;
         addChild(ld);
 
@@ -697,7 +668,7 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
     }
 
     void appendContextMenu(Menu* menu) override {
-        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
+        addLightMenu(menu, module);
         SynTHBloKJamProbe* m = dynamic_cast<SynTHBloKJamProbe*>(module);
         if (!m) return;
         menu->addChild(new MenuSeparator);
@@ -705,8 +676,7 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
             glfwSetClipboardString(APP->window->win, m->summary().c_str());
         }));
         menu->addChild(createMenuItem("Save map summary to Rack user folder", "", [=]() { m->doSave = true; }));
-        // Testing a controller profile without the controller: point a module's MIDI IN / OUT at Rack's loopback,
-        // send the device's numbers from here (TX) and read the module's lights decoded in the log
+
         menu->addChild(createSubmenuItem("Decode as controller", m->decodeKind < 0 ? "Off" : gridctl::kindLabel(m->decodeKind), [=](Menu* sub) {
             sub->addChild(createCheckMenuItem("Off", "", [=]() { return m->decodeKind < 0; }, [=]() { m->decodeKind = -1; }));
             for (int k = 0; k < gridctl::NUM_BUILTIN; k++)
@@ -714,7 +684,7 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
             for (int k : gridctl::userKindsForMenu())
                 sub->addChild(createCheckMenuItem(gridctl::kindLabel(k), "", [=]() { return m->decodeKind == k; }, [=]() { m->decodeKind = k; }));
         }));
-        // LEARN: make a controller profile for any 8x8 grid (docs/CONTROLLER_PROFILES.md)
+
         menu->addChild(new MenuSeparator);
         menu->addChild(createMenuLabel("LEARN a controller (set MIDI IN to it first)"));
         bool on;

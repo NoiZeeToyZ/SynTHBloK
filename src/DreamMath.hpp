@@ -1,16 +1,5 @@
 #pragma once
-// GENESIS (Nov 9 2026): DREAM LAB's mathematical generator. Every roll builds a GENOME from weighted dice, and the
-// criteria (COMPLEX, SYMMETRY, DEPTH, BUSY) only bend the odds, so each roll is new but stays in the trippy world:
-//   1. SYMMETRY, applied to the plane BEFORE anything is drawn (so the maths itself becomes the mandala):
-//      n-fold mirror or rotation, square / hex wallpaper tilings, hyperbolic Poincare-disk {p,q} tilings (Escher's
-//      Circle Limit), a Droste log-polar spiral.
-//   2. A FIELD: escape-time fractals (Mandelbrot / multibrot z^2..z^7, Julia with c on the Mandelbrot edge, Burning
-//      Ship, Tricorn, Phoenix) coloured by smooth count or ORBIT TRAPS (petals, crosses, rings), Newton basins of
-//      z^n - 1, quasicrystals (n-fold plane-wave interference, never repeating), sacred geometry (seed / flower of
-//      life, Metatron's cube, star polygons, nested triangles), 3D / 4D wireframes (platonic solids, a hypercube).
-//   3. COLOUR: a smooth cyclic ramp through the palette (the picture's 24 colours when there is one), glowing lines.
-//   4. LAYERS: one to three of these, blended (screen / add / difference).
-// Plain C++ (no Rack): included by DreamEngine.hpp's users after it; tested on its own in tools/dream_test.cpp.
+
 #include <array>
 #include <set>
 #include <thread>
@@ -24,7 +13,6 @@ static const float PI = 3.14159265358979f, TAU = 6.28318530717959f;
 struct V2 { float x, y; };
 inline V2 v2(float x, float y) { V2 p; p.x = x; p.y = y; return p; }
 
-// ---- colour: a ramp through the colours, cyclic ----
 struct Ramp {
     std::vector<RGB> c;
     RGB at(float t) const {
@@ -32,53 +20,47 @@ struct Ramp {
         float n = (float) c.size();
         t = t - std::floor(t);
         float f = t * n; int i = (int) f % (int) c.size(); float k = f - std::floor(f);
-        k = k * k * (3.f - 2.f * k);   // smooth between neighbours
+        k = k * k * (3.f - 2.f * k);
         return mix(c[i], c[(i + 1) % c.size()], k);
     }
 };
 
-// ---- the genome ----
 enum Family { F_MANDEL, F_JULIA, F_NEWTON, F_QUASI, F_SACRED, F_POLY, F_HYPERB, F_SUPER, F_TUNNEL,
               F_E8, F_CALABI, F_GOLDEN, F_IFS, F_ATTRACT, F_PENTA, NUM_FAMILY };
 static const char* const kFamilyName[NUM_FAMILY] = {"MANDELBROT", "JULIA", "NEWTON", "QUASICRYSTAL", "SACRED", "POLYHEDRA", "HYPERBOLIC", "SUPERFORMULA", "TUNNEL",
     "E8", "CALABI-YAU", "GOLDEN", "IFS", "ATTRACTOR", "5D"};
-// the PLOTTED families (Nov 9 2026): drawn whole as points and lines (see plotLead), so they only ever lead a genome
+
 inline bool plotted(int f) { return f == F_TUNNEL || f == F_E8 || f == F_CALABI || f == F_GOLDEN || f == F_IFS || f == F_ATTRACT || f == F_PENTA; }
-// TUNNEL: DreamEngine's 3D tunnel style (n-gon walls, wormhole bend, grid / lattice / Truchet / ribs / quasicrystal walls)
-// as the lead of a genome; others can be laid over it (BLEND) or seen through it (MASK)
-enum Sym { S_NONE, S_DIHEDRAL, S_ROTATE, S_SQUARE, S_HEX, S_HYPER, S_DROSTE, S_GOLDEN, S_TRI };   // S_TRI: p3m1 (Nov 18 2026)
+
+enum Sym { S_NONE, S_DIHEDRAL, S_ROTATE, S_SQUARE, S_HEX, S_HYPER, S_DROSTE, S_GOLDEN, S_TRI };
 static const char* const kSymName[] = {"", "MIRROR", "SPIN", "TILE", "HEX", "DISK", "DROSTE", "GOLDEN", "TRI"};
 static const float PHI = 1.6180340f;
 
 struct Criteria { float complex = 0.5f, symmetry = 0.6f, depth = 0.4f, busy = 0.5f, dimension = 0.5f; int family = -1; };
-// DIMENSION (Nov 9 2026): 0 keeps to the flat plane (fractals, quasicrystals, sacred line sets, superformula, golden,
-// IFS); 1 leans to shapes seen out of higher dimensions (polyhedra and the 4D cube, tunnels, the 3D attractors,
-// Calabi-Yau, E8's 8D roots, the 5D shapes)
-inline bool deepFamily(int f);   // family: -1 any (DREAM CV's STYLE jack picks one)
+
+inline bool deepFamily(int f);
 
 struct Layer {
     int family = F_MANDEL;
-    // view
+
     float cx = 0, cy = 0, zoom = 1, rot = 0;
-    // symmetry
+
     int sym = S_NONE, n = 6; float cell = 0.5f; int hp = 5, hq = 4; float drosteK = 0.5f;
-    // fractals
+
     int ftype = 0, power = 2, maxIt = 120, trap = 0; float jr = 0, ji = 0, trapR = 0.5f, trapA = 0;
-    // newton / quasi
+
     int waves = 7; float freq = 6.f; int bands = 0;
-    // sacred / poly: lines (x0 y0 x1 y1) and circles (x y r)
+
     std::vector<std::array<float, 4>> segs; std::vector<std::array<float, 3>> circs;
-    // colour
+
     float cycles = 1.f, phase = 0.f, glow = 1.f, lineW = 0.006f; float bright = 1.f;
-    int blend = 0;   // 0 screen, 1 add, 2 difference (for layers after the first)
+    int blend = 0;
     float amount = 1.f;
-    // HYBRID (Nov 9 2026): how this layer works with the one before it. 0 BLEND (laid over), 1 WARP (this field bends
-    // the first's plane), 2 MASK (the first shows only where this one is lit). TRAP is set on the fractal itself
-    // (trap 5: its orbits caught on a sacred / polyhedra line set, held in segs / circs)
+
     int hybrid = 0; float warpAmt = 0.1f;
-    uint32_t seed = 1;   // for a TUNNEL or other plotted lead
-    bool overlay = false;   // a CONSTELLATION (Nov 9 2026): a plotted family drawn whole and screened over the picture
-    // SUPERFORMULA (Gielis): r(phi) = (|cos(m phi / 4) / a|^n2 + |sin(m phi / 4) / b|^n3)^(-1 / n1), nested rings that turn
+    uint32_t seed = 1;
+    bool overlay = false;
+
     struct Super { float m, n1, n2, n3, R, rot; };
     std::vector<Super> supers;
 };
@@ -86,15 +68,11 @@ struct Genome {
     std::vector<Layer> layers;
     Ramp ramp; RGB base;
     std::string name, hybrid;
-    int tier = 2;   // MODERATE (Nov 9 2026): 0 PURE (one family alone), 1 DUO (two), 2 RICH (the full mix)
-    // MASTER SYMMETRY (Nov 18 2026, Nick: "refine the math for more super symmetry"; Gemini + Copilot): when the lead is
-    // folded, the plane is folded ONCE for the whole picture (the lead's group, centred) and every layer, warp included,
-    // works inside that fold, so the finished picture keeps the symmetry exactly (before, each layer had its own group
-    // and the warp pushed along unfolded directions: Copilot measured +63% symmetry from this alone)
+    int tier = 2;
+
     bool master = false;
 };
 
-// ---- symmetry folds ----
 inline V2 rotp(V2 p, float a) { float c = std::cos(a), s = std::sin(a); return v2(p.x * c - p.y * s, p.x * s + p.y * c); }
 inline V2 foldDihedral(V2 p, int n) {
     float r = std::sqrt(p.x * p.x + p.y * p.y), a = std::atan2(p.y, p.x), seg = TAU / n;
@@ -106,13 +84,13 @@ inline V2 foldRotate(V2 p, int n) {
     a = std::fmod(a + 100.f * seg, seg);
     return v2(r * std::cos(a), r * std::sin(a));
 }
-inline V2 foldSquare(V2 p, float cell) {   // p4m: into the fundamental triangle of a square cell
+inline V2 foldSquare(V2 p, float cell) {
     float x = p.x / cell, y = p.y / cell;
     x -= std::floor(x + 0.5f); y -= std::floor(y + 0.5f);
     x = std::fabs(x); y = std::fabs(y); if (y > x) std::swap(x, y);
     return v2(x * cell, y * cell);
 }
-inline V2 foldHex(V2 p, float cell) {   // p6m: the nearest hex centre, then a 6-fold mirror
+inline V2 foldHex(V2 p, float cell) {
     const float s3 = 1.7320508f;
     float q = (p.x * s3 / 3.f - p.y / 3.f) / cell, r = (p.y * 2.f / 3.f) / cell;
     float x = q, z = r, y = -x - z;
@@ -122,58 +100,55 @@ inline V2 foldHex(V2 p, float cell) {   // p6m: the nearest hex centre, then a 6
     float hx = cell * (s3 * rx + s3 / 2.f * rz), hy = cell * (1.5f * rz);
     return foldDihedral(v2(p.x - hx, p.y - hy), 6);
 }
-// the Poincare disk {p,q}: reflect into the fundamental triangle (angles pi/p at the centre, pi/q, pi/2); returns the
-// point there and how many reflections it took (its parity makes the checkerboard)
+
 inline V2 foldHyper(V2 p, int P, int Q, int& flips) {
     float sp = std::sin(PI / P), cq = std::cos(PI / Q), den = std::sqrt(std::max(1e-6f, cq * cq - sp * sp));
-    float r = sp / den, d = cq / den;   // the third side: a circle centred (d, 0), radius r, orthogonal to the rim
+    float r = sp / den, d = cq / den;
     float m2 = p.x * p.x + p.y * p.y;
     flips = 0;
-    if (m2 > 1.f) { p.x /= m2; p.y /= m2; flips++; }   // outside the disk: its mirror image inside, so the frame fills
+    if (m2 > 1.f) { p.x /= m2; p.y /= m2; flips++; }
     for (int it = 0; it < 60; it++) {
         bool moved = false;
         if (p.y < 0) { p.y = -p.y; flips++; moved = true; }
         float a = std::atan2(p.y, p.x);
-        if (a > PI / P) { V2 q = rotp(p, -2.f * PI / P); q.y = -q.y; p = q; flips++; moved = true; }   // mirror in the line at pi/p
+        if (a > PI / P) { V2 q = rotp(p, -2.f * PI / P); q.y = -q.y; p = q; flips++; moved = true; }
         float dx = p.x - d, dy = p.y, dd = dx * dx + dy * dy;
         if (dd < r * r) { float k = r * r / dd; p.x = d + dx * k; p.y = dy * k; flips++; moved = true; }
         if (!moved) break;
     }
     return p;
 }
-inline V2 foldDroste(V2 p, float k, int arms) {   // log-polar: an endless spiral of zooms
+inline V2 foldDroste(V2 p, float k, int arms) {
     float r = std::sqrt(p.x * p.x + p.y * p.y) + 1e-6f, a = std::atan2(p.y, p.x);
     float period = 1.2f;
-    // one turn climbs a whole number of zoom steps, so the spiral closes up with no seam
+
     float j = std::max(1.f, std::round(k * arms / period));
     float l = std::log(r) - a / TAU * j * period;
     l = std::fmod(l, period); if (l < 0) l += period;
     float rr = std::exp(l - period * 0.6f);
     return v2(rr * std::cos(a * arms), rr * std::sin(a * arms));
 }
-// GOLDEN: the golden log spiral r = a e^(b theta), b = 2 ln(PHI) / pi: each quarter turn grows by PHI. Folding the plane
-// along it repeats the picture in an endless golden zoom
+
 inline V2 foldGolden(V2 p) {
     float r = std::sqrt(p.x * p.x + p.y * p.y) + 1e-6f, a = std::atan2(p.y, p.x);
-    float period = 4.f * std::log(PHI);            // one full turn: PHI^4
-    float l = std::log(r) - a / TAU * period;       // on the spiral, l stays put
+    float period = 4.f * std::log(PHI);
+    float l = std::log(r) - a / TAU * period;
     l = std::fmod(l, period); if (l < 0) l += period;
     float rr = std::exp(l - period * 0.55f);
     return v2(rr * std::cos(a), rr * std::sin(a));
 }
-// TRI (p3m1, Nov 18 2026): the kaleidoscope of three mirrors round an equilateral triangle (side = cell). Seamless:
-// every edge is a mirror. Into one lattice cell first (so a few reflections always reach the triangle), then reflect.
+
 inline V2 foldTri(V2 p, float cell, int& flips) {
     const float s3 = 1.7320508f, c = std::max(1e-4f, cell);
-    float v = p.y / (c * s3 * 0.5f), u = p.x / c - 0.5f * v;   // lattice coordinates: a = (c, 0), b = (c / 2, c s3 / 2)
+    float v = p.y / (c * s3 * 0.5f), u = p.x / c - 0.5f * v;
     u -= std::floor(u); v -= std::floor(v);
     p = v2(c * (u + 0.5f * v), c * s3 * 0.5f * v);
     for (int it = 0; it < 12; it++) {
         bool moved = false;
         if (p.y < 0.f) { p.y = -p.y; flips++; moved = true; }
-        float d1 = p.x * 0.8660254f - p.y * 0.5f;   // the side from the origin at 60 degrees: stay below it
+        float d1 = p.x * 0.8660254f - p.y * 0.5f;
         if (d1 < 0.f) { p.x -= 2.f * d1 * 0.8660254f; p.y += 2.f * d1 * 0.5f; flips++; moved = true; }
-        float d2 = p.x * 0.8660254f + p.y * 0.5f - c * 0.8660254f;   // the far side
+        float d2 = p.x * 0.8660254f + p.y * 0.5f - c * 0.8660254f;
         if (d2 > 0.f) { p.x -= 2.f * d2 * 0.8660254f; p.y -= 2.f * d2 * 0.5f; flips++; moved = true; }
         if (!moved) break;
     }
@@ -194,33 +169,32 @@ inline V2 applySym(const Layer& L, V2 p, int& flips) {
     }
 }
 
-// ---- fields: each returns a colour position t (cyclic) and how lit it is (0 dark .. 1+) ----
 struct Hit { float t = 0, lit = 0; };
 
 inline Hit escape(const Layer& L, V2 p) {
     float zr, zi, cr, ci;
     if (L.family == F_JULIA) { zr = p.x; zi = p.y; cr = L.jr; ci = L.ji; }
     else { cr = p.x; ci = p.y; zr = 0; zi = 0; }
-    float pr = 0, pi = 0;   // Phoenix: the previous z
+    float pr = 0, pi = 0;
     float trap = 1e9f; int it = 0; float m2 = 0;
-    float cyR = 1e9f, cyI = 1e9f; int cyAt = 32;   // the cycle check's saved point, and when it next moves on
+    float cyR = 1e9f, cyI = 1e9f; int cyAt = 32;
     const float B = L.trap ? 64.f : 256.f;
     for (; it < L.maxIt; it++) {
         float xr = zr, xi = zi;
-        if (L.ftype == 1) { xr = std::fabs(xr); xi = std::fabs(xi); }   // Burning Ship
-        if (L.ftype == 2) xi = -xi;                                      // Tricorn
-        // x^power
+        if (L.ftype == 1) { xr = std::fabs(xr); xi = std::fabs(xi); }
+        if (L.ftype == 2) xi = -xi;
+
         float ar = xr, ai = xi;
         for (int k = 1; k < L.power; k++) { float t = ar * xr - ai * xi; ai = ar * xi + ai * xr; ar = t; }
         float nr = ar + cr, ni = ai + ci;
-        if (L.ftype == 3) { nr += L.jr * 0.f + (-0.5f) * pr; ni += (-0.5f) * pi; }   // Phoenix
+        if (L.ftype == 3) { nr += L.jr * 0.f + (-0.5f) * pr; ni += (-0.5f) * pi; }
         pr = zr; pi = zi; zr = nr; zi = ni;
         m2 = zr * zr + zi * zi;
-        if (L.trap == 1) trap = std::min(trap, std::fabs(std::sqrt(m2) - L.trapR));                       // ring
-        else if (L.trap == 2) trap = std::min(trap, std::min(std::fabs(zr), std::fabs(zi)));                 // cross
-        else if (L.trap == 3) { float dx = zr - L.trapR * std::cos(L.trapA), dy = zi - L.trapR * std::sin(L.trapA); trap = std::min(trap, std::sqrt(dx * dx + dy * dy)); }   // point
-        else if (L.trap == 4) trap = std::min(trap, std::fabs(zr * std::cos(L.trapA) + zi * std::sin(L.trapA)));   // line
-        else if (L.trap == 5 && it < 14) {   // HYBRID TRAP: the orbit caught on sacred geometry (first 14 steps: fast)
+        if (L.trap == 1) trap = std::min(trap, std::fabs(std::sqrt(m2) - L.trapR));
+        else if (L.trap == 2) trap = std::min(trap, std::min(std::fabs(zr), std::fabs(zi)));
+        else if (L.trap == 3) { float dx = zr - L.trapR * std::cos(L.trapA), dy = zi - L.trapR * std::sin(L.trapA); trap = std::min(trap, std::sqrt(dx * dx + dy * dy)); }
+        else if (L.trap == 4) trap = std::min(trap, std::fabs(zr * std::cos(L.trapA) + zi * std::sin(L.trapA)));
+        else if (L.trap == 5 && it < 14) {
             float lx = zr * L.trapR, ly = zi * L.trapR, d = 1e9f;
             for (const auto& sg : L.segs) { float vx = sg[2] - sg[0], vy = sg[3] - sg[1], wx = lx - sg[0], wy = ly - sg[1];
                 float t = clamp01((wx * vx + wy * vy) / std::max(1e-9f, vx * vx + vy * vy)); float dx = wx - vx * t, dy = wy - vy * t; d = std::min(d, dx * dx + dy * dy); }
@@ -228,8 +202,7 @@ inline Hit escape(const Layer& L, V2 p) {
             trap = std::min(trap, std::sqrt(d) * 2.5f);
         }
         if (m2 > B) break;
-        // SPEED (Nov 9 2026): the orbit came back to where it was: it is caught for good (inside the set), so stop. A
-        // repeating orbit adds nothing new to the trap either, so the picture is the same (Brent's cycle check)
+
         if (it > 16) {
             float dr = zr - cyR, di = zi - cyI;
             if (dr * dr + di * di < 1e-10f) { it = L.maxIt; break; }
@@ -242,10 +215,10 @@ inline Hit escape(const Layer& L, V2 p) {
         h.t = trap * 1.6f * L.cycles + L.phase; h.lit = std::pow(g, 0.6f) * L.bright * (it >= L.maxIt ? 0.85f : 1.f);
         return h;
     }
-    if (it >= L.maxIt) { h.t = L.phase; h.lit = 0.04f; return h; }   // inside: near black
+    if (it >= L.maxIt) { h.t = L.phase; h.lit = 0.04f; return h; }
     float mu = it + 1.f - std::log(std::log(std::max(1.0001f, std::sqrt(m2)))) / std::log((float) L.power);
     h.t = std::log(std::max(1.f, mu)) * 0.45f * L.cycles + L.phase;
-    // the far outside stays dark; the light gathers at the edge of the set (log of the smooth count)
+
     float e = clamp01((std::log(std::max(1.f, mu)) - std::log(3.f)) / (std::log((float) L.maxIt * 0.5f) - std::log(3.f)));
     h.lit = std::pow(e, 1.35f) * 1.15f * L.bright;
     return h;
@@ -253,27 +226,27 @@ inline Hit escape(const Layer& L, V2 p) {
 inline Hit newton(const Layer& L, V2 p) {
     float zr = p.x, zi = p.y; int it = 0; const int N = L.n;
     for (; it < 40; it++) {
-        // z^(n-1)
+
         float ar = 1, ai = 0;
         for (int k = 0; k < N - 1; k++) { float t = ar * zr - ai * zi; ai = ar * zi + ai * zr; ar = t; }
-        float fr = ar * zr - ai * zi - 1.f, fi = ar * zi + ai * zr;          // z^n - 1
-        float dr = N * ar, di = N * ai, dd = dr * dr + di * di + 1e-12f;     // n z^(n-1)
+        float fr = ar * zr - ai * zi - 1.f, fi = ar * zi + ai * zr;
+        float dr = N * ar, di = N * ai, dd = dr * dr + di * di + 1e-12f;
         float qr = (fr * dr + fi * di) / dd, qi = (fi * dr - fr * di) / dd;
         zr -= qr; zi -= qi;
         if (qr * qr + qi * qi < 1e-7f) break;
     }
     float a = std::atan2(zi, zr); int root = ((int) std::lround(a / TAU * N) % N + N) % N;
     Hit h; h.t = (float) root / N * L.cycles + L.phase + it * 0.012f;
-    h.lit = (0.12f + 0.9f * (1.f - std::exp(-it * 0.12f))) * L.bright;   // the basin edges (slow to settle) light up
+    h.lit = (0.12f + 0.9f * (1.f - std::exp(-it * 0.12f))) * L.bright;
     return h;
 }
 inline Hit quasi(const Layer& L, V2 p) {
     float s = 0;
     for (int k = 0; k < L.waves; k++) { float a = PI * k / L.waves; s += std::cos(L.freq * (p.x * std::cos(a) + p.y * std::sin(a)) + L.phase * k); }
-    s /= L.waves;   // -1..1
+    s /= L.waves;
     Hit h; h.t = s * 0.5f * L.cycles + L.phase;
     float v = 0.5f + 0.5f * s;
-    if (L.bands > 0) v = 0.5f + 0.5f * std::cos(s * L.bands * PI);   // contour bands
+    if (L.bands > 0) v = 0.5f + 0.5f * std::cos(s * L.bands * PI);
     h.lit = (0.15f + 0.85f * v) * L.bright;
     return h;
 }
@@ -293,7 +266,6 @@ inline Hit lines(const Layer& L, V2 p) {
     return h;
 }
 
-// SUPERFORMULA: the nearest of the nested supershape rings, as glowing lines
 inline float superR(const Layer::Super& S, float phi) {
     float t = S.m * phi * 0.25f;
     float v = std::pow(std::fabs(std::cos(t)), S.n2) + std::pow(std::fabs(std::sin(t)), S.n3);
@@ -304,7 +276,7 @@ inline Hit superHit(const Layer& L, V2 p) {
     for (size_t i = 0; i < L.supers.size(); i++) {
         const Layer::Super& S = L.supers[i];
         float R0 = superR(S, a - S.rot), R1 = superR(S, a - S.rot + 0.002f);
-        float slope = (R1 - R0) / 0.002f;   // the curve's steepness: turns |r - R| into a true distance
+        float slope = (R1 - R0) / 0.002f;
         float di = std::fabs(r - R0) / std::sqrt(1.f + slope * slope / std::max(1e-4f, r * r));
         if (di < d) { d = di; best = (int) i; }
     }
@@ -316,22 +288,21 @@ inline Hit superHit(const Layer& L, V2 p) {
 }
 inline void superRings(Layer& L, std::mt19937& rng, const Criteria& cr) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
-    static const float M[] = {3, 4, 5, 6, 7, 8, 10, 12, 16, 2.5f, 3.5f};   // the fractional ones never close: spirograph-like
+    static const float M[] = {3, 4, 5, 6, 7, 8, 10, 12, 16, 2.5f, 3.5f};
     int rings = 3 + (int) (U(rng) * (4 + 10 * cr.complex));
     float m = M[(int) (U(rng) * 11) % 11];
     float n1 = 0.3f + 6.f * U(rng) * U(rng), n2 = 0.5f + 8.f * U(rng), n3 = U(rng) < 0.6f ? n2 : 0.5f + 8.f * U(rng);
     float twist = (U(rng) - 0.5f) * 0.5f, R0 = 0.9f, shrink = 0.72f + 0.2f * U(rng);
-    bool morph = U(rng) < 0.5f;   // the shape changes as the rings shrink
+    bool morph = U(rng) < 0.5f;
     for (int i = 0; i < rings; i++) {
         Layer::Super S; S.m = m; S.n1 = n1 * (morph ? 1.f + 0.25f * i : 1.f); S.n2 = n2; S.n3 = n3;
         S.R = R0 * std::pow(shrink, (float) i); S.rot = twist * i;
-        float scale = superR(S, 0.3f) / S.R; if (scale > 1.5f) S.R /= scale;   // keep spiky ones on the canvas
+        float scale = superR(S, 0.3f) / S.R; if (scale > 1.5f) S.R /= scale;
         L.supers.push_back(S);
     }
 }
 
-// ---- building the line sets ----
-inline void addPolygon(Layer& L, float cx, float cy, float R, int n, int step, float a0) {   // a star polygon {n/step}
+inline void addPolygon(Layer& L, float cx, float cy, float R, int n, int step, float a0) {
     for (int i = 0; i < n; i++) {
         float a = a0 + TAU * i / n, b = a0 + TAU * ((i + step) % n) / n;
         L.segs.push_back({cx + R * std::cos(a), cy + R * std::sin(a), cx + R * std::cos(b), cy + R * std::sin(b)});
@@ -341,8 +312,8 @@ inline void sacred(Layer& L, std::mt19937& rng, const Criteria& cr) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
     int kinds = 1 + (int) (U(rng) * (1.f + 2.5f * cr.complex));
     for (int k = 0; k < kinds; k++) {
-        float pick = U(rng), R = (k == 0 ? 0.55f : 0.3f) + 0.35f * U(rng);   // the first set fills the frame
-        if (pick < 0.25f) {   // seed / flower of life: circles on a hex lattice
+        float pick = U(rng), R = (k == 0 ? 0.55f : 0.3f) + 0.35f * U(rng);
+        if (pick < 0.25f) {
             int rings = 1 + (int) (U(rng) * (1.f + 3.f * cr.complex)); float r = R / (rings + 0.5f);
             for (int q = -rings; q <= rings; q++) for (int s = -rings; s <= rings; s++) {
                 if (std::abs(q + s) > rings) continue;
@@ -350,17 +321,17 @@ inline void sacred(Layer& L, std::mt19937& rng, const Criteria& cr) {
             }
             L.circs.push_back({0, 0, r * (rings + 1)});
         }
-        else if (pick < 0.45f) {   // Metatron's cube: 13 centres, every pair joined, a circle on each
+        else if (pick < 0.45f) {
             float r = R / 3.f; std::vector<V2> c = {v2(0, 0)};
             for (int i = 0; i < 6; i++) { float a = TAU * i / 6 + PI / 6; c.push_back(v2(r * std::cos(a), r * std::sin(a))); c.push_back(v2(2 * r * std::cos(a), 2 * r * std::sin(a))); }
             for (size_t i = 0; i < c.size(); i++) { L.circs.push_back({c[i].x, c[i].y, r * 0.5f}); for (size_t j = i + 1; j < c.size(); j++) L.segs.push_back({c[i].x, c[i].y, c[j].x, c[j].y}); }
         }
-        else if (pick < 0.75f) {   // nested star polygons, turning as they shrink
+        else if (pick < 0.75f) {
             int n = 5 + (int) (U(rng) * 8), step = 1 + (int) (U(rng) * (n / 2 - 1)), nest = 2 + (int) (U(rng) * (2 + 5 * cr.complex));
             float tw = (U(rng) - 0.5f) * 0.6f;
             for (int i = 0; i < nest; i++) addPolygon(L, 0, 0, R * std::pow(0.72f, (float) i), n, step, tw * i - PI / 2);
         }
-        else {   // yantra: triangles up and down, nested, inside a circle and a lotus of arcs
+        else {
             int t = 3 + (int) (U(rng) * 4);
             for (int i = 0; i < t; i++) { float s = R * (1.f - 0.18f * i); addPolygon(L, 0, s * 0.1f * (i % 2 ? 1 : -1), s, 3, 1, (i % 2 ? PI / 2 : -PI / 2)); }
             L.circs.push_back({0, 0, R * 1.05f});
@@ -369,30 +340,30 @@ inline void sacred(Layer& L, std::mt19937& rng, const Criteria& cr) {
         }
     }
 }
-// platonic solids and a hypercube, turned in 3D (4D), seen in perspective
+
 inline void poly3d(Layer& L, std::mt19937& rng, const Criteria& cr) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
     std::vector<std::array<float, 4>> V; std::vector<std::pair<int, int>> E;
     const float g = 1.618034f;
     int kind = (int) (U(rng) * 5);
-    if (kind == 0) {   // icosahedron
+    if (kind == 0) {
         float P[12][3] = {{0, 1, g}, {0, -1, g}, {0, 1, -g}, {0, -1, -g}, {1, g, 0}, {-1, g, 0}, {1, -g, 0}, {-1, -g, 0}, {g, 0, 1}, {-g, 0, 1}, {g, 0, -1}, {-g, 0, -1}};
         for (auto& p : P) V.push_back({p[0], p[1], p[2], 0});
     }
-    else if (kind == 1) {   // dodecahedron
+    else if (kind == 1) {
         float a = 1.f / g;
         for (int i = 0; i < 8; i++) V.push_back({(i & 1) ? 1.f : -1.f, (i & 2) ? 1.f : -1.f, (i & 4) ? 1.f : -1.f, 0});
         for (int i = 0; i < 4; i++) { float s1 = (i & 1) ? 1 : -1, s2 = (i & 2) ? 1 : -1; V.push_back({0, s1 * a, s2 * g, 0}); V.push_back({s1 * a, s2 * g, 0, 0}); V.push_back({s1 * g, 0, s2 * a, 0}); }
     }
-    else if (kind == 2) {   // octahedron + cube (a compound)
+    else if (kind == 2) {
         for (int i = 0; i < 3; i++) for (int s = -1; s <= 1; s += 2) { std::array<float, 4> p = {0, 0, 0, 0}; p[i] = s * 1.5f; V.push_back(p); }
         for (int i = 0; i < 8; i++) V.push_back({(i & 1) ? 1.f : -1.f, (i & 2) ? 1.f : -1.f, (i & 4) ? 1.f : -1.f, 0});
     }
-    else {   // hypercube (4D)
+    else {
         for (int i = 0; i < 16; i++) V.push_back({(i & 1) ? 1.f : -1.f, (i & 2) ? 1.f : -1.f, (i & 4) ? 1.f : -1.f, (i & 8) ? 1.f : -1.f});
         for (int i = 0; i < 16; i++) for (int b = 0; b < 4; b++) { int j = i ^ (1 << b); if (j > i) E.push_back({i, j}); }
     }
-    if (E.empty()) {   // edges: the pairs at the shortest distance
+    if (E.empty()) {
         float best = 1e9f;
         for (size_t i = 0; i < V.size(); i++) for (size_t j = i + 1; j < V.size(); j++) {
             float d = 0; for (int c = 0; c < 4; c++) d += (V[i][c] - V[j][c]) * (V[i][c] - V[j][c]);
@@ -409,26 +380,25 @@ inline void poly3d(Layer& L, std::mt19937& rng, const Criteria& cr) {
         std::vector<V2> P2;
         for (auto v : V) {
             float x = v[0], y = v[1], z = v[2], w = v[3];
-            float t; t = x * std::cos(a4) - w * std::sin(a4); w = x * std::sin(a4) + w * std::cos(a4); x = t;   // 4D: x-w
+            float t; t = x * std::cos(a4) - w * std::sin(a4); w = x * std::sin(a4) + w * std::cos(a4); x = t;
             float k4 = 2.5f / (3.5f - w); x *= k4; y *= k4; z *= k4;
             t = x * std::cos(a1) - y * std::sin(a1); y = x * std::sin(a1) + y * std::cos(a1); x = t;
             t = y * std::cos(a2) - z * std::sin(a2); z = y * std::sin(a2) + z * std::cos(a2); y = t;
             t = x * std::cos(a3) - z * std::sin(a3); z = x * std::sin(a3) + z * std::cos(a3); x = t;
-            float k3 = 3.2f / (4.5f + z * (0.5f + cr.depth));   // perspective (DEPTH: stronger)
+            float k3 = 3.2f / (4.5f + z * (0.5f + cr.depth));
             P2.push_back(v2(x * k3 * sc, y * k3 * sc));
         }
         for (auto& e : E) L.segs.push_back({P2[e.first].x, P2[e.first].y, P2[e.second].x, P2[e.second].y});
     }
 }
 
-// ---- rolling a genome ----
 inline int weighted(std::mt19937& rng, const std::vector<float>& w) {
     float tot = 0; for (float x : w) tot += x;
     float t = std::uniform_real_distribution<float>(0.f, tot)(rng);
     for (size_t i = 0; i < w.size(); i++) { if (t < w[i]) return (int) i; t -= w[i]; }
     return (int) w.size() - 1;
 }
-// the colours: the given ones (the picture's 24, or a palette), a run of 5-10 of them in a random order and direction
+
 inline Ramp makeRamp(const std::vector<RGB>& pool, std::mt19937& rng) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
     Ramp r;
@@ -438,10 +408,10 @@ inline Ramp makeRamp(const std::vector<RGB>& pool, std::mt19937& rng) {
     std::shuffle(bright.begin(), bright.end(), rng);
     int n = std::min<int>((int) bright.size(), 5 + (int) (U(rng) * 6));
     for (int i = 0; i < n; i++) r.c.push_back(bright[i]);
-    if (U(rng) < 0.5f) std::sort(r.c.begin(), r.c.end(), [](RGB a, RGB b) { return luma(a) < luma(b); });   // sometimes a dark-to-light ramp
+    if (U(rng) < 0.5f) std::sort(r.c.begin(), r.c.end(), [](RGB a, RGB b) { return luma(a) < luma(b); });
     return r;
 }
-// a made-up scheme when there is no picture: hues by the golden angle, a triad or close neighbours, neon or deep
+
 inline std::vector<RGB> schemeColours(std::mt19937& rng) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
     std::vector<RGB> out; float h0 = U(rng); int kind = (int) (U(rng) * 3);
@@ -452,7 +422,7 @@ inline std::vector<RGB> schemeColours(std::mt19937& rng) {
     return out;
 }
 inline bool deepFamily(int f) { return f == F_POLY || f == F_TUNNEL || f == F_E8 || f == F_CALABI || f == F_ATTRACT || f == F_PENTA; }
-// a family by weight, the weights bent by DIMENSION: flat ones x (1.6 - 1.2 d), deep ones x (0.3 + 1.7 d)
+
 inline int weightedDim(std::mt19937& rng, float d, std::vector<float> w) {
     for (size_t f = 0; f < w.size(); f++) w[f] *= deepFamily((int) f) ? 0.3f + 1.7f * d : 1.6f - 1.2f * d;
     return weighted(rng, w);
@@ -460,25 +430,25 @@ inline int weightedDim(std::mt19937& rng, float d, std::vector<float> w) {
 inline Layer rollLayer(std::mt19937& rng, const Criteria& cr, int depthIdx) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
     Layer L;
-    // the family: fractals and mandalas lead
+
     L.family = depthIdx == 0 && cr.family >= 0 && cr.family < NUM_FAMILY ? cr.family
              : weightedDim(rng, cr.dimension, {3.f, 2.6f, 1.2f, 1.4f, 2.2f, 1.0f + cr.depth, 0.4f + 0.5f * cr.symmetry, 2.0f,
-                              depthIdx == 0 ? 1.0f + 1.2f * cr.depth : 0.f,                       // TUNNEL
-                              depthIdx == 0 ? 1.3f + 0.6f * cr.symmetry : 0.f,                    // E8
-                              depthIdx == 0 ? 1.2f + 0.8f * cr.depth : 0.f,                       // CALABI-YAU
-                              depthIdx == 0 ? 1.6f : 0.f,                                         // GOLDEN
-                              depthIdx == 0 ? 2.0f + cr.complex : 0.f,                            // IFS
-                              depthIdx == 0 ? 1.5f + cr.complex : 0.f,                            // ATTRACTOR
-                              depthIdx == 0 ? 1.4f + 0.8f * cr.depth : 0.f});                     // 5D
-    if (plotted(L.family) && depthIdx > 0) L.family = F_QUASI;   // the plotted ones only ever lead
+                              depthIdx == 0 ? 1.0f + 1.2f * cr.depth : 0.f,
+                              depthIdx == 0 ? 1.3f + 0.6f * cr.symmetry : 0.f,
+                              depthIdx == 0 ? 1.2f + 0.8f * cr.depth : 0.f,
+                              depthIdx == 0 ? 1.6f : 0.f,
+                              depthIdx == 0 ? 2.0f + cr.complex : 0.f,
+                              depthIdx == 0 ? 1.5f + cr.complex : 0.f,
+                              depthIdx == 0 ? 1.4f + 0.8f * cr.depth : 0.f});
+    if (plotted(L.family) && depthIdx > 0) L.family = F_QUASI;
     L.seed = (uint32_t) rng();
-    if (plotted(L.family)) { L.sym = S_NONE; return L; }   // they bring their own geometry
-    if (L.family == F_HYPERB) { L.family = weighted(rng, {0.5f, 2.f, 1.f, 1.2f, 1.5f, 0, 0, 1.2f, 0, 0, 0, 0, 0, 0, 0}); L.sym = S_HYPER; }   // hyperbolic is a symmetry over another field
-    // symmetry (SYMMETRY: more often, more folds)
+    if (plotted(L.family)) { L.sym = S_NONE; return L; }
+    if (L.family == F_HYPERB) { L.family = weighted(rng, {0.5f, 2.f, 1.f, 1.2f, 1.5f, 0, 0, 1.2f, 0, 0, 0, 0, 0, 0, 0}); L.sym = S_HYPER; }
+
     else if (U(rng) < 0.35f + 0.6f * cr.symmetry) {
         L.sym = weighted(rng, {0, 3.4f, 1.2f, 0.8f, 0.9f, 0.35f + 0.5f * cr.depth, 0.5f + 0.8f * cr.depth, 0.7f, 0.8f});
     }
-    // (Nov 18 2026: 7 and 9 dropped, they clash with the tilings and each other; SYMMETRY reaches the higher orders)
+
     static const int N[] = {3, 4, 5, 6, 8, 10, 12, 16};
     L.n = N[(int) (U(rng) * (4 + 4 * cr.symmetry)) % 8];
     L.cell = 0.18f + 0.35f * U(rng);
@@ -494,11 +464,11 @@ inline Layer rollLayer(std::mt19937& rng, const Criteria& cr, int depthIdx) {
             L.ftype = weighted(rng, {4.f, 1.2f, 1.f, 0.6f});
             L.power = L.ftype == 0 ? weighted(rng, {0, 0, 4, 2, 1.6f, 1.2f, 1, 0.8f}) : 2;
             if (L.power < 2) L.power = 2;
-            // where to look: the whole set (its (power-1)-fold symmetry is a mandala already), or into its edge
+
             static const float SPOT[][3] = {{-0.743644f, 0.131826f, 0.004f}, {-0.1011f, 0.9563f, 0.01f}, {0.2849f, 0.0122f, 0.006f},
                 {-1.25066f, 0.02012f, 0.002f}, {-0.7453f, 0.1127f, 0.003f}, {0.3245f, 0.04855f, 0.005f}, {-0.16070f, 1.03758f, 0.008f},
                 {-1.7685f, 0.0017f, 0.003f}, {0.42884f, -0.231345f, 0.004f}, {-0.8f, 0.156f, 0.04f}};
-            if (L.ftype == 0 && L.power == 2 && L.sym == S_NONE && U(rng) < 0.6f) {   // deep zooms only unfolded (folded, they go flat)
+            if (L.ftype == 0 && L.power == 2 && L.sym == S_NONE && U(rng) < 0.6f) {
                 const float* s = SPOT[(int) (U(rng) * 10) % 10];
                 L.cx = s[0]; L.cy = s[1]; L.zoom = s[2] * (0.4f + 1.6f * U(rng));
             }
@@ -512,7 +482,7 @@ inline Layer rollLayer(std::mt19937& rng, const Criteria& cr, int depthIdx) {
             L.power = weighted(rng, {0, 0, 5, 2, 1.5f, 1.f, 0.8f, 0.6f});
             if (L.power < 2) L.power = 2;
             L.ftype = U(rng) < 0.85f ? 0 : 2;
-            if (L.power == 2) {   // c on the main cardioid's edge (just outside): the most intricate Julias
+            if (L.power == 2) {
                 float t = U(rng) * TAU, k = 1.0f + (U(rng) - 0.3f) * 0.04f;
                 L.jr = (0.5f * std::cos(t) - 0.25f * std::cos(2 * t)) * k; L.ji = (0.5f * std::sin(t) - 0.25f * std::sin(2 * t)) * k;
             }
@@ -539,19 +509,18 @@ inline Genome rollRaw(uint32_t seed, const Criteria& cr, const std::vector<RGB>&
     std::vector<RGB> cols = pool.size() >= 3 ? pool : schemeColours(rng);
     g.ramp = makeRamp(cols, rng);
     RGB dk = cols[0]; for (const RGB& c : cols) if (luma(c) < luma(dk)) dk = c;
-    float mxc = std::max(dk.r, std::max(dk.g, dk.b));   // darken by the strongest channel (a deep blue is "dark" by luma only)
+    float mxc = std::max(dk.r, std::max(dk.g, dk.b));
     float k = std::min(1.f, 16.f / std::max(1.f, mxc)); g.base = rgb(dk.r * k, dk.g * k, dk.b * k);
-    // HYBRID: most genomes are two families working inside each other (TRAP, WARP, MASK) or laid over (BLEND)
-    g.layers.reserve(8);   // (L0 below stays valid: at most 5 layers are added)
+
+    g.layers.reserve(8);
     g.layers.push_back(rollLayer(rng, cr, 0));
     Layer& L0 = g.layers[0];
     bool fractal = L0.family == F_MANDEL || L0.family == F_JULIA, tunnelLead = plotted(L0.family);
     g.hybrid = ""; int extra = 0;
-    // one more layer working with what is there: BLEND (laid over), WARP (bends the lead's plane), MASK (shows the picture
-    // so far only where it is lit). Nov 9 2026: every genome gets at least one, busy ones up to four
+
     auto addLayer = [&](int depthIdx, bool first) {
-        int mode = weighted(rng, {1.f, tunnelLead ? 0.f : 1.3f, first && fractal ? 1.6f : 0.f, 0.9f});   // BLEND, WARP, TRAP, MASK
-        if (mode == 2) {   // TRAP: the fractal's orbits caught on sacred geometry or a polyhedron
+        int mode = weighted(rng, {1.f, tunnelLead ? 0.f : 1.3f, first && fractal ? 1.6f : 0.f, 0.9f});
+        if (mode == 2) {
             Layer tmp; Criteria c2 = cr; c2.complex = std::min(cr.complex, 0.35f);
             if (U(rng) < 0.7f) sacred(tmp, rng, c2); else poly3d(tmp, rng, c2);
             while (tmp.segs.size() > 30) tmp.segs.pop_back();
@@ -562,7 +531,7 @@ inline Genome rollRaw(uint32_t seed, const Criteria& cr, const std::vector<RGB>&
         }
         Layer L = rollLayer(rng, cr, depthIdx);
         std::string what;
-        if (mode == 1) {   // WARP: a smooth field (quasicrystal, Newton, a Julia) bends the first one's plane
+        if (mode == 1) {
             if (L.family == F_SACRED || L.family == F_POLY || L.family == F_SUPER) L.family = U(rng) < 0.6f ? F_QUASI : F_NEWTON;
             if (L.family == F_QUASI && L.waves == 0) L.waves = 7;
             L.hybrid = 1; L.warpAmt = (0.03f + 0.12f * U(rng)) * (0.6f + cr.complex);
@@ -573,27 +542,26 @@ inline Genome rollRaw(uint32_t seed, const Criteria& cr, const std::vector<RGB>&
             L.blend = weighted(rng, {3.f, 1.2f, 1.f}); L.amount = (first ? 0.35f : 0.25f) + 0.4f * U(rng);
             what = std::string("+ ") + kFamilyName[L.family];
         }
-        if (L0.sym != S_NONE) {   // MASTER SYMMETRY: every layer inside the lead's fold (same group, order, cell, disk)
+        if (L0.sym != S_NONE) {
             L.sym = L0.sym; L.n = L0.n; L.cell = L0.cell; L.hp = L0.hp; L.hq = L0.hq; L.drosteK = L0.drosteK;
-            if (L.family == F_MANDEL && L.sym != S_HYPER) { L.cx = L.ftype == 0 && L.power == 2 ? -0.5f : 0.f; L.cy = 0; L.zoom = 1.25f; }   // (folded, a deep zoom goes flat)
+            if (L.family == F_MANDEL && L.sym != S_HYPER) { L.cx = L.ftype == 0 && L.power == 2 ? -0.5f : 0.f; L.cy = 0; L.zoom = 1.25f; }
         }
-        else if (U(rng) < 0.5f) { L.sym = L0.sym; L.n = L0.n; }   // often folded the same way: they lock together
-        L.phase += 0.17f * depthIdx;   // each its own stretch of the colours
+        else if (U(rng) < 0.5f) { L.sym = L0.sym; L.n = L0.n; }
+        L.phase += 0.17f * depthIdx;
         g.layers.push_back(L);
         if (first) g.hybrid = what; else extra++;
     };
-    // MODERATE (Nov 9 2026): not every dream is the full mix. Some are one family alone (a pure sacred geometry, a
-    // pure quasicrystal, a lone attractor), some two, the rest the rich blend; BUSY moves the odds toward rich
+
     float tr = U(rng), pPure = 0.34f * (1.25f - cr.complex), pDuo = 0.30f;
     g.tier = tr < pPure ? 0 : tr < pPure + pDuo ? 1 : 2;
-    g.master = L0.sym != S_NONE && L0.sym != S_HYPER && !tunnelLead;   // (the disk folds per layer: its rim fade needs the unfolded point)
+    g.master = L0.sym != S_NONE && L0.sym != S_HYPER && !tunnelLead;
     if (g.tier >= 1) addLayer(1, true);
     if (g.tier == 2) {
         if (U(rng) < 0.55f + 0.35f * cr.complex) addLayer(2, false);
         if (U(rng) < 0.25f + 0.45f * cr.complex) addLayer(3, false);
         if (U(rng) < 0.1f + 0.3f * cr.complex) addLayer(3, false);
     }
-    // a CONSTELLATION: one of the plotted maths families (E8, Calabi-Yau, golden, IFS, attractor, 5D) glowing over the lot
+
     std::string over;
     if (!g.master && (g.tier == 2 ? U(rng) < (tunnelLead ? 0.3f : 0.45f) + 0.3f * cr.complex : g.tier == 1 && !tunnelLead && U(rng) < 0.15f)) {
         Layer L; L.seed = (uint32_t) rng();
@@ -602,7 +570,7 @@ inline Genome rollRaw(uint32_t seed, const Criteria& cr, const std::vector<RGB>&
         L.cycles = U(rng) < 0.5f ? 1.f : 2.f; L.phase = U(rng);
         g.layers.push_back(L); over = kFamilyName[L.family];
     }
-    // a name: what it is
+
     g.name = kFamilyName[L0.family];
     if (L0.family == F_MANDEL && L0.power > 2) g.name = "MULTIBROT";
     if (L0.family == F_MANDEL && L0.ftype == 1) g.name = "BURNING SHIP";
@@ -610,16 +578,15 @@ inline Genome rollRaw(uint32_t seed, const Criteria& cr, const std::vector<RGB>&
     if (L0.family == F_MANDEL && L0.ftype == 3) g.name = "PHOENIX";
     if (L0.sym != S_NONE) g.name += std::string(" \xc2\xb7 ") + kSymName[L0.sym] + (L0.sym <= S_ROTATE ? std::to_string(L0.n) : "");
     if (!g.hybrid.empty()) g.name += (g.hybrid[0] == '+' ? " " : " \xc3\x97 ") + g.hybrid;
-    if (!over.empty()) g.name += " \xe2\x8a\x95 " + over;   // (+) in a circle: the constellation
+    if (!over.empty()) g.name += " \xe2\x8a\x95 " + over;
     if (extra) g.name += " \xc2\xb7 " + std::to_string((int) g.layers.size()) + " LAYERS";
     return g;
 }
 
-// ---- PLOTTED families: points and lines into a density canvas, then a log tone-map (as fractal flames do) ----
 struct Canvas {
-    int w, h; float s; std::vector<float> d, t;   // density and the summed colour position
+    int w, h; float s; std::vector<float> d, t;
     Canvas(int w_, int h_) : w(w_), h(h_), s(h_ * 0.5f), d((size_t) w_ * h_, 0.f), t((size_t) w_ * h_, 0.f) {}
-    // a point in the -1..1 (short side) frame, spread over 4 pixels
+
     void splat(float x, float y, float wt, float c) {
         float fx = x * s + w * 0.5f - 0.5f, fy = y * s + h * 0.5f - 0.5f;
         int ix = (int) std::floor(fx), iy = (int) std::floor(fy); float ax = fx - ix, ay = fy - iy;
@@ -635,7 +602,7 @@ struct Canvas {
         for (int i = 0; i <= n; i++) { float u = (float) i / n; splat(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, wt / 1.4f, c); }
     }
 };
-// the frame a cloud of points needs: its middle and a scale that fits its 1st..99th percentile into the canvas
+
 struct Fit { float cx = 0, cy = 0, k = 1; V2 operator()(float x, float y) const { return v2((x - cx) * k, (y - cy) * k); } };
 inline Fit fitPoints(std::vector<float>& xs, std::vector<float>& ys, float aspect, float margin = 0.9f) {
     Fit f; if (xs.size() < 10) return f;
@@ -658,9 +625,6 @@ inline V2 project(const Rot3& R, float x, float y, float z, float persp) {
     float k = 1.f / (1.f + Z * persp); return v2(X * k, Y * k);
 }
 
-// E8: the 240 roots: (+-1, +-1, 0 x6) in every position (112) and (+-1/2 x8) with an even number of minus signs (128).
-// Two roots are joined when their dot product is 1 (6720 edges). Projected to the plane by eight complex weights
-// e^(i(2 pi m k / 16 + jitter)): a mandala of the exceptional Lie group
 inline void plotE8(Canvas& C, std::mt19937& rng, const Criteria& cr) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
     std::vector<std::array<float, 8>> r;
@@ -682,9 +646,7 @@ inline void plotE8(Canvas& C, std::mt19937& rng, const Criteria& cr) {
     }
     for (auto& q : P) for (int a = 0; a < 12; a++) { float ang = TAU * a / 12; C.splat(q.x * k + 0.006f * std::cos(ang), q.y * k + 0.006f * std::sin(ang), 1.2f, std::sqrt(q.x * q.x + q.y * q.y) * k); }
 }
-// CALABI-YAU: a 2D slice of the quintic z0^5 + ... + z4^5 - 5 PHI z0..z4 = 0 (the Fermat case, as Hanson drew it):
-// z1^n + z2^n = 1 is covered by n x n patches z1 = e^(2 pi i k1 / n) cosh(w)^(2/n), z2 = e^(2 pi i k2 / n) (-i sinh(w))^(2/n),
-// w = xi + i theta. Each patch is a mesh, seen in 3D as (Re z1, Re z2, cos(a) Im z1 + sin(a) Im z2), turned, in perspective
+
 inline void plotCalabi(Canvas& C, std::mt19937& rng, const Criteria& cr) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
     static const int NS[] = {3, 4, 6};
@@ -695,7 +657,7 @@ inline void plotCalabi(Canvas& C, std::mt19937& rng, const Criteria& cr) {
     auto cpow = [](float re, float im, float e, float& orr, float& oi) { float r = std::pow(std::sqrt(re * re + im * im), e), a = std::atan2(im, re) * e; orr = r * std::cos(a); oi = r * std::sin(a); };
     auto pt = [&](int k1, int k2, float xi, float th) {
         float chr = std::cosh(xi) * std::cos(th), chi = std::sinh(xi) * std::sin(th), shr = std::sinh(xi) * std::cos(th), shi = std::cosh(xi) * std::sin(th);
-        float ar, ai, br, bi; cpow(chr, chi, 2.f / n, ar, ai); cpow(shi, -shr, 2.f / n, br, bi);   // -i sinh(w) = shi - i shr
+        float ar, ai, br, bi; cpow(chr, chi, 2.f / n, ar, ai); cpow(shi, -shr, 2.f / n, br, bi);
         float p1 = TAU * k1 / n, p2 = TAU * k2 / n;
         float z1r = ar * std::cos(p1) - ai * std::sin(p1), z1i = ar * std::sin(p1) + ai * std::cos(p1);
         float z2r = br * std::cos(p2) - bi * std::sin(p2), z2i = br * std::sin(p2) + bi * std::cos(p2);
@@ -715,11 +677,10 @@ inline void plotCalabi(Canvas& C, std::mt19937& rng, const Criteria& cr) {
         }
     }
 }
-// GOLDEN: phyllotaxis (point n at angle n x 137.508 deg, radius c sqrt(n)) with the Fibonacci spirals joining n to n+F
-// and n+F' (the sunflower's parastichies); or woven golden log spirals r = a e^(+-b theta), b = 2 ln(PHI) / pi
+
 inline void plotGolden(Canvas& C, std::mt19937& rng, const Criteria& cr) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
-    const float GA = PI * (3.f - std::sqrt(5.f));   // the golden angle
+    const float GA = PI * (3.f - std::sqrt(5.f));
     if (U(rng) < 0.6f) {
         static const int F[] = {5, 8, 13, 21, 34, 55, 89};
         int fi = 1 + (int) (U(rng) * 4); int fa = F[fi], fb = F[fi + 1];
@@ -747,24 +708,23 @@ inline void plotGolden(Canvas& C, std::mt19937& rng, const Criteria& cr) {
         }
     }
 }
-// IFS: the chaos game with w_i(x) = r R(theta) x + (e, f): a golden pentaflake (s = 1/PHI^2), an n-fold rotational IFS
-// mandala, or a fractal flame (random affine maps, a nonlinear twist, and an n-fold turn)
+
 inline void plotIFS(Canvas& C, std::mt19937& rng, const Criteria& cr, int pts) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
     struct M { float a, b, c, d, e, f; int var; };
     std::vector<M> ms; int sym = 1; int kind = (int) (U(rng) * 3);
-    if (kind == 0) {   // golden pentaflake: 5 copies at a pentagon's corners and one in the middle, each 1 / PHI^2
+    if (kind == 0) {
         float s = 1.f / (PHI * PHI), tw = U(rng) < 0.5f ? 0.f : PI / 5.f;
         for (int k = 0; k < 6; k++) { float a = TAU * k / 5 - PI / 2, ca = std::cos(tw), sa = std::sin(tw), r = k < 5 ? 1.f - s : 0.f;
             ms.push_back({s * ca, -s * sa, s * sa, s * ca, r * std::cos(a), r * std::sin(a), 0}); }
     }
-    else if (kind == 1) {   // an n-fold rotational IFS: n copies round a ring, each scaled and turned the same way
+    else if (kind == 1) {
         int n = 3 + (int) (U(rng) * 6); float s = 0.3f + 0.25f * U(rng), th = (U(rng) - 0.5f) * PI, R0 = 0.5f + 0.4f * U(rng);
         for (int k = 0; k < n; k++) { float a = TAU * k / n, c = std::cos(th + a), si = std::sin(th + a);
             ms.push_back({s * c, -s * si, s * si, s * c, R0 * std::cos(a), R0 * std::sin(a), 0}); }
         if (U(rng) < 0.5f) ms.push_back({0.35f * std::cos(th), -0.35f * std::sin(th), 0.35f * std::sin(th), 0.35f * std::cos(th), 0, 0, 0});
     }
-    else {   // a fractal flame
+    else {
         int n = 2 + (int) (U(rng) * 3); sym = U(rng) < 0.7f ? 2 + (int) (U(rng) * 7) : 1;
         for (int k = 0; k < n; k++) { float sc = 0.4f + 0.45f * U(rng), th = U(rng) * TAU, sh = (U(rng) - 0.5f) * 0.6f;
             ms.push_back({sc * std::cos(th), -sc * std::sin(th) + sh, sc * std::sin(th), sc * std::cos(th), (U(rng) - 0.5f) * 1.6f, (U(rng) - 0.5f) * 1.6f, (int) (U(rng) * 6)}); }
@@ -773,12 +733,12 @@ inline void plotIFS(Canvas& C, std::mt19937& rng, const Criteria& cr, int pts) {
         mi = (int) (U(rng) * ms.size()) % ms.size(); const M& m = ms[mi];
         float nx = m.a * x + m.b * y + m.e, ny = m.c * x + m.d * y + m.f;
         float r2 = nx * nx + ny * ny + 1e-6f, r = std::sqrt(r2), th = std::atan2(ny, nx);
-        switch (m.var) {   // the flame's nonlinear twists
-            case 1: nx = std::sin(nx); ny = std::sin(ny); break;                               // sinusoidal
-            case 2: nx /= r2; ny /= r2; break;                                                 // spherical
-            case 3: { float s2 = std::sin(r2), c2 = std::cos(r2); float tx = nx * s2 - ny * c2; ny = nx * c2 + ny * s2; nx = tx; break; }   // swirl
-            case 4: { float tx = (nx - ny) * (nx + ny) / r; ny = 2 * nx * ny / r; nx = tx; break; }   // horseshoe
-            case 5: nx = th / PI; ny = r - 1.f; break;                                          // polar
+        switch (m.var) {
+            case 1: nx = std::sin(nx); ny = std::sin(ny); break;
+            case 2: nx /= r2; ny /= r2; break;
+            case 3: { float s2 = std::sin(r2), c2 = std::cos(r2); float tx = nx * s2 - ny * c2; ny = nx * c2 + ny * s2; nx = tx; break; }
+            case 4: { float tx = (nx - ny) * (nx + ny) / r; ny = 2 * nx * ny / r; nx = tx; break; }
+            case 5: nx = th / PI; ny = r - 1.f; break;
             default: break;
         }
         if (sym > 1) { float a = TAU * (int) (U(rng) * sym) / sym, c = std::cos(a), s = std::sin(a); float tx = nx * c - ny * s; ny = nx * s + ny * c; nx = tx; }
@@ -791,12 +751,11 @@ inline void plotIFS(Canvas& C, std::mt19937& rng, const Criteria& cr, int pts) {
     for (int i = 0; i < pts; i++) {
         step(x, y, mi);
         if (!std::isfinite(x) || !std::isfinite(y)) { x = U(rng) - 0.5f; y = U(rng) - 0.5f; continue; }
-        col = (col + (float) mi / ms.size()) * 0.5f;   // the colour remembers the last few maps (as fractal flames do)
+        col = (col + (float) mi / ms.size()) * 0.5f;
         V2 q = F(x, y); C.splat(q.x, q.y, 1.f, col);
     }
 }
-// ATTRACTOR: Lorenz (dx = s(y - x), dy = x(r - z) - y, dz = xy - bz; s 10, r 28, b 8/3) turned in 3D, or the 2D Clifford
-// (x' = sin(a y) + c cos(a x), y' = sin(b x) + d cos(b y)) and De Jong (x' = sin(a y) - cos(b x), y' = sin(c x) - cos(d y))
+
 inline void plotAttractor(Canvas& C, std::mt19937& rng, const Criteria& cr, int pts) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
     int kind = (int) (U(rng) * 3);
@@ -814,7 +773,7 @@ inline void plotAttractor(Canvas& C, std::mt19937& rng, const Criteria& cr, int 
         return;
     }
     float a = 0, b = 0, c = 0, d = 0;
-    for (int tries = 0; tries < 30; tries++) {   // dice until the attractor spreads out (many settle on a point or a loop)
+    for (int tries = 0; tries < 30; tries++) {
         a = (U(rng) - 0.5f) * 4.f; b = (U(rng) - 0.5f) * 4.f; c = (U(rng) - 0.5f) * 4.f; d = (U(rng) - 0.5f) * 4.f;
         float x = 0.1f, y = 0.1f; xs.clear(); ys.clear();
         for (int i = 0; i < 6000; i++) { float nx = kind == 1 ? std::sin(a * y) + c * std::cos(a * x) : std::sin(a * y) - std::cos(b * x);
@@ -828,52 +787,45 @@ inline void plotAttractor(Canvas& C, std::mt19937& rng, const Criteria& cr, int 
         float nx = kind == 1 ? std::sin(a * y) + c * std::cos(a * x) : std::sin(a * y) - std::cos(b * x);
         float ny = kind == 1 ? std::sin(b * x) + d * std::cos(b * y) : std::sin(c * x) - std::cos(d * y);
         float sp = std::sqrt((nx - px) * (nx - px) + (ny - py) * (ny - py)); px = x; py = y; x = nx; y = ny;
-        V2 q = F(x, y); C.splat(q.x, q.y, 1.f, sp * 0.35f);   // colour by how far it jumped
+        V2 q = F(x, y); C.splat(q.x, q.y, 1.f, sp * 0.35f);
     }
 }
-// 5D: a point is x = (x, y, z, w, v). A 5D shape (the penteract: 32 corners, 80 edges; the 5-orthoplex: +-e1..+-e5;
-// the 5-simplex; the demipenteract: the penteract's even corners) is turned by a 5D rotation matrix (Givens turns in
-// all 10 planes), then crushed to 3D in one of two ways:
-//   - the projection matrix P = [I3 | 0]: drop w and v (with a little perspective along them, so the inner shells nest)
-//   - a TILTED 3D space: two constraint equations a.x = 0, b.x = 0 with small whole coefficients (5 - 3 = 2 constraints);
-//     its 3D basis is what is left of e1..e5 once a and b are projected out (Gram-Schmidt), and a point's 3D
-//     coordinates are its dot products with that basis
-// then turned again in 3D and drawn in perspective. Ghost copies along one turning plane leave a trail, sometimes repeated round the middle like a kaleidoscope
+
 inline void plotPenta(Canvas& C, std::mt19937& rng, const Criteria& cr) {
     std::uniform_real_distribution<float> U(0.f, 1.f);
     typedef std::array<float, 5> V5;
     std::vector<V5> P; std::vector<std::pair<int, int>> E;
     float kr = U(rng); int kind = kr < 0.35f ? 0 : kr < 0.6f ? 3 : kr < 0.85f ? 1 : 2;
-    if (kind == 0 || kind == 3) {   // penteract / demipenteract
+    if (kind == 0 || kind == 3) {
         for (int m = 0; m < 32; m++) { if (kind == 3 && __builtin_popcount(m) % 2) continue; V5 v; for (int k = 0; k < 5; k++) v[k] = (m >> k) & 1 ? 0.5f : -0.5f; P.push_back(v); }
-        float want = kind == 0 ? 1.f : 2.f;   // squared edge length: one coordinate apart, or (demi) two
+        float want = kind == 0 ? 1.f : 2.f;
         for (size_t i = 0; i < P.size(); i++) for (size_t j = i + 1; j < P.size(); j++) {
             float d = 0; for (int k = 0; k < 5; k++) d += (P[i][k] - P[j][k]) * (P[i][k] - P[j][k]);
             if (std::fabs(d - want) < 1e-3f) E.push_back({(int) i, (int) j});
         }
     }
-    else if (kind == 1) {   // 5-orthoplex: every corner joins every other but its opposite
+    else if (kind == 1) {
         for (int k = 0; k < 10; k++) { V5 v{}; v[k / 2] = k % 2 ? -0.8f : 0.8f; P.push_back(v); }
         for (int i = 0; i < 10; i++) for (int j = i + 1; j < 10; j++) if (i / 2 != j / 2) E.push_back({i, j});
     }
-    else {   // 5-simplex: six corners, all joined
-        float t = (1.f - std::sqrt(6.f)) / 5.f, mid = (1.f + 5.f * t) / 6.f;   // e1..e5 and t(1,1,1,1,1), centred
+    else {
+        float t = (1.f - std::sqrt(6.f)) / 5.f, mid = (1.f + 5.f * t) / 6.f;
         for (int k = 0; k < 6; k++) { V5 v; for (int q = 0; q < 5; q++) v[q] = (k < 5 ? (q == k ? 1.f : 0.f) : t) - mid; P.push_back(v); }
         for (int i = 0; i < 6; i++) for (int j = i + 1; j < 6; j++) E.push_back({i, j});
         for (auto& v : P) for (auto& x : v) x *= 0.9f;
     }
-    // the 5D rotation: one Givens turn per plane (x,y), (x,z) .. (w,v)
+
     float M[5][5]; for (int i = 0; i < 5; i++) for (int j = 0; j < 5; j++) M[i][j] = i == j;
     auto givens = [&](int a, int b, float ang) {
         float c = std::cos(ang), s2 = std::sin(ang);
         for (int i = 0; i < 5; i++) { float x = M[i][a], y = M[i][b]; M[i][a] = c * x - s2 * y; M[i][b] = s2 * x + c * y; }
     };
     for (int a = 0; a < 5; a++) for (int b = a + 1; b < 5; b++) givens(a, b, (U(rng) - 0.5f) * PI * (0.4f + cr.complex));
-    // the 3D space to crush onto
+
     float B[3][5]; float N[2][5]; bool tilted = U(rng) < 0.6f;
     if (!tilted) { for (int i = 0; i < 3; i++) for (int k = 0; k < 5; k++) B[i][k] = i == k; for (int i = 0; i < 2; i++) for (int k = 0; k < 5; k++) N[i][k] = i + 3 == k; }
     else {
-        for (int i = 0; i < 2; i++) for (int k = 0; k < 5; k++) N[i][k] = (float) ((int) (U(rng) * 7) - 3);   // whole coefficients -3..3
+        for (int i = 0; i < 2; i++) for (int k = 0; k < 5; k++) N[i][k] = (float) ((int) (U(rng) * 7) - 3);
         if (N[0][0] == 0 && N[0][1] == 0) N[0][0] = 1; if (N[1][2] == 0 && N[1][4] == 0) N[1][4] = -2;
         auto orth = [](float* v, const float* u) { float d = 0, n = 0; for (int k = 0; k < 5; k++) { d += v[k] * u[k]; n += u[k] * u[k]; } if (n > 1e-9f) for (int k = 0; k < 5; k++) v[k] -= d / n * u[k]; };
         auto norm = [](float* v) { float n = 0; for (int k = 0; k < 5; k++) n += v[k] * v[k]; n = std::sqrt(n); if (n > 1e-6f) for (int k = 0; k < 5; k++) v[k] /= n; return n; };
@@ -889,7 +841,7 @@ inline void plotPenta(Canvas& C, std::mt19937& rng, const Criteria& cr) {
     int ghosts = 1 + (int) (U(rng) * (4 + 20 * cr.busy)); int ga = (int) (U(rng) * 5), gb = (ga + 1 + (int) (U(rng) * 4)) % 5;
     float gstep = (0.03f + 0.08f * U(rng)) * (U(rng) < 0.5f ? 1.f : -1.f);
     static const int KS[] = {1, 1, 1, 3, 5, 6, 8};
-    int kal = KS[(int) (U(rng) * 7) % 7];   // a kaleidoscope: the whole shadow repeated round the middle
+    int kal = KS[(int) (U(rng) * 7) % 7];
     std::vector<std::vector<V2>> SS; std::vector<std::vector<float>> DD;
     for (int gh = 0; gh < ghosts; gh++) {
         if (gh) givens(ga, gb, gstep);
@@ -898,12 +850,12 @@ inline void plotPenta(Canvas& C, std::mt19937& rng, const Criteria& cr) {
             float x[5]; for (int i = 0; i < 5; i++) { x[i] = 0; for (int k = 0; k < 5; k++) x[i] += M[i][k] * v[k]; }
             float p3[3]; for (int i = 0; i < 3; i++) { p3[i] = 0; for (int k = 0; k < 5; k++) p3[i] += B[i][k] * x[k]; }
             float off = 0; for (int i = 0; i < 2; i++) { float d = 0; for (int k = 0; k < 5; k++) d += N[i][k] * x[k]; off += d; }
-            float k5 = 1.f / std::max(0.3f, 1.f + depth5 * off * 0.5f);   // the crushed directions, as perspective: inner shells nest
+            float k5 = 1.f / std::max(0.3f, 1.f + depth5 * off * 0.5f);
             S.push_back(project(R3, p3[0] * k5, p3[1] * k5, p3[2] * k5, persp)); D.push_back(off);
         }
         SS.push_back(S); DD.push_back(D);
     }
-    // centre on the first shadow and fill the frame
+
     V2 cen = v2(0, 0); for (auto& q : SS[0]) { cen.x += q.x; cen.y += q.y; } cen.x /= SS[0].size(); cen.y /= SS[0].size();
     float rmax = 1e-3f; for (auto& S : SS) for (auto& q : S) rmax = std::max(rmax, std::sqrt((q.x - cen.x) * (q.x - cen.x) + (q.y - cen.y) * (q.y - cen.y)));
     float sc = (kal > 1 ? 0.55f : 0.92f) / rmax, push = kal > 1 ? 0.4f : 0.f;
@@ -918,8 +870,7 @@ inline void plotPenta(Canvas& C, std::mt19937& rng, const Criteria& cr) {
         }
     }
 }
-// a plotted lead, whole, in colour: the density tone-mapped (log, as fractal flames), coloured by its mean colour position,
-// with a soft glow
+
 inline Img plotLead(const Genome& g, const Layer& L, int w, int h) {
     Canvas C(w, h);
     std::mt19937 rng(L.seed);
@@ -933,7 +884,7 @@ inline Img plotLead(const Genome& g, const Layer& L, int w, int h) {
         case F_PENTA: plotPenta(C, rng, cr); break;
         default: plotAttractor(C, rng, cr, pts); break;
     }
-    // tone-map: log density, scaled by a high percentile so the result never just blows out
+
     std::vector<float> nz; nz.reserve(C.d.size() / 8);
     for (size_t i = 0; i < C.d.size(); i += 7) if (C.d[i] > 0) nz.push_back(C.d[i]);
     float ref = 1.f;
@@ -953,12 +904,11 @@ inline Img plotLead(const Genome& g, const Layer& L, int w, int h) {
     return im;
 }
 
-// ---- drawing a genome ----
-inline Hit evalLayer(const Layer& L, V2 p, int preFlips = -1) {   // preFlips >= 0: p is already folded (MASTER SYMMETRY)
+inline Hit evalLayer(const Layer& L, V2 p, int preFlips = -1) {
     int flips = preFlips >= 0 ? preFlips : 0;
-    if (L.hybrid == 1) {}   // (a warp layer is evaluated by render(), never drawn itself)
+    if (L.hybrid == 1) {}
     V2 q = preFlips >= 0 ? p : applySym(L, p, flips), q0 = q;
-    // view: the folded plane into the field's coordinates
+
     q = rotp(q, L.sym == S_NONE ? L.rot : 0.f);
     V2 f = v2(L.cx + q.x * L.zoom, L.cy + q.y * L.zoom);
     Hit h;
@@ -969,24 +919,24 @@ inline Hit evalLayer(const Layer& L, V2 p, int preFlips = -1) {   // preFlips >=
         case F_SUPER: h = superHit(L, f); break;
         default: h = lines(L, f); break;
     }
-    if (L.sym == S_HYPER) {   // the tiling itself: its edges glow, alternate tiles a step round the colours
+    if (L.sym == S_HYPER) {
         float sp = std::sin(PI / L.hp), cp = std::cos(PI / L.hp), cq = std::cos(PI / L.hq), den = std::sqrt(std::max(1e-6f, cq * cq - sp * sp));
         float r = sp / den, d = cq / den;
         float e1 = std::fabs(q0.y), e2 = std::fabs(q0.x * sp - q0.y * cp), e3 = std::fabs(std::sqrt((q0.x - d) * (q0.x - d) + q0.y * q0.y) - r);
         float de = std::min(e1, std::min(e2, e3));
-        float rim = 1.f - clamp01(p.x * p.x + p.y * p.y);   // tiles shrink toward the rim: thinner lines there
+        float rim = 1.f - clamp01(p.x * p.x + p.y * p.y);
         float w = 0.004f + 0.01f * clamp01(rim + 0.2f);
         h.lit = std::max(h.lit * 0.75f, std::exp(-de / w) * 1.1f) + std::exp(-de / (w * 6.f)) * 0.25f;
         if (flips & 1) h.t += 0.33f;
-        h.lit *= 0.3f + 0.7f * std::sqrt(clamp01(rim * 1.4f));   // fade toward the rim, where the tiles get too small to see
+        h.lit *= 0.3f + 0.7f * std::sqrt(clamp01(rim * 1.4f));
     }
     return h;
 }
-// a worker thread of ours steps back for Rack's audio and UI threads (Windows; elsewhere the OS shares fairly)
+
 #ifdef _WIN32
 extern "C" __declspec(dllimport) int __stdcall SetThreadPriority(void* hThread, int nPriority);
 extern "C" __declspec(dllimport) void* __stdcall GetCurrentThread();
-inline void lowPriority() { SetThreadPriority(GetCurrentThread(), -2); }   // THREAD_PRIORITY_LOWEST
+inline void lowPriority() { SetThreadPriority(GetCurrentThread(), -2); }
 #else
 inline void lowPriority() {}
 #endif
@@ -994,18 +944,16 @@ inline Img render(const Genome& g, int w, int h, int aa = 1) {
     Img im(w, h);
     Img tun;
     if (plotted(g.layers[0].family) && g.layers[0].family != F_TUNNEL) tun = plotLead(g, g.layers[0], w, h);
-    else if (g.layers[0].family == F_TUNNEL) {   // the tunnel, drawn whole in five of the ramp's colours
+    else if (g.layers[0].family == F_TUNNEL) {
         Palette P; P.c[0] = g.base;
         for (int i = 1; i < 5; i++) P.c[i] = g.ramp.c.empty() ? rgb(200, 200, 200) : g.ramp.c[(i - 1) % g.ramp.c.size()];
         std::sort(P.c + 1, P.c + 5, [](RGB a, RGB b) { return luma(a) < luma(b); });
         tun = dream::tunnel(w, h, P, g.layers[0].seed, 0.5f);
     }
-    std::vector<Img> ovl(g.layers.size());   // constellations: drawn whole, then screened over the picture
+    std::vector<Img> ovl(g.layers.size());
     for (size_t i = 1; i < g.layers.size(); i++) if (g.layers[i].overlay) ovl[i] = plotLead(g, g.layers[i], w, h);
-    float s = 2.f / h;   // the short side runs -1..1
-    // rows shared out across the CPU's cores (Nov 9 2026: 4-6 layers at 1920 x 1200 x 4 samples is a lot of maths)
-    // SPEED (Nov 9 2026): with anti-aliasing asked for (aa > 1), every pixel is drawn once first, then only the pixels on
-    // a hard edge are drawn again aa x aa times (about a tenth of them): the same look for a quarter of the work
+    float s = 2.f / h;
+
     int aaN = aa > 1 ? 1 : aa; const std::vector<uint8_t>* mask = NULL;
     auto rows = [&](int y0, int y1) {
     for (int y = y0; y < y1; y++) for (int x = 0; x < w; x++) {
@@ -1014,9 +962,9 @@ inline Img render(const Genome& g, int w, int h, int aa = 1) {
         for (int sy = 0; sy < aaN; sy++) for (int sx = 0; sx < aaN; sx++) {
             V2 p = v2((x + (sx + 0.5f) / aaN - w * 0.5f) * s, (y + (sy + 0.5f) / aaN - h * 0.5f) * s);
             RGB c = g.base;
-            // WARP layers bend the plane first: each adds a push along its own colour angle
+
             V2 pw = p; int mf = -1;
-            if (g.master) { int fl = 0; p = applySym(g.layers[0], p, fl); pw = p; mf = fl; }   // MASTER SYMMETRY: folded once
+            if (g.master) { int fl = 0; p = applySym(g.layers[0], p, fl); pw = p; mf = fl; }
             for (size_t i = 1; i < g.layers.size(); i++) if (g.layers[i].hybrid == 1) {
                 Hit wh = evalLayer(g.layers[i], p, mf);
                 pw.x += g.layers[i].warpAmt * std::cos(wh.t * TAU) * (0.4f + 0.6f * clamp01(wh.lit));
@@ -1024,8 +972,8 @@ inline Img render(const Genome& g, int w, int h, int aa = 1) {
             }
             for (size_t i = 0; i < g.layers.size(); i++) {
                 const Layer& L = g.layers[i];
-                if (i > 0 && L.hybrid == 1) continue;   // a warp: already used
-                if (L.overlay) {   // a constellation: its light (less the base it was drawn on), screened on
+                if (i > 0 && L.hybrid == 1) continue;
+                if (L.overlay) {
                     const float* q = &ovl[i].p[((size_t) y * w + x) * 3]; float a = L.amount;
                     RGB add = rgb(std::max(0.f, q[0] - g.base.r) * a, std::max(0.f, q[1] - g.base.g) * a, std::max(0.f, q[2] - g.base.b) * a);
                     c = rgb(255 - (255 - c.r) * (255 - add.r) / 255.f, 255 - (255 - c.g) * (255 - add.g) / 255.f, 255 - (255 - c.b) * (255 - add.b) / 255.f);
@@ -1036,8 +984,8 @@ inline Img render(const Genome& g, int w, int h, int aa = 1) {
                 RGB lc = g.ramp.at(hh.t); float k = clamp01(hh.lit);
                 RGB add = rgb(lc.r * k, lc.g * k, lc.b * k);
                 if (i == 0) c = rgb(g.base.r + add.r, g.base.g + add.g, g.base.b + add.b);
-                else if (L.hybrid == 2) {   // MASK: the picture so far shows only where this one is lit; elsewhere this one, dim
-                    float m = 0.3f + 0.7f * std::pow(k, 0.6f);   // never fully dark: the first shows faintly everywhere
+                else if (L.hybrid == 2) {
+                    float m = 0.3f + 0.7f * std::pow(k, 0.6f);
                     c = rgb(c.r * m + add.r * 0.3f, c.g * m + add.g * 0.3f, c.b * m + add.b * 0.3f);
                 }
                 else {
@@ -1053,7 +1001,7 @@ inline Img render(const Genome& g, int w, int h, int aa = 1) {
         o[0] = acc[0] / n; o[1] = acc[1] / n; o[2] = acc[2] / n;
     }
     };
-    // shared out over HALF the CPU's cores, at low priority, so Rack's audio threads always come first
+
     auto run = [&]() {
         int nt = (long) w * h < 150000 ? 1 : std::max(1, std::min(16, (int) std::thread::hardware_concurrency() / 2));
         if (nt == 1) { rows(0, h); return; }
@@ -1063,7 +1011,7 @@ inline Img render(const Genome& g, int w, int h, int aa = 1) {
         for (auto& t : th) t.join();
     };
     run();
-    if (aa > 1) {   // the edges: where a pixel differs from a neighbour by more than a little, it and the neighbour
+    if (aa > 1) {
         std::vector<uint8_t> edge((size_t) w * h, 0);
         auto L = [&](int x, int y) { const float* q = im.at(x, y); return 0.3f * q[0] + 0.59f * q[1] + 0.11f * q[2]; };
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
@@ -1077,9 +1025,6 @@ inline Img render(const Genome& g, int w, int h, int aa = 1) {
     return im;
 }
 
-// NOT BORING (Nov 9 2026): every genome is tried first at 96 x 60. One that lights too little of the frame, or is too
-// flat (little contrast), is thrown away and rolled again from a seed made from the first (so the same seed always gives
-// the same picture, and its name and its render agree); after 6 tries the liveliest one so far is kept
 inline float liveliness(const Genome& g) {
     Img im = render(g, 96, 60, 1);
     float bl = luma(g.base); int lit = 0; double sum = 0, sum2 = 0; size_t n = (size_t) 96 * 60;
@@ -1088,13 +1033,10 @@ inline float liveliness(const Genome& g) {
         if (l > bl + 28.f) lit++; sum += l; sum2 += l * l;
     }
     float cover = (float) lit / n, mean = (float) (sum / n), sd = std::sqrt(std::max(0.0, sum2 / n - (double) mean * mean));
-    float want = g.tier == 0 ? 0.12f : g.tier == 1 ? 0.2f : 0.3f;   // a lone sacred geometry may be mostly dark: that is its look
-    return std::min(1.f, cover / want) * std::min(1.f, sd / 22.f);   // 1: lights enough of the frame with real contrast
+    float want = g.tier == 0 ? 0.12f : g.tier == 1 ? 0.2f : 0.3f;
+    return std::min(1.f, cover / want) * std::min(1.f, sd / 22.f);
 }
-// QUALITY (Nov 18 2026, Copilot's test: liveliness alone passed nearly every roll, so the "best of 6" kept the first, and
-// about 4 in 10 came out muddy: the whole frame lit with flat, mid contrast, or a fine hash of noise). On top of
-// liveliness it asks for: room to breathe (not the whole frame lit), real contrast, detail that isn't noise (edge energy
-// against contrast), and something in the middle of the frame (a mandala's centre, not only its rim).
+
 inline float quality(const Genome& g, float symmetry = 0.f) {
     const int W = 96, H = 60;
     Img im = render(g, W, H, 1);
@@ -1110,22 +1052,20 @@ inline float quality(const Genome& g, float symmetry = 0.f) {
     }
     float n = (float) L.size(), cover = lit / n, mean = (float) (sum / n);
     float sd = std::sqrt(std::max(0.0, sum2 / n - (double) mean * mean));
-    float gr = (float) (grad / (2.0 * n));   // mean edge step (luma) between neighbours
+    float gr = (float) (grad / (2.0 * n));
     float want = g.tier == 0 ? 0.12f : g.tier == 1 ? 0.2f : 0.3f;
     float live = std::min(1.f, cover / want) * std::min(1.f, sd / 22.f);
     float room = cover <= 0.85f ? 1.f : std::max(0.35f, 1.f - (cover - 0.85f) * 4.f);
     float contrast = std::min(1.f, sd / 45.f);
     float clean = gr <= 26.f ? 1.f : std::max(0.4f, 1.f - (gr - 26.f) / 40.f);
     float centre = std::min(1.f, 0.4f + 0.6f * (float) (cSum / std::max(1, cN)) / std::max(1.f, mean));
-    // SYMMETRY asked for: a folded lead counts for more (else the picker would wander off to the unfolded rolls)
+
     float sym = g.layers[0].sym != S_NONE || plotted(g.layers[0].family) ? 1.f : 1.f - 0.5f * symmetry;
     return live * room * contrast * clean * centre * sym;
 }
 inline Genome roll(uint32_t seed, const Criteria& cr, const std::vector<RGB>& pool) {
     Genome best; float bestScore = -1.f; int folded = -1, tried = 0;
-    // (Nov 18 2026: judged by quality(); a retry only counts if it is folded like the first roll, so the picker never
-    // trades a mandala for an unfolded picture or back: SYMMETRY keeps deciding how often the picture is symmetric.
-    // Same seed, same picture as ever.)
+
     for (int t = 0; t < 16 && tried < 8; t++) {
         Genome g = rollRaw(t == 0 ? seed : seed * 2654435761u + 0x9e3779b9u * t, cr, pool);
         int f = g.layers[0].sym != S_NONE;
@@ -1138,5 +1078,5 @@ inline Genome roll(uint32_t seed, const Criteria& cr, const std::vector<RGB>& po
     return best;
 }
 
-}  // namespace gen
-}  // namespace dream
+}
+}

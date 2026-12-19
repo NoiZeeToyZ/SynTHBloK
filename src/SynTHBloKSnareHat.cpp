@@ -1,13 +1,6 @@
-// ============================================================================
-// SynTHBloK-D  SNARE / HAT MODULE
-//  Snare: two-oscillator body with pitch drop + filtered noise snap.
-//  Hats : six detuned square oscillators (808 ratios), band/high-passed, with a
-//         closed and an open trigger. The closed hat chokes the open hat.
-//  Trigger amplitude (0..10 V) sets velocity when ACCENT is turned up.
-// ============================================================================
 #include "plugin.hpp"
 #include "SynTHBloKSnareHat_layout.hpp"
-#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
+#include "BoldFont.hpp"
 #include <cmath>
 #include <atomic>
 
@@ -24,12 +17,11 @@ struct SynTHBloKSnareHat : Module {
     enum LightIds { TRIG_LIGHT, ENUMS(KNOB_LIGHT, 12 * 3), ENUMS(JACK_LIGHT, 6 * 3), NUM_LIGHTS };
 
     dsp::SchmittTrigger trigS, trigC, trigO;
-    std::atomic<int> manual{0};   // 1 snare, 2 closed hat, 3 open hat
+    std::atomic<int> manual{0};
 
-    // snare
     float sPh1 = 0.f, sPh2 = 0.f, sPitch = 0.f, sBodyE = 0.f, sNoiseE = 0.f, sVel = 1.f;
     float nHp = 0.f, nLp = 0.f, nBp1 = 0.f, nBp2 = 0.f;
-    // hats
+
     float hPh[6] = {0, 0, 0, 0, 0, 0};
     float hE = 0.f, hOpen = 0.f, hVel = 1.f, hHp1 = 0.f, hHp2 = 0.f, hLp = 0.f;
     bool hatIsOpen = false;
@@ -56,7 +48,6 @@ struct SynTHBloKSnareHat : Module {
         configOutput(MIX_OUTPUT, "Mix");
     }
 
-    // deep yellow -> yellow-orange -> orange -> orange-red -> red -> deep red -> deep dark red -> darker reds -> ember
     static void ledRamp(float w, float& r, float& g, float& b) {
         static const float C[10][3] = {
             {1.00f, 0.72f, 0.00f}, {1.00f, 0.55f, 0.00f}, {1.00f, 0.38f, 0.00f},
@@ -112,8 +103,7 @@ struct SynTHBloKSnareHat : Module {
         if (goC) { hVel = velFrom(inputs[CHAT_INPUT].getVoltage()); hE = 1.f; hatIsOpen = false; }
         if (goO) { hVel = velFrom(inputs[OHAT_INPUT].getVoltage()); hE = 1.f; hatIsOpen = true; }
 
-        // ---------------- snare ----------------
-        float decS = 0.06f * std::pow(8.33f, params[SDEC_PARAM].getValue());          // 60..500 ms
+        float decS = 0.06f * std::pow(8.33f, params[SDEC_PARAM].getValue());
         float tune = params[TUNE_PARAM].getValue();
         sPitch *= std::exp(-dt / 0.012f);
         float f1 = std::min(tune * (1.f + 0.8f * sPitch), 0.45f * sr);
@@ -125,12 +115,12 @@ struct SynTHBloKSnareHat : Module {
         float body = (std::sin(TWO_PI * sPh1) * 0.7f + std::sin(TWO_PI * sPh2) * 0.3f) * sBodyE;
 
         float n = random::uniform() * 2.f - 1.f;
-        // tone: low = darker noise band, high = brighter noise
+
         float bodyK = params[BODY_PARAM].getValue();
         float hpFc = 400.f + 2200.f * bodyK;
         float hpA = 1.f - std::exp(-TWO_PI * std::min(hpFc, 0.45f * sr) * dt);
         nLp += (n - nLp) * hpA;
-        float nHi = n - nLp;                                    // high-passed noise
+        float nHi = n - nLp;
         float lpFc = 3500.f + 9000.f * bodyK;
         float lpA = 1.f - std::exp(-TWO_PI * std::min(lpFc, 0.45f * sr) * dt);
         nHp += (nHi - nHp) * lpA;
@@ -141,9 +131,8 @@ struct SynTHBloKSnareHat : Module {
         sx = std::tanh(g * sx) / std::tanh(g);
         float snare = sx * 5.f * params[SLEVEL_PARAM].getValue();
 
-        // ---------------- hats ----------------
         static const float R[6] = {205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f};
-        float ht = 0.6f + params[HTUNE_PARAM].getValue() * 1.6f;                        // 0.6..2.2
+        float ht = 0.6f + params[HTUNE_PARAM].getValue() * 1.6f;
         float sq = 0.f;
         for (int i = 0; i < 6; i++) {
             float fi = std::min(R[i] * ht, 0.45f * sr);
@@ -151,8 +140,8 @@ struct SynTHBloKSnareHat : Module {
             sq += (hPh[i] < 0.5f) ? 1.f : -1.f;
         }
         sq *= (1.f / 6.f);
-        float cDec = 0.010f * std::pow(15.f, params[HDEC_PARAM].getValue());           // 10..150 ms
-        float oDec = 0.150f * std::pow(8.f, params[OPEN_PARAM].getValue());            // 150 ms..1.2 s
+        float cDec = 0.010f * std::pow(15.f, params[HDEC_PARAM].getValue());
+        float oDec = 0.150f * std::pow(8.f, params[OPEN_PARAM].getValue());
         float hd = hatIsOpen ? oDec : cDec;
         hE *= std::exp(-6.9078f * dt / hd);
         float hpF = 3000.f + 7000.f * params[HTONE_PARAM].getValue();
@@ -180,21 +169,13 @@ struct SynTHBloKSnareHat : Module {
     }
 };
 
-// extra-small LED
 template <typename TBase>
 struct MicroLightSH : TinyLight<TBase> {
     MicroLightSH() { this->box.size = mm2px(Vec(0.9f, 0.9f)); }
 };
 
-// ---- POLISH LOOK (Dec 16 2026, Nick's approved mock-up mocks/SnareHat_polish_v1, rules mocks/POLISH_STANDARD.md): one accent
-// #ff7a00 for lit / on things and the knob value arcs, everything else neutral grey, no frames; the one-line header title.
-// Local copies of PolishTheme.hpp's parts (that header needs the MTX UI headers), so the shared headers stay as they are.
-// Jack rings keep RingPort's colouring (src/JackRings.hpp: audio out orange, audio in gold, the rest grey). ----
 namespace {
-// GrayKnob (same knob, same ring found from the panel's orange circle / tick-only ring), its value ring drawn on a NEUTRAL
-// dim track (was dim orange): grey all round, orange from the minimum up to the value.
-// The "tick-only" ring (NztGrayKnob.hpp's ringTickOnly modules: a thin ring just outside the knob) is looked up here once
-// the module widget knows its model: GrayKnob looks while the widget is still being built, before Rack sets the model.
+
 template <int K>
 struct PLKnob : nztgk::GrayKnob<K> {
     bool plTickTried = false;
@@ -239,8 +220,6 @@ using PLK_S = PLKnob<1>;
 using PLK_M = PLKnob<2>;
 using PLK_MSnap = PLSnapKnob<2>;
 
-// An RGB status LED (same light ids) in the one orange: brightness = its knob's value (paramId set) or the brightest of
-// its three channels; a neutral light-grey lens while off (and in the module browser's preview).
 struct PLValueLight : GrayModuleLightWidget {
     int paramId = -1;
     PLValueLight() {
@@ -259,7 +238,7 @@ struct PLValueLight : GrayModuleLightWidget {
         setBrightnesses({b});
     }
 };
-// A light of the given diameter, centred on posPx (a fresh widget's box is infinite, so the size is set before centring).
+
 template <class W>
 inline W* plLight(Vec posPx, float dMm, engine::Module* m, int firstLightId) {
     W* l = createWidget<W>(Vec(0.f, 0.f));
@@ -274,7 +253,7 @@ inline PLValueLight* plValueLight(Vec posMm, float dMm, engine::Module* m, int f
     l->paramId = paramId;
     return l;
 }
-// A single-colour status light (was red / green / yellow): orange when lit, a dark grey lens when off.
+
 struct PLOrangeLight : GrayModuleLightWidget {
     PLOrangeLight() {
         bgColor = nvgRGB(0x3a, 0x3a, 0x3d);
@@ -282,12 +261,10 @@ struct PLOrangeLight : GrayModuleLightWidget {
     }
 };
 
-// The house output plate: tonal lift + a SOLID orange 0.3 mm edge (Nick, Dec 16 2026 21:44). Still an NztOutPlate, so
-// the LIGHT PANEL swap keeps switching it.
 struct PLOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -304,31 +281,28 @@ inline PLOutPlate* plOutPlate(app::ModuleWidget* mw, float x0, float y0, float x
     return p;
 }
 
-// The header title (approved 21:17). One line (PolishTheme.hpp's PTTitle): the name in white bold at x 11.5 mm, then a
-// small grey spaced description on the same baseline. Narrow form (`narrow`): the name centred on the panel, the
-// description centred on a small second line under it (POLISH_STANDARD TITLE rule for narrow modules).
 struct PLTitle : TransparentWidget {
     const char* name = "";
     const char* desc = "";
     bool narrow = false;
-    float nameSize = 13.2f, nameLs = 2.6f, nameBase = 12.3f;   // narrow form: SVG font size, spacing, baseline (px)
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    float nameSize = 13.2f, nameLs = 2.6f, nameBase = 12.3f;
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, name, desc);
     }
-    static PLTitle* create(const char* name, const char* desc) {   // one line, at mm (11.5, 0)
+    static PLTitle* create(const char* name, const char* desc) {
         PLTitle* t = createWidget<PLTitle>(mm2px(Vec(11.5f, 0.f)));
         t->box.size = mm2px(Vec(130.f, 7.f));
         t->name = name; t->desc = desc;
         return t;
     }
-    static PLTitle* createNarrow(float panelWmm, const char* name, const char* desc) {   // centred, two lines
+    static PLTitle* createNarrow(float panelWmm, const char* name, const char* desc) {
         PLTitle* t = createWidget<PLTitle>(Vec(0.f, 0.f));
         t->box.size = Vec(mm2px(panelWmm), mm2px(7.f));
         t->name = name; t->desc = desc; t->narrow = true;
         return t;
     }
 };
-} // namespace
+}
 
 struct SynTHBloKSnareHatWidget : ModuleWidget {
     SynTHBloKSnareHatWidget(SynTHBloKSnareHat* module) {
@@ -336,28 +310,26 @@ struct SynTHBloKSnareHatWidget : ModuleWidget {
         setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKSnareHat.svg")));
         using namespace rack::componentlibrary;
 
-        // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
-        addLightSwap(this, "res/SynTHBloKSnareHat.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
-        plOutPlate(this, 3.0f, 109.0f, 42.7f, 122.4f);   // POLISH LOOK: solid orange edge;   // output plate: audio outs SNARE / HAT / MIX (Nov 29 2026)
-        {   // POLISH LOOK: the header title (was in the panel SVG); "SNARE/HAT" drawn smaller so it fits between the screws and clears the TRIG light
+        addLightSwap(this, "res/SynTHBloKSnareHat.svg");
+        plOutPlate(this, 3.0f, 109.0f, 42.7f, 122.4f);
+        {
             PLTitle* t = PLTitle::createNarrow(SHL::PANEL_W, "SNARE/HAT", "DRUM VOICE");
             t->nameSize = 9.4f; t->nameLs = 1.2f; t->nameBase = 11.2f;
             addChild(t);
         }
-        addChild(plLight<PLOrangeLight>(mm2px(Vec(SHL::PANEL_W - 10.4f, 4.6f))   /* HEADER TITLE (Dec 17 2026): just left of the top-right screw, clear of the centred name */, 0.9f, module, SynTHBloKSnareHat::TRIG_LIGHT));   // POLISH LOOK: orange (was red)
+        addChild(plLight<PLOrangeLight>(mm2px(Vec(SHL::PANEL_W - 10.4f, 4.6f))    , 0.9f, module, SynTHBloKSnareHat::TRIG_LIGHT));
 
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 3; c++) {
-                addChild(plValueLight(Vec(SHL::KX[c], SHL::KY[r] - 4.8f), 0.9f, module, SynTHBloKSnareHat::KNOB_LIGHT + (r * 3 + c) * 3, r * 3 + c));   // POLISH LOOK: orange = the knob's value
+                addChild(plValueLight(Vec(SHL::KX[c], SHL::KY[r] - 4.8f), 0.9f, module, SynTHBloKSnareHat::KNOB_LIGHT + (r * 3 + c) * 3, r * 3 + c));
                 addParam(createParamCentered<PLK_T>(mm2px(Vec(SHL::KX[c], SHL::KY[r])), module, r * 3 + c));
             }
-        // ALIGN (Dec 17 2026, Nick): the OUTPUTS row sits on DELAY's bottom-row line, 115.6 mm (was SHL::OUT_Y 113.2); its
-        // LEDs go just above the jacks (DELAY's CV-LED spacing, 4.6 mm) so the captions under them still fit in the plate.
+
         const float kOutY = 115.6f;
         for (int j = 0; j < 6; j++)
-            addChild(plValueLight(Vec(SHL::KX[j % 3], j < 3 ? SHL::IN_Y + 5.2f : kOutY - 4.6f), 0.9f, module, SynTHBloKSnareHat::JACK_LIGHT + j * 3));   // POLISH LOOK: orange = the signal
+            addChild(plValueLight(Vec(SHL::KX[j % 3], j < 3 ? SHL::IN_Y + 5.2f : kOutY - 4.6f), 0.9f, module, SynTHBloKSnareHat::JACK_LIGHT + j * 3));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(SHL::KX[0], SHL::IN_Y)), module, SynTHBloKSnareHat::SNARE_INPUT));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(SHL::KX[1], SHL::IN_Y)), module, SynTHBloKSnareHat::CHAT_INPUT));
         addInput(createInputCentered<BlackJack>(mm2px(Vec(SHL::KX[2], SHL::IN_Y)), module, SynTHBloKSnareHat::OHAT_INPUT));
@@ -367,7 +339,7 @@ struct SynTHBloKSnareHatWidget : ModuleWidget {
     }
 
     void appendContextMenu(Menu* menu) override {
-        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
+        addLightMenu(menu, module);
         auto* m = dynamic_cast<SynTHBloKSnareHat*>(module);
         if (!m) return;
         menu->addChild(new MenuSeparator);

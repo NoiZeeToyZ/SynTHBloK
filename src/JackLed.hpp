@@ -1,9 +1,7 @@
 #pragma once
-// BLOK-style micro LED (0.9 mm, as on the Kick / SnareHat / Euclid builds) showing a jack's signal: orange for
-// positive, blue for negative. It lights at once and fades over a few frames, so short triggers still flash.
-// Drawn by the widget, so the module needs no LightIds.
+
 #include "plugin.hpp"
-#include "OledUi.hpp"   // (BLOX THEMES: MTX parts themed)
+#include "OledUi.hpp"
 #include <functional>
 
 struct JackLed : widget::TransparentWidget {
@@ -11,7 +9,7 @@ struct JackLed : widget::TransparentWidget {
     int id = 0;
     bool out = true;
     float sm = 0.f;
-    std::function<NVGcolor()> color;   // set: this colour (e.g. the loaded page's) for any signal
+    std::function<NVGcolor()> color;
     static JackLed* create(Vec posMm, Module* m, int id, bool out) {
         JackLed* l = new JackLed;
         l->box.size = mm2px(Vec(0.9f, 0.9f));
@@ -19,7 +17,7 @@ struct JackLed : widget::TransparentWidget {
         l->module = m; l->id = id; l->out = out;
         return l;
     }
-    void draw(const DrawArgs& args) override {   // the dark lens
+    void draw(const DrawArgs& args) override {
         float R = box.size.x * 0.5f;
         nvgBeginPath(args.vg);
         nvgCircle(args.vg, R, R, R);

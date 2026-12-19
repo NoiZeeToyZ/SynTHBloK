@@ -1,17 +1,12 @@
 #include "plugin.hpp"
-#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
+#include "BoldFont.hpp"
 #include "SynTHBloK.hpp"
 #include "SynTHBloKStereo.hpp"
 #include "SynTHBloKMix24.hpp"
 
-
-
-// -----------------------------------------------------------------------------
-// Stereo Module
-// -----------------------------------------------------------------------------
 struct SynTHBloKStereo : Module {
  SynTHBloKInternalBus localBusStereo;
-    // --- FFT STATE ---
+
     static constexpr int SPEC_SIZE = 256;
     static constexpr int SPEC_BINS = 16;
 
@@ -19,7 +14,6 @@ struct SynTHBloKStereo : Module {
     int   specIndex = 0;
     float specBins[SPEC_BINS] = {};
 
-    // --- Persistent DSP state ---
     float modPhase = 0.f;
 
     float sLow = 0.f;
@@ -48,7 +42,6 @@ struct SynTHBloKStereo : Module {
 
     float lowMono = 0.f;
 
-    // --- AP filters + micro delay ---
     float ap1 = 0.f;
     float ap2 = 0.f;
     float dBuf[64] = {};
@@ -68,7 +61,7 @@ struct SynTHBloKStereo : Module {
     };
     enum InputIds {
         MAIN_IN_INPUT,
-        SIDECHAIN_INPUT_REMOVED,   // was the SIDE (sidechain duck) jack, removed Nov 26 2026; slot kept so saved patches keep their CV cables
+        SIDECHAIN_INPUT_REMOVED,
         WIDTH_CV_INPUT,
         TILT_CV_INPUT,
         AIR_CV_INPUT,
@@ -80,7 +73,7 @@ struct SynTHBloKStereo : Module {
     enum OutputIds {
         L_OUT_OUTPUT,
         R_OUT_OUTPUT,
-        SIDE_OUT_OUTPUT_REMOVED,   // was the SIDE output jack, removed Nov 26 2026; slot kept so saved patches keep their L / R cables
+        SIDE_OUT_OUTPUT_REMOVED,
         NUM_OUTPUTS
     };
     enum LightIds {
@@ -93,12 +86,11 @@ struct SynTHBloKStereo : Module {
         CLIP_LIGHT,
         OUT_LIGHT,
         STATUS_LIGHT,
-        ENUMS(KNOB_LED, 7 * 3),   // tiny RGB LED per knob: width, tilt, air, glue, punch, clip, level
-        ENUMS(IO_LED, 5 * 3),     // tiny RGB LED per jack: main in, (slot 1 unused: side in removed), L, R, (slot 4 unused: side out removed)
+        ENUMS(KNOB_LED, 7 * 3),
+        ENUMS(IO_LED, 5 * 3),
         NUM_LIGHTS
     };
 
-    // deep yellow -> yellow-orange -> orange -> orange-red -> red -> deep red -> deep dark red -> darker reds -> ember
     static void ledRamp(float w, float& r, float& g, float& b) {
         static const float C[10][3] = {
             {1.00f, 0.72f, 0.00f}, {1.00f, 0.55f, 0.00f}, {1.00f, 0.38f, 0.00f},
@@ -112,7 +104,7 @@ struct SynTHBloKStereo : Module {
         b = C[i][2] + (C[i + 1][2] - C[i][2]) * f;
     }
 
-    inline void setParamLED(int baseId, float x) {   // blue -> yellow -> red with knob + CV position
+    inline void setParamLED(int baseId, float x) {
         float w = clamp(x, 0.f, 1.f);
         float blue   = clamp(1.f - (w * 2.f), 0.f, 1.f);
         float red    = clamp((w - 0.5f) * 2.f, 0.f, 1.f);
@@ -122,7 +114,7 @@ struct SynTHBloKStereo : Module {
         lights[baseId + 1].setSmoothBrightness(gg, 1);
         lights[baseId + 2].setSmoothBrightness(bb, 1);
     }
-    inline void setSignalLED(int baseId, float v) {   // signal polarity: orange = positive, blue = negative
+    inline void setSignalLED(int baseId, float v) {
         float n = clamp(v / 5.f, -1.f, 1.f);
         if (n < 0.f) {
             lights[baseId + 2].setSmoothBrightness(-n, 1);
@@ -160,9 +152,6 @@ struct SynTHBloKStereo : Module {
 
         float dt = args.sampleTime;
 
-        // ---------------------------------------------------------------------
-        // INPUT + MIX SYSTEM (PRE)
-        // ---------------------------------------------------------------------
         float in = inputs[MAIN_IN_INPUT].isConnected() ? inputs[MAIN_IN_INPUT].getVoltage() : 0.f;
 
         float dryL = in;
@@ -177,9 +166,6 @@ struct SynTHBloKStereo : Module {
             in = dryL * (1.f - mix) + in * mix;
         }
 
-        // ---------------------------------------------------------------------
-        // PARAMS + CV
-        // ---------------------------------------------------------------------
         float width = params[WIDTH_PARAM].getValue();
         if (inputs[WIDTH_CV_INPUT].isConnected())
             width += inputs[WIDTH_CV_INPUT].getVoltage() * 0.2f;
@@ -213,23 +199,18 @@ struct SynTHBloKStereo : Module {
         float outLevel = params[OUT_LEVEL_PARAM].getValue();
         outLevel = clamp(outLevel, 0.f, 2.f);
 
-        // ---------------------------------------------------------------------
-        // STEREO DSP CORE (DE‑METALLICIZED)
-        // ---------------------------------------------------------------------
         modPhase += 0.3f * dt;
         if (modPhase > 1.f) modPhase -= 1.f;
         float mod = sinf(2.f * M_PI * modPhase);
 
         float x = in;
 
-        // Softer all‑pass feedback to reduce metallic ringing
         float ap1Out = x + 0.45f * ap1;
         ap1 = x - 0.45f * ap1Out;
 
         float ap2Out = ap1Out + 0.35f * ap2;
         ap2 = ap1Out - 0.35f * ap2Out;
 
-        // Shorter, gentler micro‑delay to avoid comb‑metallic tone
         float delay = 0.0003f + 0.0002f * mod;
         dBuf[dIdx] = ap2Out;
         int tap = dIdx - (int)(delay / dt);
@@ -240,7 +221,6 @@ struct SynTHBloKStereo : Module {
         float S = dOut * 0.6f;
         float M = in;
 
-        // WIDTH
         float fcLow = 200.f;
         float cLowW = expf(-2.f * M_PI * fcLow * dt);
         sLow = (1.f - cLowW) * S + cLowW * sLow;
@@ -252,7 +232,6 @@ struct SynTHBloKStereo : Module {
 
         S = sLow * widthLow + sHigh * widthHigh;
 
-        // TRANSIENT SHAPING
         float atkMs = 2.0f, relMs = 80.0f;
         float atk = expf(-1.f / (0.001f * atkMs / dt));
         float rel = expf(-1.f / (0.001f * relMs / dt));
@@ -274,18 +253,16 @@ struct SynTHBloKStereo : Module {
         M += transM * (midTransGain  - 1.f);
         S += transS * (sideTransGain - 1.f);
 
-        // HARMONICS (tamed to avoid metallic fizz)
         float fcHF = 4000.f;
         float cHF = expf(-2.f * M_PI * fcHF * dt);
         sHF = (1.f - cHF) * S + cHF * sHF;
         float sHFband = S - sHF;
 
-        float harmAmt = air * 0.15f;          // was 0.25f
-        float sSat = tanhf(sHFband * 2.2f);   // was * 4.f
+        float harmAmt = air * 0.15f;
+        float sSat = tanhf(sHFband * 2.2f);
         S += sSat * harmAmt;
 
-        // MICRO DELAY SPREAD (shorter to reduce combing)
-        float spreadMs = 0.8f + normW * 1.0f;   // was 1.5f + normW * 1.5f
+        float spreadMs = 0.8f + normW * 1.0f;
         int desiredSamples = (int)(spreadMs * 0.001f / dt + 0.5f);
         desiredSamples = clamp(desiredSamples, 1, 255);
         sDelaySamples = desiredSamples;
@@ -298,11 +275,9 @@ struct SynTHBloKStereo : Module {
         float spreadMix = 0.15f + 0.35f * normW;
         S = S * (1.f - spreadMix) + sDelayed * spreadMix;
 
-        // BACK TO L/R
         float L = M + S;
         float R = M - S;
 
-        // TILT
         float fcTilt = 1600.f;
         float cTilt = expf(-2.f * M_PI * fcTilt * dt);
 
@@ -316,7 +291,6 @@ struct SynTHBloKStereo : Module {
         L = lpL * (1.f - tiltGain) + hpL * (1.f + tiltGain);
         R = lpR * (1.f - tiltGain) + hpR * (1.f + tiltGain);
 
-        // DE-HARSH
         float fcDeq = 4000.f;
         float cDeq = expf(-2.f * M_PI * fcDeq * dt);
 
@@ -330,7 +304,6 @@ struct SynTHBloKStereo : Module {
         L -= harshL * deqAmt;
         R -= harshR * deqAmt;
 
-        // AIR
         float airFreq = 12000.f;
         float cAir = expf(-2.f * M_PI * airFreq * dt);
 
@@ -343,7 +316,6 @@ struct SynTHBloKStereo : Module {
         L += (L - airL) * airAmt + excite * (L - airL);
         R += (R - airR) * airAmt + excite * (R - airR);
 
-        // GLUE COMP
         float detector = fabsf(0.5f * (L + R));
         float atkComp = 0.001f;
         float relComp = 0.050f;
@@ -372,7 +344,6 @@ struct SynTHBloKStereo : Module {
         L *= makeup;
         R *= makeup;
 
-        // PUNCH
         float atkPunch = 0.0005f;
         float relPunch = 0.02f;
 
@@ -392,7 +363,6 @@ struct SynTHBloKStereo : Module {
         L += transientL * punch;
         R += transientR * punch;
 
-        // CLIP
         float drive = 1.f + clip * 3.f;
         float asym = 0.02f * clip;
 
@@ -402,7 +372,6 @@ struct SynTHBloKStereo : Module {
         L = satL;
         R = satR;
 
-        // LOW MONO + HF WIDEN
         float lowCut = 120.f;
         float cLow = expf(-2.f * M_PI * lowCut * dt);
 
@@ -418,7 +387,6 @@ struct SynTHBloKStereo : Module {
         L += highLL * (widenHF - 1.f);
         R += highRR * (widenHF - 1.f);
 
-        // M/S LIMITER
         float mLim = 0.5f * (L + R);
         float sLim = 0.5f * (L - R);
         float peakMS = fmaxf(fabsf(mLim), fabsf(sLim));
@@ -430,7 +398,6 @@ struct SynTHBloKStereo : Module {
             sLim *= g;
         }
 
-        // --- WET/DRY MIX ---
         if (mixMode == 0) {
             L = dryL * (1.f - mix) + L * mix;
             R = dryR * (1.f - mix) + R * mix;
@@ -440,26 +407,17 @@ struct SynTHBloKStereo : Module {
             R = R * mix + dryR * (1.f - mix);
         }
 
-        // ---------------------------------------------------------------------
-        // MIX SYSTEM (POST)
-        // ---------------------------------------------------------------------
         if (mixMode == 1) {
             L = dryL * (1.f - mix) + L * mix;
             R = dryR * (1.f - mix) + R * mix;
         }
 
-        // ---------------------------------------------------------------------
-        // OUTPUT
-        // ---------------------------------------------------------------------
         L *= outLevel;
         R *= outLevel;
 
         outputs[L_OUT_OUTPUT].setVoltage(L);
         outputs[R_OUT_OUTPUT].setVoltage(R);
 
-        // ---------------------------------------------------------------------
-        // FFT ACCUMULATION (isolated)
-        // ---------------------------------------------------------------------
         bool hasAudioSource =
             inputs[MAIN_IN_INPUT].isConnected() &&
             fabsf(in) > 1e-6f;
@@ -491,9 +449,6 @@ struct SynTHBloKStereo : Module {
             }
         }
 
-        // ---------------------------------------------------------------------
-        // LED / HALO MOD LOGIC
-        // ---------------------------------------------------------------------
         float widthKnob  = params[WIDTH_PARAM].getValue();
         float tiltKnob   = params[TILT_PARAM].getValue();
         float airKnob    = params[AIR_PARAM].getValue();
@@ -524,7 +479,7 @@ struct SynTHBloKStereo : Module {
         lights[PUNCH_LIGHT].setBrightness(bp);
         lights[CLIP_LIGHT].setBrightness(bc);
         lights[OUT_LIGHT].setBrightness(bo);
-        {   // tiny LEDs: knob (+CV) position and jack signal
+        {
             const float kv[7] = {bw, bt, ba, bg, bp, bc, bo};
             for (int i = 0; i < 7; i++) setParamLED(KNOB_LED + i * 3, kv[i]);
             setSignalLED(IO_LED + 0 * 3, in);
@@ -532,18 +487,12 @@ struct SynTHBloKStereo : Module {
             setSignalLED(IO_LED + 3 * 3, R);
         }
 
-        // ---------------------------------------------------------------------
-        // INTERNAL BUS ISOLATION (Stereo)
-        // ---------------------------------------------------------------------
         localBusStereo.L[0] = L;
         localBusStereo.R[0] = R;
     }
 
 };
 
-// -----------------------------------------------------------------------------
-// HYBRID STEREO ANALYZER — A1 WARM ANALOG (FINAL CLEAN VERSION)
-// -----------------------------------------------------------------------------
 struct HybridStereoAnalyzer : TransparentWidget {
     SynTHBloKStereo* module = nullptr;
 
@@ -566,9 +515,6 @@ struct HybridStereoAnalyzer : TransparentWidget {
         return nvgRGBA(0, 0, 0, 140);
     }
 
-    // -------------------------------------------------------------------------
-    // TOP (50%): BALANCE + WIDTH
-    // -------------------------------------------------------------------------
     void drawVectorscope(const DrawArgs& args) {
         NVGcontext* vg = args.vg;
 
@@ -577,7 +523,6 @@ struct HybridStereoAnalyzer : TransparentWidget {
         float pad = 3.f;
         float innerW = w - pad * 2.f;
 
-        // Background (rounded)
         nvgBeginPath(vg);
         nvgRoundedRect(vg, pad, 0, innerW, h, 3.f);
         nvgFillColor(vg, bg());
@@ -593,11 +538,9 @@ struct HybridStereoAnalyzer : TransparentWidget {
 
         float S = 0.5f * (L - R);
 
-        // BALANCE
         float balY = h * 0.08f;
         float balH = h * 0.45f;
 
-        // Center line
         nvgBeginPath(vg);
         nvgMoveTo(vg, pad + innerW * 0.5f, balY);
         nvgLineTo(vg, pad + innerW * 0.5f, balY + balH);
@@ -605,7 +548,6 @@ struct HybridStereoAnalyzer : TransparentWidget {
         nvgStrokeWidth(vg, 1.2f);
         nvgStroke(vg);
 
-        // Balance bar
         float bal = clamp((L - R) * 0.5f, -1.f, 1.f);
         float balX = pad + (bal * 0.5f + 0.5f) * innerW;
 
@@ -614,7 +556,6 @@ struct HybridStereoAnalyzer : TransparentWidget {
         nvgFillColor(vg, nvgRGBA(255, 180, 80, 230));
         nvgFill(vg);
 
-        // WIDTH
         float widY = h * 0.60f;
         float widH = h * 0.30f;
 
@@ -632,9 +573,6 @@ struct HybridStereoAnalyzer : TransparentWidget {
         nvgFill(vg);
     }
 
-    // -------------------------------------------------------------------------
-    // CORRELATION (15%)
-    // -------------------------------------------------------------------------
     void drawCorrelation(const DrawArgs& args, float corr) {
         NVGcontext* vg = args.vg;
 
@@ -645,7 +583,6 @@ struct HybridStereoAnalyzer : TransparentWidget {
         float y0 = box.size.y * 0.50f;
         float h  = box.size.y * 0.15f;
 
-        // Background (rounded)
         nvgBeginPath(vg);
         nvgRoundedRect(vg, pad, y0, innerW, h, 3.f);
         nvgFillColor(vg, bg());
@@ -665,9 +602,6 @@ struct HybridStereoAnalyzer : TransparentWidget {
         nvgFill(vg);
     }
 
-    // -------------------------------------------------------------------------
-    // MID / SIDE (20%)
-    // -------------------------------------------------------------------------
     void drawMidSide(const DrawArgs& args, float M, float S) {
         NVGcontext* vg = args.vg;
 
@@ -683,33 +617,27 @@ struct HybridStereoAnalyzer : TransparentWidget {
         float mH = clamp(fabsf(M), 0.f, 1.f) * h;
         float sH = clamp(fabsf(S), 0.f, 1.f) * h;
 
-        // Mid background (rounded)
         nvgBeginPath(vg);
         nvgRoundedRect(vg, pad, y0, half - 2, h, 3.f);
         nvgFillColor(vg, bg());
         nvgFill(vg);
 
-        // Side background (rounded)
         nvgBeginPath(vg);
         nvgRoundedRect(vg, pad + half + 2, y0, half - 2, h, 3.f);
         nvgFillColor(vg, bg());
         nvgFill(vg);
 
-        // Mid bar
         nvgBeginPath(vg);
         nvgRect(vg, pad, y0 + (h - mH), half - 2, mH);
         nvgFillColor(vg, nvgRGBA(120, 180, 255, 200));
         nvgFill(vg);
 
-        // Side bar
         nvgBeginPath(vg);
         nvgRect(vg, pad + half + 2, y0 + (h - sH), half - 2, sH);
         nvgFillColor(vg, nvgRGBA(255, 150, 80, 200));
         nvgFill(vg);
     }
-// -------------------------------------------------------------------------
-// TILT (15%)
-// -------------------------------------------------------------------------
+
 void drawTilt(const DrawArgs& args, float tilt) {
     NVGcontext* vg = args.vg;
 
@@ -720,41 +648,32 @@ void drawTilt(const DrawArgs& args, float tilt) {
     float y0 = box.size.y * 0.80f;
     float h  = box.size.y * 0.10f;
 
-    // Background (rounded)
     nvgBeginPath(vg);
     nvgRoundedRect(vg, pad, y0, innerW, h, 3.f);
     nvgFillColor(vg, bg());
     nvgFill(vg);
 
-    // ---------------------------------------------------------
-    // WIDTH-STYLE TILT BAR (centered, expands left/right)
-    // ---------------------------------------------------------
-// clamp tilt (-1 to +1)
 float t = clamp(tilt, -1.f, 1.f);
 
-// center of the tilt section (LOWERED)
 float cx = pad + innerW * 0.5f;
-float cy = y0 + h * 0.78f;   // ← LOWER BAR POSITION (0.70–0.85 works great)
+float cy = y0 + h * 0.78f;
 
-// max bar half-length
 float maxLen = innerW * 0.45f;
 
-// bar length (always positive)
 float len = maxLen * fabsf(t);
 
-// compute endpoints based on direction
 float x1, x2;
 
 if (t >= 0.f) {
-    // tilt RIGHT → bar grows right from center
+
     x1 = cx;
     x2 = cx + len;
 } else {
-    // tilt LEFT → bar grows left from center
+
     x1 = cx - len;
     x2 = cx;
 }
-    // background reference line (full width, subtle)
+
     nvgBeginPath(vg);
     nvgMoveTo(vg, pad, cy);
     nvgLineTo(vg, pad + innerW, cy);
@@ -763,7 +682,6 @@ if (t >= 0.f) {
     nvgLineCap(vg, NVG_ROUND);
     nvgStroke(vg);
 
-    // active bar (tilt amount)
     nvgBeginPath(vg);
     nvgMoveTo(vg, x1, cy);
     nvgLineTo(vg, x2, cy);
@@ -773,9 +691,6 @@ if (t >= 0.f) {
     nvgStroke(vg);
 }
 
-    // -------------------------------------------------------------------------
-    // MASTER DRAW
-    // -------------------------------------------------------------------------
    void draw(const DrawArgs& args) override {
     if (!module)
         return;
@@ -784,9 +699,6 @@ if (t >= 0.f) {
     float w = box.size.x;
     float h = box.size.y;
 
-    // ---------------------------------------------------------
-    // BEZEL (rounded corners + warm border)
-    // ---------------------------------------------------------
     nvgBeginPath(vg);
     nvgRoundedRect(vg, 0.f, 0.f, w, h, 6.f);
     nvgFillColor(vg, nvgRGBA(0, 0, 0, 140));
@@ -804,28 +716,19 @@ if (t >= 0.f) {
     nvgStrokeWidth(vg, 0.8f);
     nvgStroke(vg);
 
-    // ---------------------------------------------------------
-    // CLIP INTERNAL DRAWING (Rack-safe)
-    // ---------------------------------------------------------
-    nvgSave(vg); // SCISSOR SAVE
+    nvgSave(vg);
     nvgIntersectScissor(vg, 2.f, 2.f, w - 4.f, h - 4.f);
 
-    // ---------------------------------------------------------
-    // SCALE INTERNAL CONTENT (makes whole analyzer smaller)
-    // ---------------------------------------------------------
     float scaleX = 1.0f;
     float scaleY = 0.80f;
 
     float offsetX = (1.f - scaleX) * 0.5f * w;
     float offsetY = (1.f - scaleY) * 0.5f * h;
 
-    nvgSave(vg);  // SCALE SAVE
+    nvgSave(vg);
     nvgTranslate(vg, offsetX, offsetY);
     nvgScale(vg, scaleX, scaleY);
 
-    // ---------------------------------------------------------
-    // INTERNAL DRAW
-    // ---------------------------------------------------------
     float L = module->localBusStereo.L[0];
     float R = module->localBusStereo.R[0];
 
@@ -842,14 +745,11 @@ if (t >= 0.f) {
     drawMidSide(args, M, S);
     drawTilt(args, module->params[SynTHBloKStereo::TILT_PARAM].getValue());
 
-    nvgRestore(vg);   // SCALE RESTORE
-    nvgRestore(vg);   // SCISSOR RESTORE
+    nvgRestore(vg);
+    nvgRestore(vg);
 }
 };
 
-// -----------------------------------------------------------------------------
-// Halo Light (unchanged)
-// -----------------------------------------------------------------------------
 struct HaloLight : app::ModuleLightWidget {
     HaloLight() {
         box.size = Vec(28.f, 28.f);
@@ -944,17 +844,11 @@ struct HaloLight : app::ModuleLightWidget {
     }
 };
 
-// -----------------------------------------------------------------------------
-// Widget
-// -----------------------------------------------------------------------------
-namespace {   // POLISH LOOK (Dec 16 2026, approved mock-up; mocks/POLISH_STANDARD.md)
+namespace {
 
-// ---- POLISH LOOK parts (local copies of PolishTheme.hpp's PTOutPlate / PTTitle and the knob value ring) ----
-// Knob value ring (NztGrayKnob's ring: same radius, width and panel-ring lookup), grey track, orange value.
 template <int K>
 struct PolGK : nztgk::GrayKnob<K> {
-    // tick-only panels (nztgk::ringTickOnly): GrayKnob's scan runs in onAdd, before the widget knows its model, so a knob
-    // without a panel ring (MORPH FILTER's MIX trimpot) never got its ring; look again once the model is known.
+
     bool polTickChecked = false;
     void draw(const widget::Widget::DrawArgs& args) override {
         nztgk::GrayKnob<K>::draw(args);
@@ -978,21 +872,21 @@ struct PolGK : nztgk::GrayKnob<K> {
         nvgStrokeWidth(args.vg, this->ringW);
         nvgBeginPath(args.vg);
         nvgArc(args.vg, cx, cy, this->ringR, a0, a1, NVG_CW);
-        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));   // neutral track
+        nztStrokeColorMapped(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));
         nvgStroke(args.vg);
         if (v > 0.001f) {
             nvgBeginPath(args.vg);
             nvgArc(args.vg, cx, cy, this->ringR, a0, a0 + (a1 - a0) * v, NVG_CW);
-            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));   // the value
+            nvgStrokeColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));
             nvgStroke(args.vg);
         }
     }
 };
-// The house output plate: tonal lift + a SOLID orange edge (JACK RINGS + OUT PLATE rule, Dec 16 2026 21:44).
+
 struct PolOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -1009,12 +903,10 @@ inline NztOutPlate* polOutPlate(app::ModuleWidget* mw, float x0, float y0, float
     return p;
 }
 
-// The header title, narrow-module form (POLISH_STANDARD TITLE rule): the name in white bold centred (shrunk only if it would
-// crowd a screw spot: 38 px each side), the description small and grey, centred on a second line under it.
 struct PolTitleN : TransparentWidget {
     const char* name = "";
     const char* desc = "";
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, name, desc);
     }
     static PolTitleN* create(app::ModuleWidget* mw, const char* name, const char* desc) {
@@ -1025,7 +917,7 @@ struct PolTitleN : TransparentWidget {
         return t;
     }
 };
-} // namespace
+}
 
 struct SynTHBloKStereoWidget : ModuleWidget {
     SynTHBloKStereoWidget(SynTHBloKStereo* module) {
@@ -1034,12 +926,11 @@ struct SynTHBloKStereoWidget : ModuleWidget {
 
         using namespace rack::componentlibrary;
 
-        // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
-        addLightSwap(this, "res/SynTHBloKStereo.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
-        PolTitleN::create(this, "STEREO PHASER", "WIDTH \xC2\xB7 TILT \xC2\xB7 GLUE \xC2\xB7 CLIP");   // POLISH LOOK: the header title (narrow form; was baked into the SVG)
-        polOutPlate(this, 36.4f, 108.9f, 57.6f, 122.3f);   // audio outs L / R (polish Nov 29 2026)
+        addLightSwap(this, "res/SynTHBloKStereo.svg");
+        PolTitleN::create(this, "STEREO PHASER", "WIDTH \xC2\xB7 TILT \xC2\xB7 GLUE \xC2\xB7 CLIP");
+        polOutPlate(this, 36.4f, 108.9f, 57.6f, 122.3f);
 
 addParam(createParamCentered<PolGK<0>>(mm2px(Vec(47.f, 99.0f)), module, SynTHBloKStereo::MIX_PARAM));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(9.004f, 18.770f)), module, SynTHBloKStereo::MAIN_IN_INPUT));
@@ -1067,8 +958,6 @@ addParam(createParamCentered<PolGK<2>>(mm2px(Vec(30.48f, 99.0f)), module, SynTHB
 addOutput(createOutputCentered<BlackJack>(mm2px(Vec(42.f, 113.6f)), module, SynTHBloKStereo::L_OUT_OUTPUT));
 addOutput(createOutputCentered<BlackJack>(mm2px(Vec(52.f, 113.6f)), module, SynTHBloKStereo::R_OUT_OUTPUT));
 
-
-// tiny knob LEDs (position + CV) and jack signal LEDs
 addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(9.004f, 46.7f)), module, SynTHBloKStereo::KNOB_LED + 1 * 3));
 addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(30.48f, 47.3f)), module, SynTHBloKStereo::KNOB_LED + 0 * 3));
 addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(51.426f, 46.7f)), module, SynTHBloKStereo::KNOB_LED + 2 * 3));
@@ -1088,7 +977,7 @@ addChild(analyzer);
 }
 
     }
-    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }
 };
 
 Model* modelSynTHBloKStereo =

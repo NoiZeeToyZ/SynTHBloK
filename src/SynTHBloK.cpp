@@ -5,17 +5,10 @@
 #include "SynTHBloKFXModule.hpp"
 #include "SynTHBloKMix24.hpp"
 #include "QuadCore.hpp"
-#include "BoldFont.hpp"   // POLISH LOOK: the bold header title
+#include "BoldFont.hpp"
 
-// ---- POLISH LOOK (Dec 16 2026, Nick's approved mock-up mocks/Quad_polish_v1, rules mocks/POLISH_STANDARD.md): one accent
-// #ff7a00 for lit / on things and the knob value arcs, everything else neutral grey, no frames; the one-line header title.
-// Local copies of PolishTheme.hpp's parts (that header needs the MTX UI headers), so the shared headers stay as they are.
-// Jack rings keep RingPort's colouring (src/JackRings.hpp: audio out orange, audio in gold, the rest grey). ----
 namespace {
-// GrayKnob (same knob, same ring found from the panel's orange circle / tick-only ring), its value ring drawn on a NEUTRAL
-// dim track (was dim orange): grey all round, orange from the minimum up to the value.
-// The "tick-only" ring (NztGrayKnob.hpp's ringTickOnly modules: a thin ring just outside the knob) is looked up here once
-// the module widget knows its model: GrayKnob looks while the widget is still being built, before Rack sets the model.
+
 template <int K>
 struct PLKnob : nztgk::GrayKnob<K> {
     bool plTickTried = false;
@@ -60,8 +53,6 @@ using PLK_S = PLKnob<1>;
 using PLK_M = PLKnob<2>;
 using PLK_MSnap = PLSnapKnob<2>;
 
-// An RGB status LED (same light ids) in the one orange: brightness = its knob's value (paramId set) or the brightest of
-// its three channels; a neutral light-grey lens while off (and in the module browser's preview).
 struct PLValueLight : GrayModuleLightWidget {
     int paramId = -1;
     PLValueLight() {
@@ -80,7 +71,7 @@ struct PLValueLight : GrayModuleLightWidget {
         setBrightnesses({b});
     }
 };
-// A light of the given diameter, centred on posPx (a fresh widget's box is infinite, so the size is set before centring).
+
 template <class W>
 inline W* plLight(Vec posPx, float dMm, engine::Module* m, int firstLightId) {
     W* l = createWidget<W>(Vec(0.f, 0.f));
@@ -95,7 +86,7 @@ inline PLValueLight* plValueLight(Vec posMm, float dMm, engine::Module* m, int f
     l->paramId = paramId;
     return l;
 }
-// A single-colour status light (was red / green / yellow): orange when lit, a dark grey lens when off.
+
 struct PLOrangeLight : GrayModuleLightWidget {
     PLOrangeLight() {
         bgColor = nvgRGB(0x3a, 0x3a, 0x3d);
@@ -103,12 +94,10 @@ struct PLOrangeLight : GrayModuleLightWidget {
     }
 };
 
-// The house output plate: tonal lift + a SOLID orange 0.3 mm edge (Nick, Dec 16 2026 21:44). Still an NztOutPlate, so
-// the LIGHT PANEL swap keeps switching it.
 struct PLOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);   // (Dec 17 2026) light face: the dark plate of mock A
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -125,37 +114,31 @@ inline PLOutPlate* plOutPlate(app::ModuleWidget* mw, float x0, float y0, float x
     return p;
 }
 
-// The header title (approved 21:17). One line (PolishTheme.hpp's PTTitle): the name in white bold at x 11.5 mm, then a
-// small grey spaced description on the same baseline. Narrow form (`narrow`): the name centred on the panel, the
-// description centred on a small second line under it (POLISH_STANDARD TITLE rule for narrow modules).
 struct PLTitle : TransparentWidget {
     const char* name = "";
     const char* desc = "";
     bool narrow = false;
-    float nameSize = 13.2f, nameLs = 2.6f, nameBase = 12.3f;   // narrow form: SVG font size, spacing, baseline (px)
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    float nameSize = 13.2f, nameLs = 2.6f, nameBase = 12.3f;
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, name, desc);
     }
-    static PLTitle* create(const char* name, const char* desc) {   // one line, at mm (11.5, 0)
+    static PLTitle* create(const char* name, const char* desc) {
         PLTitle* t = createWidget<PLTitle>(mm2px(Vec(11.5f, 0.f)));
         t->box.size = mm2px(Vec(130.f, 7.f));
         t->name = name; t->desc = desc;
         return t;
     }
-    static PLTitle* createNarrow(float panelWmm, const char* name, const char* desc) {   // centred, two lines
+    static PLTitle* createNarrow(float panelWmm, const char* name, const char* desc) {
         PLTitle* t = createWidget<PLTitle>(Vec(0.f, 0.f));
         t->box.size = Vec(mm2px(panelWmm), mm2px(7.f));
         t->name = name; t->desc = desc; t->narrow = true;
         return t;
     }
 };
-} // namespace
+}
 
-// ---- POLISH LOOK: QUAD's parts. QuadCore.hpp (shared with MTX QUAD) stays as it is: after addQuadControls() this
-// module swaps its own copies in, same place, same module / param / light ids, in the neutral look (as MTX QUAD's
-// pqPolishQuad). ----
 namespace {
-// The CLOCK screen (ClockDisplay): near-black, light grey value, grey BPM / EXT, no frame.
+
 struct PLClockDisplay : TransparentWidget {
     SynTHBloK* module = NULL;
     void draw(const DrawArgs& args) override {
@@ -184,7 +167,7 @@ struct PLClockDisplay : TransparentWidget {
         nvgText(vg, w - 2.5f, h * 0.5f + 0.5f, ext ? "EXT" : "BPM", NULL);
     }
 };
-// The voice count (MainVoiceCountDisplay): neutral, no frame.
+
 struct PLVoiceDisplay : TransparentWidget {
     SynTHBloK* module = NULL;
     void draw(const DrawArgs& args) override {
@@ -224,22 +207,20 @@ inline void plPolishQuad(app::ModuleWidget* mw) {
         else if (MainVoiceCountDisplay* vd = dynamic_cast<MainVoiceCountDisplay*>(w)) {
             PLVoiceDisplay* n = new PLVoiceDisplay; n->module = vd->module; n->box = vd->box; swap(vd, n);
         }
-        else if (SmallLight<GreenLight>* gl = dynamic_cast<SmallLight<GreenLight>*>(w)) {   // VOICE: orange (was green)
+        else if (SmallLight<GreenLight>* gl = dynamic_cast<SmallLight<GreenLight>*>(w)) {
             PLOrangeLight* n = plLight<PLOrangeLight>(gl->box.getCenter(), 2.176f, gl->module, gl->firstLightId);
             swap(gl, n);
         }
-        else if (MicroLight<RedGreenBlueLight>* ml = dynamic_cast<MicroLight<RedGreenBlueLight>*>(w)) {   // filter / ADSR stage LEDs
+        else if (MicroLight<RedGreenBlueLight>* ml = dynamic_cast<MicroLight<RedGreenBlueLight>*>(w)) {
             swap(ml, plLight<PLValueLight>(ml->box.getCenter(), 0.9f, ml->module, ml->firstLightId));
         }
-        else if (NztOutPlate* p = dynamic_cast<NztOutPlate*>(w)) {   // L OUT R plate: solid orange edge
+        else if (NztOutPlate* p = dynamic_cast<NztOutPlate*>(w)) {
             PLOutPlate* n = new PLOutPlate; n->box = p->box; n->lift = p->lift; n->light = p->light; swap(p, n);
         }
-        else if (plSwapKnob<0>(mw, w) || plSwapKnob<1>(mw, w) || plSwapKnob<2>(mw, w)) {}   // value rings on a neutral track
-        // (jack rings keep their audio colours: Nick, Dec 16 2026 21:44)
+        else if (plSwapKnob<0>(mw, w) || plSwapKnob<1>(mw, w) || plSwapKnob<2>(mw, w)) {}
+
     }
-    // JACK COLUMNS (Nick, Dec 17 2026, mock-up mocks/Quad_jacks_polish_v1): one IN column (x 118 mm) and one OUT
-    // column (x 132 mm), 11 rows from the clock row (12.8 mm) to the main L/R row (116.4 mm). Same port ids; the
-    // jacks are only re-centred (QuadCore.hpp, shared with MTX QUAD, stays as it is).
+
     static const int INS[11] = {SynTHBloK::CLOCK_IN_INPUT, SynTHBloK::RESET_INPUT, SynTHBloK::VOCT_INPUT,
         SynTHBloK::PWM_CV_INPUT, SynTHBloK::FM_CV_INPUT, SynTHBloK::CUT_CV_INPUT, SynTHBloK::MOD_CV_INPUT,
         SynTHBloK::VCA_CV_INPUT, SynTHBloK::EG_INPUT, SynTHBloK::FLT_INPUT, SynTHBloK::VCA_IN_INPUT};
@@ -259,8 +240,7 @@ inline void plPolishQuad(app::ModuleWidget* mw) {
         }
     }
 }
-} // namespace
-
+}
 
 struct SynTHBloKWidget : ModuleWidget {
     SynTHBloKWidget(SynTHBloK* module) {
@@ -269,17 +249,16 @@ struct SynTHBloKWidget : ModuleWidget {
 
         using namespace rack::componentlibrary;
 
-        // Panel polish (Nov 29 2026): VCV screw spots + NoiZee ToYz lettering on the bottom rail
         addStdScrews(this);
         addNztFooter(this);
-        addLightSwap(this, "res/SynTHBloK.svg");   // LIGHT PANEL (Dec 5 2026): the menu's light face
-        addChild(PLTitle::create("QUAD", "QUAD OSCILLATOR SYNTH"));   // POLISH LOOK: the one-line header title (was in the panel SVG)
+        addLightSwap(this, "res/SynTHBloK.svg");
+        addChild(PLTitle::create("QUAD", "QUAD OSCILLATOR SYNTH"));
 
         addQuadControls(this, module, 0.f);
-        plPolishQuad(this);   // POLISH LOOK: QUAD's screens, LEDs, value rings and output plate in the neutral look
+        plPolishQuad(this);
     }
     void appendContextMenu(Menu* menu) override {
-        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
+        addLightMenu(menu, module);
         if (auto* m = dynamic_cast<SynTHBloK*>(module)) addQuadMenu(menu, m);
     }
 };

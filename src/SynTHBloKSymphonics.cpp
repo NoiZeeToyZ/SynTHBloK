@@ -1,24 +1,16 @@
-// SYMPHONICS (Nov 12 2026, docs/symphonics.md): a 4-voice orchestral layer, CV only. Contrabass, cello, viola and violin
-// follow the song's chords with real voice leading (src/Symphonics_dsp.hpp: registers, no crossing, no parallel fifths /
-// octaves, the violin moving against the bass) and play them in one of three styles: ADAGIO (legato, slow swells),
-// SPICCATO (driving 8th pulses on cello + viola over a held bass and a slow violin), STABS (marcato hits).
-// Harmony: RANDROYD writes the song's four chords into it (data "chords", pitch classes, root first) and the Composer
-// conducts it over SongLink like any MTX module (its pattern = the chord: 1-4, 5-7 the same chords again, 8 a rest).
-// Patched ROOT (1V/oct) + CHORD (0-10 V: min maj m7 7 maj7 sus2 sus4 power) override that. Outputs: 4-channel poly
-// PITCH / GATE / EXPRESSION (0-10 V swell, e.g. into POLY's VCA CV) and the contrabass alone (BASS pitch + gate).
 #include "plugin.hpp"
 #include "SongLink.hpp"
 #include "OledUi.hpp"
 #include "Symphonics_dsp.hpp"
-#include "Matrix8_ui.hpp"   // POLISH LOOK: PolishTheme.hpp builds on its parts
-#include "JackLed.hpp"     // POLISH LOOK: (PolishTheme.hpp needs it; unused here)
-#include "BoldFont.hpp"    // POLISH LOOK: the bold header title
+#include "Matrix8_ui.hpp"
+#include "JackLed.hpp"
+#include "BoldFont.hpp"
 
 namespace {
 
 static const char* const kStyleName[3] = {"ADAGIO", "SPICCATO", "STABS"};
 static const char* const kNote[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-// CHORD input qualities (0-10 V in 8 steps): intervals above the root
+
 static const int kQual[8][4] = {{0, 3, 7, -1}, {0, 4, 7, -1}, {0, 3, 7, 10}, {0, 4, 7, 10}, {0, 4, 7, 11}, {0, 2, 7, -1}, {0, 5, 7, -1}, {0, 7, -1, -1}};
 
 struct Symphonics : Module, songlink::Member {
@@ -27,24 +19,24 @@ struct Symphonics : Module, songlink::Member {
     enum OutputId { PITCH_OUTPUT, GATE_OUTPUT, EXPR_OUTPUT, BASS_PITCH_OUTPUT, BASS_GATE_OUTPUT, NUM_OUTPUTS };
 
     symph::Engine eng;
-    std::vector<int> chords[4];   // RANDROYD's chords (pitch classes, root first)
-    int curPat = 0;               // the Composer's pattern: 0-3 / 4-6 chords, 7 a rest
+    std::vector<int> chords[4];
+    int curPat = 0;
     bool chordDirty = true;
-    int inRoot = -1, inQual = -1; // the ROOT / CHORD inputs' last chord
+    int inRoot = -1, inQual = -1;
     dsp::SchmittTrigger clkTrig, rstTrig;
-    int step = -1;                // 16th in the bar
+    int step = -1;
     float sinceClock = 10.f, period = 0.125f;
     float gateLeft[4] = {0, 0, 0, 0};
     float expr[4] = {0, 0, 0, 0}, exprTarget[4] = {0, 0, 0, 0};
-    bool chordStep = false;       // the chord changed on this step (a retrigger for legato voices)
-    float retrig = 0.f;           // a 2 ms gap in held gates on a chord change, so envelopes restart
+    bool chordStep = false;
+    float retrig = 0.f;
     uint32_t rng = 12345u;
     float rnd01() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.f; }
 
     Symphonics() {
         config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, 0);
         songlink::join(this, this, "SYMPH", 8, false);
-        songFollowSetup(CLOCK_INPUT, -1);   // SONG CLOCK: a COMPOSER steps / runs it while CLOCK is unpatched
+        songFollowSetup(CLOCK_INPUT, -1);
         configSwitch(STYLE_PARAM, 0.f, 2.f, 0.f, "Style", {"Adagio (legato swells)", "Spiccato (driving pulses)", "Stabs (marcato hits)"});
         configParam(SPREAD_PARAM, 0.f, 1.f, 0.4f, "Spread (how high the violin sits)", "%", 0.f, 100.f);
         configParam(MOTION_PARAM, 0.f, 1.f, 0.3f, "Motion (how far the inner voices move)", "%", 0.f, 100.f);
@@ -59,7 +51,7 @@ struct Symphonics : Module, songlink::Member {
         configOutput(EXPR_OUTPUT, "Expression (4 channels, 0-10 V: bow / breath swell)");
         configOutput(BASS_PITCH_OUTPUT, "Contrabass pitch (1V/oct)");
         configOutput(BASS_GATE_OUTPUT, "Contrabass gate");
-        chords[0] = {2, 5, 9}; chords[1] = {10, 2, 5}; chords[2] = {5, 9, 0}; chords[3] = {0, 4, 7};   // Dm Bb F C until told
+        chords[0] = {2, 5, 9}; chords[1] = {10, 2, 5}; chords[2] = {5, 9, 0}; chords[3] = {0, 4, 7};
     }
     ~Symphonics() { songlink::leave(this); }
 
@@ -73,7 +65,6 @@ struct Symphonics : Module, songlink::Member {
     }
     bool resting() { return (curPat == 7 && !inputs[ROOT_INPUT].isConnected()) || songMuted.load(); }
 
-    // the chord now: from the ROOT / CHORD inputs when patched, else RANDROYD's chord for the Composer's pattern
     std::vector<int> chordNow() {
         if (inputs[ROOT_INPUT].isConnected()) {
             int r = ((int) std::round(inputs[ROOT_INPUT].getVoltage() * 12.f) % 12 + 12) % 12;
@@ -88,7 +79,7 @@ struct Symphonics : Module, songlink::Member {
     void process(const ProcessArgs& args) override {
         const float dt = args.sampleTime;
         songPoll(dt);
-        // a patched ROOT / CHORD that changed is a new chord
+
         if (inputs[ROOT_INPUT].isConnected()) {
             int r = ((int) std::round(inputs[ROOT_INPUT].getVoltage() * 12.f) % 12 + 12) % 12;
             int q = clamp((int) (inputs[CHORD_INPUT].getVoltage() * 0.8f), 0, 7);
@@ -105,7 +96,7 @@ struct Symphonics : Module, songlink::Member {
             step = (step + 1) % 16;
             chordStep = false;
             if (chordDirty && !resting()) {
-                // MOTION and SPREAD shape the solve: the violin's target register and how much the inner voices may move
+
                 eng.spread = params[SPREAD_PARAM].getValue();
                 eng.motion = params[MOTION_PARAM].getValue();
                 eng.chord(chordNow(), params[CHAOS_PARAM].getValue(), rnd01());
@@ -121,14 +112,14 @@ struct Symphonics : Module, songlink::Member {
                 if (gate[i]) gateLeft[i] = frac[i] >= 1.f ? 1e9f : frac[i] * period;
                 else if (frac[i] < 1.f && st != symph::ADAGIO) gateLeft[i] = std::min(gateLeft[i], 0.f);
             }
-            // expression: adagio swells up over ~2 bars after a chord, spiccato pulses on the beat, stabs hit and fall
+
             for (int i = 0; i < 4; i++) {
                 if (st == symph::ADAGIO) exprTarget[i] = 9.f;
                 else if (st == symph::SPICCATO) exprTarget[i] = (i == 1 || i == 2) ? (step % 4 == 0 ? 9.5f : 6.f) : 8.f;
                 else exprTarget[i] = gate[i] ? 10.f : 0.f;
             }
         }
-        float tau = st == symph::ADAGIO ? 32.f * period : st == symph::SPICCATO ? 0.02f : 0.06f;   // ~2 bars for a swell
+        float tau = st == symph::ADAGIO ? 32.f * period : st == symph::SPICCATO ? 0.02f : 0.06f;
         float k = 1.f - std::exp(-dt / std::max(1e-3f, tau));
         retrig = std::max(0.f, retrig - dt);
         bool rest = resting();
@@ -174,7 +165,6 @@ struct Symphonics : Module, songlink::Member {
     }
 };
 
-// a chord's name from its pitch classes (root first): Dm, Bb, F7, Gsus4, A5 ...
 static std::string chordName(const std::vector<int>& pcs) {
     if (pcs.empty()) return "-";
     int r = pcs[0];
@@ -197,22 +187,13 @@ inline void syText(NVGcontext* vg, float x, float y, float size, NVGcolor c, int
     nvgText(vg, x, y, t.c_str(), NULL);
 }
 
-// POLISH LOOK (Dec 17 2026, Nick's approved mock-up Symphonics_polish_v1, mocks/POLISH_STANDARD.md): MTX-DRUM's look, see
-// PolishTheme.hpp: one orange (#ff7a00) for lit / on things, the value arcs and the strip fills; everything else neutral
-// grey; no outlines or frames. Its local `oled` namespace hides ::oled for the code after it in this file only.
 #include "PolishTheme.hpp"
 
-// the display: the chord, the four notes, and a bar per voice for its gate / swell
-// (POLISH LOOK: the four string colours are gone: names dim grey, notes light grey, the score orange)
-
-// (Nov 17 2026, Nick: "symphonics needs upgrade to look as well") the chord and style on top, the four strings with their
-// notes in their colours, and a live score under them: four lanes that scroll with the music, lit while a string plays,
-// brighter the harder it bows (EXPR), with a line where the chord changed.
 struct SyDisplay : TransparentWidget {
     Symphonics* m = NULL;
     static const int kN = 96;
-    float hist[4][kN] = {};     // 0 = silent, else the string's expression 0.15..1
-    bool mark[kN] = {};         // the chord changed in this slice
+    float hist[4][kN] = {};
+    bool mark[kN] = {};
     int wpos = 0;
     double lastT = 0.0;
     std::string lastChord;
@@ -224,7 +205,7 @@ struct SyDisplay : TransparentWidget {
         std::string ch = m ? (m->resting() ? std::string("REST") : chordName(m->chordNow())) : std::string("Dm9");
         syText(vg, 4.f, 11.f, 13.f, oled::amber(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, ch);
         syText(vg, W - 4.f, 11.f, 6.f, oled::amber(190), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, kStyleName[m ? m->style() : 0]);
-        // one slice of history about 24 times a second (the screen's own clock: nothing runs on the audio thread)
+
         double now = system::getTime();
         if (m && now - lastT >= 1.0 / 24.0) {
             lastT = now;
@@ -244,7 +225,7 @@ struct SyDisplay : TransparentWidget {
             syText(vg, x, 23.f, 5.f, oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, VN[i]);
             syText(vg, x + 9.f, 23.f, 7.f, on ? oled::amber() : oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, t);
         }
-        // the live score: VN on top, CB at the bottom
+
         float y0 = 30.f, y1 = H - 4.f, lh = (y1 - y0) / 4.f, cw = (W - 8.f) / kN;
         for (int i = 0; i < 4; i++) {
             float ly = y0 + (3 - i) * lh;
@@ -254,7 +235,7 @@ struct SyDisplay : TransparentWidget {
                 float v = m ? hist[i][idx] : (((k / (6 + 3 * i)) + i) % 3 ? 0.35f + 0.6f * std::fabs(std::sin(k * 0.07f + i)) : 0.f);
                 if (v <= 0.f) continue;
                 nvgBeginPath(vg); nvgRect(vg, 4.f + k * cw, ly + 1.f, cw + 0.2f, lh - 2.f);
-                { NztAccentOff off; nvgFillColor(vg, nztFire(0.15f + 0.85f * k / (float) kN, (int) (60 + 195 * v))); nvgFill(vg); }   // FIRE (Dec 17 2026): deep red (oldest) .. pale (now)
+                { NztAccentOff off; nvgFillColor(vg, nztFire(0.15f + 0.85f * k / (float) kN, (int) (60 + 195 * v))); nvgFill(vg); }
             }
         }
         for (int k = 0; k < kN; k++) {
@@ -264,7 +245,6 @@ struct SyDisplay : TransparentWidget {
     }
 };
 
-// the NoiZee dress: a lit ring round each knob, section plates
 struct SyRing : TransparentWidget {
     Module* module = NULL;
     int param = 0;
@@ -276,39 +256,37 @@ struct SyRing : TransparentWidget {
         float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f, rr = box.size.x * 0.5f - width * 0.8f;
         float a0 = M_PI * 0.75f, a1 = M_PI * 2.25f;
         nvgBeginPath(vg); nvgArc(vg, cx, cy, rr, a0, a1, NVG_CW);
-        nvgStrokeColor(vg, oled::grey(0xb4, 40)); nvgStrokeWidth(vg, width); nvgStroke(vg);   // POLISH LOOK: neutral track
+        nvgStrokeColor(vg, oled::grey(0xb4, 40)); nvgStrokeWidth(vg, width); nvgStroke(vg);
         if (v > 0.001f) {
             nvgBeginPath(vg); nvgArc(vg, cx, cy, rr, a0, a0 + (a1 - a0) * v, NVG_CW);
             nvgStrokeColor(vg, oled::acc(235)); nvgStrokeWidth(vg, width); nvgStroke(vg);
         }
     }
 };
-// POLISH LOOK: the header title, narrow-module form (TITLE rule, Nick's approved mock Symphonics_polish_v1): the name in
-// white bold, centred and shrunk to clear the screw spots (SVG size 10.8, spacing 2.13), the description centred on a
-// small grey second line (SVG size 4.6, spacing 1.0). Positions in Rack px from the mock (DejaVu Sans / Bold metrics).
+
 struct SyTitle : TransparentWidget {
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, "SYMPHONICS", "ORCHESTRAL LAYER");
     }
 };
-// POLISH LOOK: the face below follows the light panel again (PolishTheme.hpp turned the map off for the screens above)
+
 #define nvgFillColor(vg, c) nztFillColorMapped(vg, c)
 #define nvgStrokeColor(vg, c) nztStrokeColorMapped(vg, c)
-static void syPlate(NVGcontext* vg, float x, float y, float w, float h) {   // (POLISH LOOK: its warm edge dropped)
+static void syPlate(NVGcontext* vg, float x, float y, float w, float h) {
     nvgBeginPath(vg); nvgRoundedRect(vg, x, y, w, h, mm2px(1.f));
     nvgFillColor(vg, nvgRGB(0x0e, 0x0e, 0x0e)); nvgFill(vg);
 }
 
-static const float PW = 60.96f;   // 12 HP
+static const float PW = 60.96f;
 
 struct SymphonicsWidget : ModuleWidget {
     SymphonicsWidget(Symphonics* module) {
         setModule(module);
-        addLightSwap(this, "");   // LIGHT PANEL (Dec 5 2026)
+        addLightSwap(this, "");
         box.size = Vec(mm2px(PW), RACK_GRID_HEIGHT);
-        addStdScrews(this);   // polish Nov 29 2026: VCV's screw spots (were 3.5 mm in from each corner)
+        addStdScrews(this);
         addNztFooter(this);
-        {   // POLISH LOOK: the header title (narrow form)
+        {
             SyTitle* t = createWidget<SyTitle>(Vec(0.f, 0.f));
             t->box.size = Vec(mm2px(PW), mm2px(7.f));
             addChild(t);
@@ -316,13 +294,13 @@ struct SymphonicsWidget : ModuleWidget {
         SyDisplay* d = new SyDisplay;
         d->m = module;
         d->box.pos = mm2px(Vec(4.f, 10.5f));
-        d->box.size = mm2px(Vec(PW - 8.f, 24.f));   // (taller since the live score)
+        d->box.size = mm2px(Vec(PW - 8.f, 24.f));
         addChild(d);
-        for (int i = 0; i < 3; i++) {   // style cells
+        for (int i = 0; i < 3; i++) {
             oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(4.f + i * 17.9f, 36.4f)), module, Symphonics::STYLE_PARAM);
             c->box.size = mm2px(Vec(16.9f, oled::kCellH));
             c->module = module; c->setTo = i; c->label = kStyleName[i]; c->fontSize = 6.f;
-            c->keyTint = true; c->keyCol = nztRampCol(i / 2.f);   // COLOUR PASS (Dec 18 2026): yellow -> red
+            c->keyTint = true; c->keyCol = nztRampCol(i / 2.f);
             addParam(c);
         }
         const float KX[3] = {11.5f, PW * 0.5f, PW - 11.5f};
@@ -347,21 +325,21 @@ struct SymphonicsWidget : ModuleWidget {
         if (module) addChild(songlink::RowBadge::create(box.size, module));
     }
     void draw(const DrawArgs& args) override {
-        NztLightScope nztScope(this);   // LIGHT PANEL: this face's grey / white parts follow the light face
+        NztLightScope nztScope(this);
         NVGcontext* vg = args.vg;
         float w = box.size.x, h = box.size.y;
-        nvgBeginPath(vg); nvgRect(vg, 0, 0, w, h); nvgFillColorRaw(vg, nztFace(nvgRGB(0x11, 0x11, 0x11), nvgRGB(0x2b, 0x2b, 0x2b))); nvgFill(vg);   // DARK FACE #2b2b2b (Dec 12 2026)
+        nvgBeginPath(vg); nvgRect(vg, 0, 0, w, h); nvgFillColorRaw(vg, nztFace(nvgRGB(0x11, 0x11, 0x11), nvgRGB(0x2b, 0x2b, 0x2b))); nvgFill(vg);
         nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, 0, h, nvgRGBA(255, 255, 255, 9), nvgRGBA(0, 0, 0, 41))); nvgFill(vg);
         nvgBeginPath(vg); nvgRect(vg, 0, mm2px(7.f) - 0.45f, w, 0.9f); nvgFillColor(vg, nvgRGBA(255, 122, 0, 190)); nvgFill(vg);
         float ci = mm2px(2.5f);
         nvgBeginPath(vg); nvgRoundedRect(vg, ci, mm2px(9.f), w - 2.f * ci, mm2px(113.f), mm2px(1.2f));
-        nvgFillColor(vg, nvgRGB(0x16, 0x16, 0x16)); nvgFill(vg);   // POLISH LOOK: the card's frame dropped
+        nvgFillColor(vg, nvgRGB(0x16, 0x16, 0x16)); nvgFill(vg);
         const NVGcolor lab = nvgRGB(0xb0, 0xb0, 0xb0), dim = nvgRGB(0x80, 0x80, 0x80);
-        // (POLISH LOOK: the title is SyTitle, a child)
-        const NVGcolor org = nvgRGB(0xff, 0xff, 0xff);   // POLISH LOOK: the output captions white, as the house OUT captions (were orange)
-        syPlate(vg, mm2px(3.6f), mm2px(43.2f), w - mm2px(7.2f), mm2px(15.f));     // the knobs
-        syPlate(vg, mm2px(3.6f), mm2px(59.4f), w - mm2px(7.2f), mm2px(28.2f));    // in
-        syPlate(vg, mm2px(3.6f), mm2px(90.f), w - mm2px(7.2f), mm2px(30.6f));     // out
+
+        const NVGcolor org = nvgRGB(0xff, 0xff, 0xff);
+        syPlate(vg, mm2px(3.6f), mm2px(43.2f), w - mm2px(7.2f), mm2px(15.f));
+        syPlate(vg, mm2px(3.6f), mm2px(59.4f), w - mm2px(7.2f), mm2px(28.2f));
+        syPlate(vg, mm2px(3.6f), mm2px(90.f), w - mm2px(7.2f), mm2px(30.6f));
         const char* KN[3] = {"SPREAD", "MOTION", "CHAOS"};
         const float KX[3] = {11.5f, PW * 0.5f, PW - 11.5f};
         for (int i = 0; i < 3; i++) syText(vg, mm2px(KX[i]), mm2px(45.6f), 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, KN[i]);
@@ -372,15 +350,15 @@ struct SymphonicsWidget : ModuleWidget {
         const char* L4[2] = {"BASS", "B.GATE"};
         for (int i = 0; i < 3; i++) syText(vg, mm2px(JX[i]), mm2px(62.5f), 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, L1[i]);
         for (int i = 0; i < 2; i++) syText(vg, mm2px(JX[i]), mm2px(76.5f), 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, L2[i]);
-        for (int i = 0; i < 3; i++) syText(vg, mm2px(JX[i]), mm2px(95.5f), 5.5f, org, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, L3[i]);   // the outputs (POLISH LOOK: white)
+        for (int i = 0; i < 3; i++) syText(vg, mm2px(JX[i]), mm2px(95.5f), 5.5f, org, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, L3[i]);
         for (int i = 0; i < 2; i++) syText(vg, mm2px(JX[i]), mm2px(109.5f), 5.5f, org, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, L4[i]);
         syText(vg, mm2px(JX[2]), mm2px(79.f), 5.f, dim, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "IN");
         syText(vg, mm2px(JX[2]), mm2px(112.f), 5.f, org, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "OUT");
         ModuleWidget::draw(args);
     }
-    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }   // LIGHT PANEL (Dec 5 2026)
+    void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }
 };
 
-}  // namespace
+}
 
 Model* modelSynTHBloKSymphonics = createModel<WithLight<Symphonics>, SymphonicsWidget>("Symphonics");

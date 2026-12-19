@@ -1,21 +1,9 @@
-// CLOKWORX (Nov 11 2026): the clock utility for the MTX chain. It runs up to 8 devices at their own time patterns
-// without touching their patterns. One master clock (CLOCK IN, 16ths; or the BPM knob) feeds 8 lanes. Each lane has:
-//   RATE   /4 /3 /2 DOT(2/3) 3/4 x1 4/3 TRIP(3/2) x2 x3 x4, phase-locked to the master clock
-//   SWING  50-75 % on every second tick
-//   LEN    polymeter: the lane restarts its device every N ticks (OFF, 1-16)
-//   ROLL   8 step cells, HITS (2-4) and CHANCE: a TRUE ROLL replays that step N times and the sequence does not move
-//          on. FILL (button or gate) rolls every lane whose F is lit while held: a build into the next section.
-//   AUTO FILL  the same on the last 1-8 16ths of every 1-16 bars (counted from RESET: RANDROYD lands it on the
-//          Composer's cycle end; its DRUM lane alone has F lit)
-// Devices: a lane picks an MTX module over SongLink (no cables; click the lane name). CLOKWORX's ticks then replace
-// that module's own clock (songlink::Member::cwClock). Each lane also has jacks: CLK (a trigger per tick) and ROLL
-// (a trigger on each extra roll hit), for any module, ours or not.
 #include "plugin.hpp"
 #include "SongLink.hpp"
 #include "OledUi.hpp"
-#include "Matrix8_ui.hpp"   // POLISH LOOK: PolishTheme.hpp builds on its parts
-#include "JackLed.hpp"     // POLISH LOOK: (PolishTheme.hpp needs it; unused here)
-#include "BoldFont.hpp"    // POLISH LOOK: the bold header title
+#include "Matrix8_ui.hpp"
+#include "JackLed.hpp"
+#include "BoldFont.hpp"
 
 namespace {
 
@@ -30,42 +18,38 @@ struct Clokworx : Module {
         BPM_PARAM, RUN_PARAM, RESET_PARAM, FILL_PARAM,
         RATE_PARAM, SWING_PARAM = RATE_PARAM + kLanes, LEN_PARAM = SWING_PARAM + kLanes,
         HITS_PARAM = LEN_PARAM + kLanes, CHANCE_PARAM = HITS_PARAM + kLanes, STEP_PARAM = CHANCE_PARAM + kLanes,
-        FILLON_PARAM = STEP_PARAM + kLanes * 8,   // the lane rolls on FILL / AUTO FILL
-        AFBARS_PARAM = FILLON_PARAM + kLanes,     // AUTO FILL: every N bars (0 off, 1 2 4 8 16)
-        AFLEN_PARAM,                              // AUTO FILL: on its last 1-8 16ths
-        // STOP (Nov 11 2026): stop-time, the classic silence right before a drop. The song is counted in sections of
-        // STOPBARS (A-H, from RESET, as the Composer's); a section whose STOP is lit ends in STOPLEN 16ths of silence on
-        // every lane whose stop switch is on: their steps still advance (they stay in time), nothing plays.
-        STOPSEC_PARAM,                            // 8: section A-H ends in a stop
-        STOPBARS_PARAM = STOPSEC_PARAM + 8,       // section length: 1 2 4 8 16 bars
-        STOPLEN_PARAM,                            // the silence: last 1-16 16ths of the section
-        STOPON_PARAM,                             // 8 lanes: the lane goes silent in a stop
-        MM_RUN_PARAM = STOPON_PARAM + kLanes,     // (Dec 3 2026) RUN as a press (MIDI-MAP: a press starts / stops)
+        FILLON_PARAM = STEP_PARAM + kLanes * 8,
+        AFBARS_PARAM = FILLON_PARAM + kLanes,
+        AFLEN_PARAM,
+
+        STOPSEC_PARAM,
+        STOPBARS_PARAM = STOPSEC_PARAM + 8,
+        STOPLEN_PARAM,
+        STOPON_PARAM,
+        MM_RUN_PARAM = STOPON_PARAM + kLanes,
         NUM_PARAMS
     };
     enum InputId { CLOCK_INPUT, RESET_INPUT, RUN_INPUT, FILL_INPUT, SWING_INPUT, ROLL_INPUT, NUM_INPUTS };
     enum OutputId { CLK_OUTPUT, ROLL_OUTPUT = CLK_OUTPUT + kLanes, NUM_OUTPUTS = ROLL_OUTPUT + kLanes };
 
-    int64_t laneId[kLanes];   // the SongLink member each lane drives (module id; -1: jacks only)
+    int64_t laneId[kLanes];
     enum LaneState { LS_NONE, LS_OK, LS_INUSE, LS_GONE };
-    int laneState[kLanes];    // for the lane name (set at each tick)
+    int laneState[kLanes];
 
-    // master clock
     dsp::SchmittTrigger clkTrig, rstTrig, runTrig, rstBtn;
     float period = 0.125f, sinceTick = 0.f, intTimer = 0.f;
-    int64_t masterM = -1;     // master ticks since the reset (-1: waiting for the first)
+    int64_t masterM = -1;
     bool running = true, wasRunning = false;
-    // lanes
+
     int64_t lastT[kLanes], laneIdx[kLanes];
     bool memberReset[kLanes];
     songlink::RollTimer jackRoll[kLanes];
     dsp::PulseGenerator clkPulse[kLanes], rollPulse[kLanes];
-    // for the display (UI thread reads)
+
     float tickAge[kLanes], rollAge[kLanes], resetFlash = 0.f;
     int laneStep[kLanes];
     bool fillNow = false, autoFill = false, stopNow = false;
-    // development test hook: CLOKWORX_LOG=<path> writes <path>.<module id>.txt: "T time lane tick hits reset state"
-    // for every tick sent, "P time lane step hits" for every step / roll hit its device really played
+
     FILE* logF = NULL;
     bool logTried = false;
     double clockT = 0.0;
@@ -73,7 +57,7 @@ struct Clokworx : Module {
 
     Clokworx() {
         config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, 0);
-        configButton(MM_RUN_PARAM, "Run: press to start / stop"); paramQuantities[MM_RUN_PARAM]->randomizeEnabled = false; paramQuantities[MM_RUN_PARAM]->resetEnabled = false;   // (Dec 3 2026)
+        configButton(MM_RUN_PARAM, "Run: press to start / stop"); paramQuantities[MM_RUN_PARAM]->randomizeEnabled = false; paramQuantities[MM_RUN_PARAM]->resetEnabled = false;
         configParam(BPM_PARAM, 40.f, 240.f, 120.f, "Tempo (when CLOCK IN is unpatched)", " BPM");
         configSwitch(RUN_PARAM, 0.f, 1.f, 1.f, "Run", {"Stopped", "Running"});
         configButton(RESET_PARAM, "Reset (every lane and its device back to step 1)");
@@ -123,7 +107,7 @@ struct Clokworx : Module {
             tickAge[l] = rollAge[l] = 10.f; laneStep[l] = -1;
         }
     }
-    // a lane lets its device go: back to its own clock (UI thread, or the destructor)
+
     void release(int l) {
         if (laneId[l] < 0) return;
         const int64_t me = id;
@@ -136,7 +120,7 @@ struct Clokworx : Module {
     void setLane(int l, int64_t mid) {
         if (laneId[l] == mid) return;
         release(l);
-        for (int k = 0; k < kLanes; k++) if (k != l && laneId[k] == mid && mid >= 0) { release(k); laneId[k] = -1; }   // one lane per device
+        for (int k = 0; k < kLanes; k++) if (k != l && laneId[k] == mid && mid >= 0) { release(k); laneId[k] = -1; }
         laneId[l] = mid;
         memberReset[l] = true;
         laneState[l] = mid < 0 ? LS_NONE : LS_OK;
@@ -156,7 +140,7 @@ struct Clokworx : Module {
         laneStep[l] = s;
         float chance = clamp(params[CHANCE_PARAM + l].getValue() + chanceCv, 0.f, 1.f);
         fill = fill && params[FILLON_PARAM + l].getValue() > 0.5f;
-        bool silent = stopNow && params[STOPON_PARAM + l].getValue() > 0.5f;   // STOP: the step advances, nothing plays
+        bool silent = stopNow && params[STOPON_PARAM + l].getValue() > 0.5f;
         if (silent) fill = false;
         bool roll = fill || (params[STEP_PARAM + l * 8 + s].getValue() > 0.5f && (chance >= 0.999f || random::uniform() < chance));
         int hits = silent ? 0 : roll ? clamp((int) std::round(params[HITS_PARAM + l].getValue()), 2, 4) : 1;
@@ -190,9 +174,9 @@ struct Clokworx : Module {
         if (logF) { fprintf(logF, "T %.5f %d %lld %d %d %d %s %.3f\n", clockT, l, (long long) i, hits, rst ? 1 : 0, st, nm, params[SWING_PARAM + l].getValue()); fflush(logF); }
     }
 
-    dsp::BooleanTrigger mmRunTrig;   // (Dec 3 2026)
+    dsp::BooleanTrigger mmRunTrig;
     void process(const ProcessArgs& args) override {
-        if (mmRunTrig.process(params[MM_RUN_PARAM].getValue() > 0.5f)) params[RUN_PARAM].setValue(params[RUN_PARAM].getValue() > 0.5f ? 0.f : 1.f);   // RUN: a press starts / stops (Dec 3 2026)
+        if (mmRunTrig.process(params[MM_RUN_PARAM].getValue() > 0.5f)) params[RUN_PARAM].setValue(params[RUN_PARAM].getValue() > 0.5f ? 0.f : 1.f);
         const float dt = args.sampleTime;
         if (!logTried) {
             logTried = true;
@@ -211,14 +195,13 @@ struct Clokworx : Module {
             params[RUN_PARAM].setValue(params[RUN_PARAM].getValue() > 0.5f ? 0.f : 1.f);
         running = params[RUN_PARAM].getValue() > 0.5f;
         bool rst = rstTrig.process(inputs[RESET_INPUT].getVoltage()) | rstBtn.process(params[RESET_PARAM].getValue());
-        if (running && !wasRunning) rst = true;   // starting plays step 1 everywhere
+        if (running && !wasRunning) rst = true;
         wasRunning = running;
         bool ext = inputs[CLOCK_INPUT].isConnected();
         float intP = 15.f / clamp(params[BPM_PARAM].getValue(), 40.f, 240.f);
-        if (rst) { resetLanes(); intTimer = intP; resetFlash = 0.15f; }   // internal clock: the first tick at once
+        if (rst) { resetLanes(); intTimer = intP; resetFlash = 0.15f; }
         resetFlash = std::max(0.f, resetFlash - dt);
 
-        // the master clock: CLOCK IN (its period measured) or the BPM knob
         bool tick = false;
         sinceTick += dt;
         if (ext) {
@@ -234,13 +217,12 @@ struct Clokworx : Module {
         }
         if (tick && running) masterM++;
 
-        // AUTO FILL: the last K 16ths of every N bars (counted from the reset, so it lands on the Composer's sections)
         static const int AFB[6] = {0, 1, 2, 4, 8, 16};
         int afBars = AFB[clamp((int) std::round(params[AFBARS_PARAM].getValue()), 0, 5)];
         int afLen = clamp((int) std::round(params[AFLEN_PARAM].getValue()), 1, 8);
         autoFill = afBars > 0 && masterM >= 0 && (int) (masterM % (16 * afBars)) >= 16 * afBars - afLen;
         fillNow = params[FILL_PARAM].getValue() > 0.5f || inputs[FILL_INPUT].getVoltage() > 1.f || autoFill;
-        // STOP: the last STOPLEN 16ths of a section whose stop is lit
+
         static const int SB[5] = {1, 2, 4, 8, 16};
         int secT = 16 * SB[clamp((int) std::round(params[STOPBARS_PARAM].getValue()), 0, 4)];
         int stopLen = clamp((int) std::round(params[STOPLEN_PARAM].getValue()), 1, 16);
@@ -256,12 +238,12 @@ struct Clokworx : Module {
             double pos = (double) masterM + f;
             for (int l = 0; l < kLanes; l++) {
 #ifdef NZT_DEMO
-                if (l >= 4) continue;   // NZT DEMO (Nov 30 2026): lanes 1-4 tick, 5-8 are in the full version
+                if (l >= 4) continue;
 #endif
                 int ri = clamp((int) std::round(params[RATE_PARAM + l].getValue()), 0, kRates - 1);
                 double r = kRate[ri];
                 float sw = clamp(params[SWING_PARAM + l].getValue() + swingCv, 0.f, 1.f);
-                // ticks in pairs: the first on the pair's start, the second at 50 % (straight) .. 75 % (full swing)
+
                 double u = pos * r * 0.5 + 1e-6;
                 int64_t k = (int64_t) std::floor(u);
                 double w = u - (double) k;
@@ -305,24 +287,20 @@ inline void cwText(NVGcontext* vg, float x, float y, float size, NVGcolor c, int
     nvgText(vg, x, y, t, NULL);
 }
 
-// POLISH LOOK (Dec 17 2026, Nick's approved mock-up Clokworx_polish_v1, mocks/POLISH_STANDARD.md): MTX-DRUM's look, see
-// PolishTheme.hpp: one orange (#ff7a00) for lit / on things, the value arcs and the strip fills; everything else neutral
-// grey; no outlines or frames. Its local `oled` namespace hides ::oled for the code after it in this file only.
 #include "PolishTheme.hpp"
 
-// a value cell: drag up / down (or scroll) to change it, its value in OLED amber
 struct ValCell : app::Knob {
     Clokworx* cw = NULL;
-    int kind = 0;   // 0 rate, 1 swing, 2 len, 3 hits, 4 chance, 5 auto fill bars, 6 auto fill length
+    int kind = 0;
     ValCell() { speed = 1.5f; }
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztKeepDark nztKeepDark;   // (Dec 17 2026, Nick: no white screens or keys) dark-face look on a light face too
+        NztKeepDark nztKeepDark;
         if (layer != 1) { Knob::drawLayer(args, layer); return; }
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
         nvgFillColor(args.vg, oled::offFill());
-        nvgFill(args.vg);   // POLISH LOOK: soft grey, no outline
+        nvgFill(args.vg);
         ParamQuantity* pq = getParamQuantity();
         float v = pq ? pq->getValue() : (kind == 0 ? (float) kRateX1 : kind == 3 || kind == 6 ? 2.f : kind == 4 ? 1.f : 0.f);
         char t[12];
@@ -340,14 +318,13 @@ struct ValCell : app::Knob {
     }
 };
 
-// a roll step cell: lit orange when the step rolls, ringed while the lane is on it (POLISH LOOK: the ring orange, was green)
 struct StepCell : oled::Cell {
     Clokworx* cw = NULL;
     int lane = 0, s = 0;
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztKeepDark nztKeepDark;   // (Dec 17 2026, Nick: no white screens or keys) dark-face look on a light face too
+        NztKeepDark nztKeepDark;
         if (layer != 1) { oled::Cell::drawLayer(args, layer); return; }
-        {   // LANE COLOURS (Dec 18 2026, Nick): each lane in its bank colour; a step softly lit, a rolling step bright with a glow
+        {
             NztAccentOff bankOff;
             NVGcolor col = nztBankCol(lane);
             ParamQuantity* pq = getParamQuantity();
@@ -367,12 +344,11 @@ struct StepCell : oled::Cell {
     }
 };
 
-// the lane's name: the device it drives (click: pick one), flashing on each tick
 struct LaneName : OpaqueWidget {
     Clokworx* cw = NULL;
     int lane = 0;
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztKeepDark nztKeepDark;   // (Dec 17 2026, Nick: no white screens or keys) dark-face look on a light face too
+        NztKeepDark nztKeepDark;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
         const char* name = "JACKS";
@@ -387,15 +363,14 @@ struct LaneName : OpaqueWidget {
         }
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
-        // POLISH LOOK: a small near-black screen without its row-coloured outline; the number chip mid grey with a
-        // light-grey number; the device name light grey, unused lanes dim grey (no row colours)
+
         nvgFillColor(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
         nvgFill(args.vg);
-        // (Nov 11 2026, Nick: no flicker) the name no longer flashes on each tick; the step ring shows the motion
+
         float chip = H - 3.f;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 1.5f, 1.5f, chip, chip, 1.f);
-        NztAccentOff bankOff;   // LANE COLOURS (Dec 18 2026, Nick): the number chip and the device name in the lane's colour
+        NztAccentOff bankOff;
         nvgFillColorRaw(args.vg, nvgLerpRGBA(nvgRGB(0x3a, 0x3a, 0x3d), nztBankCol(lane), 0.28f));
         nvgFill(args.vg);
         char rn[2] = {(char) ('1' + lane), 0};
@@ -408,7 +383,7 @@ struct LaneName : OpaqueWidget {
             e.consume(this);
             Clokworx* m = cw;
             int l = lane;
-            // (UI fuzzer, Nov 29 2026) the menu can outlive the module: its items look the module up again by id
+
             const int64_t cwId = m->id;
             auto M = [cwId]() { return dynamic_cast<Clokworx*>(APP->engine->getModule(cwId)); };
             ui::Menu* menu = createMenu();
@@ -430,11 +405,10 @@ struct LaneName : OpaqueWidget {
     }
 };
 
-// the BPM / status display
 struct CwDisplay : TransparentWidget {
     Clokworx* cw = NULL;
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztKeepDark nztKeepDark;   // (Dec 17 2026, Nick: no white screens or keys) dark-face look on a light face too
+        NztKeepDark nztKeepDark;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
         oled::box(args, W, H);
@@ -451,15 +425,14 @@ struct CwDisplay : TransparentWidget {
     }
 };
 
-// POLISH LOOK: the face below follows the light panel again (PolishTheme.hpp turned the map off for the screens above)
 #define nvgFillColor(vg, c) nztFillColorMapped(vg, c)
 #define nvgStrokeColor(vg, c) nztStrokeColorMapped(vg, c)
-// layout (mm)
-static const float PW = 111.76f;   // 22 HP
+
+static const float PW = 111.76f;
 static const float LY0 = 41.f, LDY = 10.2f, LH = 6.f;
 static const float XN = 4.f, WN = 20.f, XR = 25.5f, WR = 8.5f, XS = 35.f, WS = 7.5f, XL = 43.5f, WL = 6.5f;
-static const float XC = 51.5f, DC = 3.f, WC = 2.6f, XH = 76.f, WH = 5.5f, XP = 82.3f, WP = 6.8f, XF = 89.8f, WF = 3.2f;   // polish: WF 3.6 -> 3.2 (FILL cell was 0.5 mm from the CLK jack)
-static const float XJ1 = 97.f, XJ2 = 105.f;   // polish: XJ2 105.8 -> 105 (ROLL jacks were 0.36 mm from the plate edge)
+static const float XC = 51.5f, DC = 3.f, WC = 2.6f, XH = 76.f, WH = 5.5f, XP = 82.3f, WP = 6.8f, XF = 89.8f, WF = 3.2f;
+static const float XJ1 = 97.f, XJ2 = 105.f;
 static const float JY = 22.5f;
 static const float JX[6] = {52.f, 61.f, 70.f, 79.f, 88.f, 97.f};
 static const char* const JNAME[6] = {"CLK", "RST", "RUN", "FILL", "SWG", "ROLL"};
@@ -467,11 +440,11 @@ static const char* const JNAME[6] = {"CLK", "RST", "RUN", "FILL", "SWG", "ROLL"}
 struct ClokworxWidget : ModuleWidget {
     ClokworxWidget(Clokworx* module) {
         setModule(module);
-        addLightSwap(this, "");   // LIGHT PANEL (Dec 5 2026)
+        addLightSwap(this, "");
         box.size = Vec(mm2px(PW), RACK_GRID_HEIGHT);
-        addStdScrews(this);   // polish Nov 29 2026: VCV's screw spots (were 3.5 mm in from each corner)
+        addStdScrews(this);
         addNztFooter(this);
-        addChild(PTTitle::create("CLOKWORX", "8-LANE CLOCK"));   // POLISH LOOK: the one-line header title
+        addChild(PTTitle::create("CLOKWORX", "8-LANE CLOCK"));
 
         CwDisplay* d = new CwDisplay;
         d->cw = module;
@@ -527,25 +500,24 @@ struct ClokworxWidget : ModuleWidget {
             addOutput(createOutputCentered<SmallJack>(mm2px(Vec(XJ1, y)), module, Clokworx::CLK_OUTPUT + l));
             addOutput(createOutputCentered<SmallJack>(mm2px(Vec(XJ2, y)), module, Clokworx::ROLL_OUTPUT + l));
         }
-        oled::redirectRun(this, Clokworx::RUN_PARAM, Clokworx::MM_RUN_PARAM);   // RUN: a press starts / stops (MIDI-MAP too) (Dec 3 2026)
+        oled::redirectRun(this, Clokworx::RUN_PARAM, Clokworx::MM_RUN_PARAM);
     }
 
-    // the face (as every SynTHBloK module): #111, the black header strip with its orange rule, the dark card, labels
     void draw(const DrawArgs& args) override {
-        NztLightScope nztScope(this);   // LIGHT PANEL: this face's grey / white parts follow the light face
+        NztLightScope nztScope(this);
         NVGcontext* vg = args.vg;
         float w = box.size.x, h = box.size.y;
-        nvgBeginPath(vg); nvgRect(vg, 0, 0, w, h); nvgFillColorRaw(vg, nztFace(nvgRGB(0x11, 0x11, 0x11), nvgRGB(0x2b, 0x2b, 0x2b))); nvgFill(vg);   // DARK FACE #2b2b2b (Dec 12 2026)
+        nvgBeginPath(vg); nvgRect(vg, 0, 0, w, h); nvgFillColorRaw(vg, nztFace(nvgRGB(0x11, 0x11, 0x11), nvgRGB(0x2b, 0x2b, 0x2b))); nvgFill(vg);
         nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, 0, h, nvgRGBA(255, 255, 255, 9), nvgRGBA(0, 0, 0, 41))); nvgFill(vg);
         nvgBeginPath(vg); nvgRect(vg, 0, mm2px(7.f) - 0.45f, w, 0.9f); nvgFillColor(vg, nvgRGBA(255, 122, 0, 190)); nvgFill(vg);
         float ci = mm2px(2.5f);
         nvgBeginPath(vg); nvgRoundedRect(vg, ci, mm2px(9.f), w - 2.f * ci, mm2px(113.f), mm2px(1.2f));
-        nvgFillColor(vg, nvgRGB(0x16, 0x16, 0x16)); nvgFill(vg);   // POLISH LOOK: the card's frame dropped
+        nvgFillColor(vg, nvgRGB(0x16, 0x16, 0x16)); nvgFill(vg);
         const NVGcolor lab = nvgRGB(0xb0, 0xb0, 0xb0), dimLab = nvgRGB(0x80, 0x80, 0x80);
-        // (POLISH LOOK: the title is PTTitle, a child)
+
         cwText(vg, mm2px(40.5f), mm2px(11.5f), 6.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "BPM");
         for (int i = 0; i < 6; i++) cwText(vg, mm2px(JX[i]), mm2px(JY - 5.f), 6.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, JNAME[i]);
-        // lane column heads
+
         float hy = mm2px(LY0 - 6.3f);
         cwText(vg, mm2px(XN + 1.f), hy, 5.5f, lab, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, "DEVICE");
         cwText(vg, mm2px(XR + WR * 0.5f), hy, 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "RATE");
@@ -559,20 +531,20 @@ struct ClokworxWidget : ModuleWidget {
         cwText(vg, mm2px(47.f), mm2px(28.8f), 6.f, lab, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, "AUTO FILL");
         cwText(vg, mm2px(81.f), mm2px(28.8f), 6.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "LAST");
         cwText(vg, mm2px(XJ2), hy, 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "ROLL");
-        // a thin rule between the master section and the lanes
+
         nvgBeginPath(vg); nvgRect(vg, mm2px(4.f), mm2px(LY0 - 9.5f), w - mm2px(8.f), 0.6f); nvgFillColor(vg, nvgRGB(0x2c, 0x2c, 0x2c)); nvgFill(vg);
         ModuleWidget::draw(args);
     }
 
     void appendContextMenu(Menu* menu) override {
-        addLightMenu(menu, module);   // LIGHT PANEL (Dec 5 2026)
+        addLightMenu(menu, module);
         Clokworx* m = getModule<Clokworx>();
         if (!m) return;
         menu->addChild(new MenuSeparator);
         menu->addChild(createMenuItem("Fill empty lanes with free MTX modules", "", [=]() {
             std::vector<songlink::Info> list = songlink::list();
             for (const songlink::Info& i : list) {
-                if (i.patterns == 0) continue;   // ECHO: no steps to clock
+                if (i.patterns == 0) continue;
                 bool placed = false;
                 for (int l = 0; l < kLanes; l++) if (m->laneId[l] == i.id) placed = true;
                 int64_t owner = -1;
@@ -584,7 +556,7 @@ struct ClokworxWidget : ModuleWidget {
         menu->addChild(createMenuItem("Empty every lane (devices back to their own clocks)", "", [=]() {
             for (int l = 0; l < kLanes; l++) m->setLane(l, -1);
         }));
-        // STOP (stop-time before a drop)
+
         menu->addChild(new MenuSeparator);
         menu->addChild(createMenuLabel("STOP: silence at the end of a section (before a drop)"));
         menu->addChild(createSubmenuItem("Sections that end in a stop", "", [=](Menu* sm) {
@@ -624,6 +596,6 @@ struct ClokworxWidget : ModuleWidget {
     }
 };
 
-}  // namespace
+}
 
 Model* modelSynTHBloKClokworx = createModel<WithLight<Clokworx>, ClokworxWidget>("Clokworx");

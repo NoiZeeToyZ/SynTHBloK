@@ -1,35 +1,25 @@
 #pragma once
-// POLISH LOOK, steps 1 + 2 (Dec 16 2026, Nick locked it in: mocks/POLISH_STANDARD.md), first built on MTX-DRUM
-// (SynTHBloKDrum.cpp, approved) and moved here unchanged for MTX-DUO, MTX FORGE and MTX QUAD: one accent #ff7a00 for lit /
-// selected / on things, the knob value arcs and the strip fills; everything else neutral grey; no outlines or frames
-// (unlit pads, buttons and cells are filled grey, lit ones filled orange).
-// HOW TO USE: include it INSIDE the module file's unnamed namespace, after the module's typedef and after
-// plugin.hpp, OledUi.hpp, Matrix8_ui.hpp, JackLed.hpp (and, with POLISH_FORGE_FX defined first, ForgeFxUi.hpp).
-// Its local `oled` namespace hides ::oled for the code after it in that file only, and the parts below are local copies,
-// so the shared headers (and every other module) stay as they are. Like MTX-DRUM, the code after it draws its colours
-// as given (no light-panel remap; `#undef` below); panel-level greys (jack rings, the output plates) still follow the light face.
-// Also: PTTitle, the one-line header title (Nick, Dec 16 2026 21:17): the module name in white bold, then a small grey
-// spaced description on the same baseline.
-#include "BoldFont.hpp"   // (pragma once: already included at file level; no symbols of its own inside this namespace)
+
+#include "BoldFont.hpp"
 #undef nvgFillColor
 #undef nvgStrokeColor
 namespace oled {
 using namespace ::oled;
 inline NVGcolor grey(int v, int a = 255) { return nvgRGBA(v, v, v, a); }
-inline NVGcolor acc(int a = 255) { return ::oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }   // the one accent (BACKDROP themes still turn it)
+inline NVGcolor acc(int a = 255) { return ::oled::shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }
 inline NVGcolor tRGBA(unsigned char r, unsigned char g, unsigned char b, unsigned char a) {
     switch ((r << 16) | (g << 8) | b) {
-        case 0x0e0903: return nvgRGBA(0x0f, 0x0f, 0x10, a);   // screen body: near-black neutral
-        case 0xffbe5a: return grey(0xd6, a);                   // screen values: light grey
-        case 0xffb45a: return grey(0xb4, a);                   // tracks, dividers, ticks
+        case 0x0e0903: return nvgRGBA(0x0f, 0x0f, 0x10, a);
+        case 0xffbe5a: return grey(0xd6, a);
+        case 0xffb45a: return grey(0xb4, a);
         case 0xff700f: case 0xff7814: case 0xffaa46: case 0x78e65a: case 0xff281e: case 0xffb03c: return acc(a);
-        case 0x281908: return nvgRGBA(0x2c, 0x2c, 0x2e, a);   // unlit cell
-        case 0x2e1d0a: return nvgRGBA(0x3a, 0x3a, 0x3d, a);   // unlit meter segment
-        case 0x280c06: return nvgRGBA(0x1e, 0x1e, 0x20, a);   // muted pad
-        case 0xff5a46: return grey(0x9a, a);                   // muted pad text
-        case 0xeb321e: return grey(0, 0);                      // muted pad outline: none
-        case 0xfff0c8: return grey(0xff, a);                   // playhead
-        case 0xff9632: return acc(a);                          // scope / spectrum / envelope lines (MTX-DUO headers)
+        case 0x281908: return nvgRGBA(0x2c, 0x2c, 0x2e, a);
+        case 0x2e1d0a: return nvgRGBA(0x3a, 0x3a, 0x3d, a);
+        case 0x280c06: return nvgRGBA(0x1e, 0x1e, 0x20, a);
+        case 0xff5a46: return grey(0x9a, a);
+        case 0xeb321e: return grey(0, 0);
+        case 0xfff0c8: return grey(0xff, a);
+        case 0xff9632: return acc(a);
     }
     return nvgRGBA(r, g, b, a);
 }
@@ -37,10 +27,10 @@ inline NVGcolor tRGB(unsigned char r, unsigned char g, unsigned char b) { return
 inline NVGcolor amber(int a = 255) { return grey(0xd6, a); }
 inline NVGcolor dim() { return grey(0x9a); }
 inline NVGcolor green() { return acc(); }
-inline NVGcolor outline(int a = 80) { return grey(0, 0); }   // no outlines
+inline NVGcolor outline(int a = 80) { return grey(0, 0); }
 inline NVGcolor litFill() { return acc(); }
 inline NVGcolor offFill() { return nvgRGB(0x2c, 0x2c, 0x2e); }
-inline NVGcolor idle() { return nvgRGB(0x2a, 0x2a, 0x2d); }   // unlit pads and the pattern / MUTE / RAND buttons
+inline NVGcolor idle() { return nvgRGB(0x2a, 0x2a, 0x2d); }
 inline NVGcolor ink() { return nvgRGBA(20, 10, 2, 255); }
 inline void box(const widget::Widget::DrawArgs& args, float W, float H, NVGcolor stroke = outline(), float strokeW = 0.8f) {
     nvgBeginPath(args.vg);
@@ -67,15 +57,15 @@ inline void midiLine(const widget::Widget::DrawArgs& args, midi::Port* port, con
     nvgFillColor(args.vg, amber());
     nvgText(args.vg, mm2px(6.5f), yc, dev.c_str(), NULL);
 }
-// the display button cell, filled (lit: orange, dark ink; unlit: grey, light text), no outline
+
 struct Cell : ::oled::Cell {
     void drawLayer(const DrawArgs& args, int layer) override {
         app::ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
-        // COLOUR KEYS (Dec 18 2026): a cell given a colour draws as a colour key (soft wash off, bright + glow on)
+
         if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize, module && jack >= 0 && module->inputs[jack].isConnected()); return; }
-        // TRANSPORT KEYS (Dec 18 2026): RUN / PLAY green, RESET / REC red, as on every other module
+
         if (nztTransportKey(args, box.size, label, on, fontSize, module && jack >= 0 && module->inputs[jack].isConnected())) return;
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
@@ -97,9 +87,8 @@ struct Cell : ::oled::Cell {
         nvgText(args.vg, W * 0.5f, H * 0.5f, label, NULL);
     }
 };
-} // namespace oled
+}
 
-// A JAM-style square button: selected / held = filled orange with a dark label, else filled grey with a grey label.
 static void ptColorButton(const widget::Widget::DrawArgs& args, Vec size, bool sel, const char* label, float fontSize) {
     nvgBeginPath(args.vg);
     nvgRoundedRect(args.vg, 0.f, 0.f, size.x, size.y, 1.4f);
@@ -114,7 +103,6 @@ static void ptColorButton(const widget::Widget::DrawArgs& args, Vec size, bool s
     nvgText(args.vg, size.x * 0.5f, size.y * 0.5f, label, NULL);
 }
 
-// Knob scale dashes (as KnobTicks), neutral: grey end ticks, dark grey in between.
 struct PTTicks : TransparentWidget {
     float scale = 1.f;
     static PTTicks* create(Vec centreMm, float scale = 1.f) {
@@ -143,11 +131,8 @@ struct PTTicks : TransparentWidget {
     }
 };
 
-// Small jack; its ring is coloured by what it carries (src/JackRings.hpp, as RingPort): audio OUT orange, audio IN
-// gold, the rest grey (Nick, Dec 16 2026 21:44: the audio rings stay in the polish look).
 struct PTJack : SmallJack {};
 
-// The house output plate: tonal lift + a solid orange edge.
 struct PTOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
@@ -159,7 +144,7 @@ struct PTOutPlate : NztOutPlate {
         nztFillColorMapped(a.vg, nvgRGB(lift, lift, lift));
         nvgFill(a.vg);
         nvgRestore(a.vg);
-        nvgBeginPath(a.vg);   // the orange edge stays (Nick, Dec 16 2026 21:44)
+        nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
         nvgStrokeColor(a.vg, nvgRGB(0xff, 0x7a, 0x00));
@@ -173,8 +158,6 @@ static void ptOutPlate(app::ModuleWidget* mw, float x0, float y0, float x1, floa
     mw->addChild(p);
 }
 
-// The FORGE FX filter's stage LEDs: orange at the brightest of the stage's three channels, light grey while off
-// (and in the module browser's preview).
 struct PTStageLight : GrayModuleLightWidget {
     PTStageLight() {
         bgColor = nvgRGB(0xd0, 0xd0, 0xd0);
@@ -188,7 +171,6 @@ struct PTStageLight : GrayModuleLightWidget {
     }
 };
 
-// The jack signal LED (JackLed, same light) with a neutral dark lens.
 struct PTJackLed : JackLed {
     static PTJackLed* make(Vec posMm, Module* m, int id, bool out) {
         PTJackLed* l = new PTJackLed;
@@ -206,8 +188,6 @@ struct PTJackLed : JackLed {
     }
 };
 
-
-// RAND (JRandBtn: same press, undo), drawn as a filled JAM button.
 struct PTRandBtn : JRandBtn {
     void drawLayer(const DrawArgs& args, int layer) override {
         app::ParamWidget::drawLayer(args, layer);
@@ -217,7 +197,6 @@ struct PTRandBtn : JRandBtn {
     }
 };
 
-// LOOP arrows and display (JLoopArrow / JLoopDisplay: same clicks), filled, no frames.
 template <class M>
 struct PTLoopArrow : JLoopArrow<M> {
     void draw(const widget::Widget::DrawArgs& args) override {
@@ -236,7 +215,7 @@ struct PTLoopArrow : JLoopArrow<M> {
         nvgFillColor(args.vg, on ? oled::ink() : oled::amber());
         nvgFill(args.vg);
         this->flash = std::max(0.f, this->flash - 0.1f);
-        app::ParamWidget::draw(args);   // MIDI-MAP indicator
+        app::ParamWidget::draw(args);
     }
 };
 template <class M>
@@ -270,8 +249,6 @@ struct PTLoopDisplay : JLoopDisplay<M> {
     }
 };
 
-
-// MATRIX-8's JKnobRing (same size and value), grey track, orange value.
 template <class M>
 struct PTKnobRing : TransparentWidget {
     M* module = NULL;
@@ -279,7 +256,7 @@ struct PTKnobRing : TransparentWidget {
     PTKnobRing() { box.size = mm2px(Vec(19.f, 19.f)); }
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
-        float v = 0.6f;   // (Dec 18 2026) the ring follows the knob's own range (FORGE FX's CYCLE is a 6-step switch, not 0..1)
+        float v = 0.6f;
         if (module) { ParamQuantity* pq = module->paramQuantities[param]; v = pq ? clamp(pq->getScaledValue(), 0.f, 1.f) : module->params[param].getValue(); }
         float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f, rr = box.size.x * 0.5f - 2.f;
         float a0 = M_PI * 0.75f, a1 = M_PI * 2.25f;
@@ -298,13 +275,12 @@ struct PTKnobRing : TransparentWidget {
     }
 };
 
-// JAmberBtn (same clicks, latch, jack dot), filled: lit orange with dark ink, unlit grey with light text, no outline.
 template <class M>
 struct PTAmberBtn : JAmberBtn<M> {
     void draw(const widget::Widget::DrawArgs& args) override {
         float W = this->box.size.x, H = this->box.size.y;
         bool on = this->lit();
-        if (nztTransportKey(args, this->box.size, this->label, on, this->fontSize, this->jackPatched())) return;   // TRANSPORT KEYS (Dec 18 2026)
+        if (nztTransportKey(args, this->box.size, this->label, on, this->fontSize, this->jackPatched())) return;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.4f);
         nvgFillColor(args.vg, on ? oled::litFill() : oled::offFill());
@@ -325,13 +301,10 @@ struct PTAmberBtn : JAmberBtn<M> {
     }
 };
 
-// The header title, one line (approved mock, MTX-DRUM: name x 11.5 mm, baseline 15.6 px, SVG size 13.2 = NanoVG 15.37,
-// spacing 2.6; description baseline 15.2 px, SVG size 6.0 = NanoVG 6.98, spacing 1.3, #9a9a9a, 35 px after the name end as NanoVG returns it = the mock's 31.5 px).
-// Place it at mm (11.5, 0). The light face keeps its header rules: name near-black, description a darker grey.
 struct PTTitle : TransparentWidget {
     const char* name = "";
     const char* desc = "";
-    void draw(const DrawArgs& args) override {   // HEADER TITLE (Dec 17 2026): the one shared rule (NztTitleFont.hpp)
+    void draw(const DrawArgs& args) override {
         nztHeaderTitle(args.vg, this, name, desc);
     }
     static PTTitle* create(const char* name, const char* desc) {
@@ -343,10 +316,10 @@ struct PTTitle : TransparentWidget {
 };
 
 #ifdef POLISH_FORGE_FX
-#include "FxEditScreen.hpp"   // FX EDIT SCREEN (Dec 17 2026): the screen-only FX section (no knobs)
-// ---- FORGE FX (ForgeFxUi.hpp's panel, same layout, params and clicks), in the DRUM look ----
+#include "FxEditScreen.hpp"
+
 struct PTFXDisplay : FXDisplay {
-    FesScreen* edit = NULL;   // FX EDIT SCREEN: a click on a stage's status text shows that stage there
+    FesScreen* edit = NULL;
     void onButton(const ButtonEvent& e) override {
         if (module && edit && e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT && fesSelectAt(edit, e.pos.div(mm2px(1.f)))) {
             e.consume(this);
@@ -360,7 +333,7 @@ struct PTFXDisplay : FXDisplay {
         nvgTextAlign(args.vg, align | NVG_ALIGN_MIDDLE);
         nvgText(args.vg, x, mm2px(yMm + oled::kCellH * 0.5f), s, NULL);
     }
-    // dBFS bar, -48..+6 dB in 16 segments: lit orange, unlit grey, with a falling peak
+
     void meterD(const DrawArgs& args, float x, float y, float w, float h, float lvl, float& pk) {
         const int N = 16;
         auto pos = [](float v) { return clamp((GFStatus::toDb(v) + 48.f) / 54.f, 0.f, 1.f); };
@@ -384,11 +357,11 @@ struct PTFXDisplay : FXDisplay {
         float W = box.size.x, H = box.size.y;
         oled::box(args, W, H);
         nvgBeginPath(args.vg);
-        for (float y : {fxRowY(1), fxRowY(2), fxRowY(3), fxRowY(4), fxRowY(5), fxRowY(6)})   // FX EDIT SCREEN: no SEQ / FILTER rows
+        for (float y : {fxRowY(1), fxRowY(2), fxRowY(3), fxRowY(4), fxRowY(5), fxRowY(6)})
             oled::divider(args, 4.f, mm2px(y - 0.45f), W - 4.f, mm2px(y - 0.45f));
         for (float x : kFxPreSeg) oled::divider(args, mm2px(x), mm2px(fxRowY(6)) + 2.f, mm2px(x), mm2px(fxRowY(6) + oled::kCellH) - 2.f);
         oled::dividerStroke(args);
-        fesDrawSelRow(args.vg, edit ? edit->sel : 0);   // FX EDIT SCREEN: the stage shown on the EDIT screen
+        fesDrawSelRow(args.vg, edit ? edit->sel : 0);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(args.vg, font->handle);
@@ -414,7 +387,7 @@ struct PTFXDisplay : FXDisplay {
         nvgResetScissor(args.vg);
     }
 };
-// Throw step cell: the step that plays shows lighter (was a white outline).
+
 struct PTFXThrowCell : oled::Cell {
     FXG* gf = NULL;
     int idx = 0;
@@ -427,9 +400,9 @@ struct PTFXThrowCell : oled::Cell {
         nvgFill(args.vg);
     }
 };
-// THROW's RND (GRAIN-FORGE's random-pattern button), filled, no outline.
+
 struct PTFXThrowRoll : GFThrowRoll {
-    const char* lab = "RND";   // (Dec 18 2026) "ROLL" in the FX TYPES section
+    const char* lab = "RND";
     void draw(const DrawArgs& args) override {}
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
@@ -448,9 +421,7 @@ struct PTFXThrowRoll : GFThrowRoll {
         flash = std::max(0.f, flash - 0.08f);
     }
 };
-// forgeFxAddPanel() with the parts above. FX EDIT SCREEN (Dec 17 2026, Nick's approved mock-up Forge_fx_screen_v2): the OLED
-// ends under its PRESET row (no TRIG / SEQ / BYP, no FILTER row) and every knob of the section is gone; the EDIT screen under it
-// (FxEditScreen.hpp) holds the stage settings, DRY / WET, INPUT / OUTPUT (+ FX on / off) on the same params.
+
 static void ptFxAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* fm, Module* onMod, int onParam, float FX0) {
         const float FOX = FX0 + 1.5f, FOY = 10.5f;
         PTFXDisplay* fd = createWidget<PTFXDisplay>(mm2px(Vec(FOX, FOY)));
@@ -480,9 +451,9 @@ static void ptFxAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* fm, Module* onMo
         mw->addChild(roll);
         oled::Cell* frz = cell(kFxRndX, fxRowY(6), kFxRndW, CH, fm, FXG::RND_FREEZE_PARAM, "FREEZE");
         frz->latch = true; frz->fontSize = 5.5f;
-        const float EY = FOY + kFesOledH + 1.4f;   // the EDIT screen, down to 4 mm above the card's bottom (122.9 mm)
+        const float EY = FOY + kFesOledH + 1.4f;
         fd->edit = fesAddScreen(mw, fm, onMod, onParam, FOX, EY, kFxW, 118.9f - EY);
 }
 
-#include "FxTypes.hpp"   // FX TYPES (Dec 18 2026): the 6 HP FX section (ftxAddPanel), as on MTX-DRUM
-#endif // POLISH_FORGE_FX
+#include "FxTypes.hpp"
+#endif

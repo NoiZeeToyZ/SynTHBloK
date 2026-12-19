@@ -1,8 +1,8 @@
 #pragma once
-// SynTHBloK-QUAD: the module (engine) and its panel controls, shared by SynTHBloK-QUAD and MTX QUAD.
+
 #include "plugin.hpp"
-#include "OledUi.hpp"   // (BLOX THEMES: MTX parts themed)
-#include "Growl_dsp.hpp"   // (GROWL ON MTX QUAD)
+#include "OledUi.hpp"
+#include "Growl_dsp.hpp"
 
 struct SynTHBloK : Module {
 
@@ -25,7 +25,7 @@ struct SynTHBloK : Module {
         D_PARAM,
         SUSTAIN_PARAM,
         R_PARAM,
-        
+
         GLIDE_PARAM,
 
         SINE_PARAM,
@@ -62,7 +62,7 @@ struct SynTHBloK : Module {
         FM_CV_INPUT,
         CLOCK_IN_INPUT,
         CUT_CV_INPUT,
-        KEYTRACK_INPUT, 
+        KEYTRACK_INPUT,
         EG_INPUT,
         SUSTAIN_CV_INPUT,
         FLT_INPUT,
@@ -135,7 +135,7 @@ VOICE_BUTTON_LIGHT,
     SynTHBloKInternalBus localBusMain;
 
     float extBpm = 0.f;
-    double lastClockTime = -1.0;   // < 0: no CLOCK IN pulse seen yet, so nothing to measure from
+    double lastClockTime = -1.0;
     double sampleCounter = 0.0;
 
     float lfoPhase = 0.f;
@@ -144,26 +144,25 @@ VOICE_BUTTON_LIGHT,
     float lastResetTime = 0.f;
     float resetPeriod = 0.5f;
     float lfoFade = 0.f;
-    bool lfoRetrig = false;   // RETRIG on: a new note restarts the LFO (phase 0, fade-in again) on the next sample
+    bool lfoRetrig = false;
     float lfoDC = 0.f;
     float lfoSmooth = 0.f;
 
     float clockPhase = 0.f;
     dsp::SchmittTrigger clockIn;
     dsp::PulseGenerator clockOut;
-    bool clockTrig = false;   // a clock pulse on this sample
-    bool clockRan = false;    // runClock() already ran this sample (MTX QUAD runs it before the engine)
-    bool clockHold = false;   // stopped (MTX QUAD's RUN off): no pulses, CLOCK OUT quiet; CLOCK IN is still measured
+    bool clockTrig = false;
+    bool clockRan = false;
+    bool clockHold = false;
 
     float clockRate() { return 0.5f + params[CLOCK_RATE_PARAM].getValue() * 9.5f; }
     bool externalClock() { return inputs[CLOCK_IN_INPUT].isConnected(); }
-    // seconds between clock pulses: measured at CLOCK IN, or set by the CLOCK knob
+
     float clockPeriod() {
         if (externalClock()) return extBpm > 0.f ? 60.f / extBpm : 0.5f;
         return 1.f / clockRate();
     }
-    // The clock: a pulse per beat, from CLOCK IN (its rate measured for the display and LFO sync) or the
-    // CLOCK knob (0.5..10 Hz). CLOCK OUT gets a 1 ms trigger on every pulse.
+
     void runClock(float dt) {
         clockRan = true;
         clockTrig = false;
@@ -177,8 +176,8 @@ VOICE_BUTTON_LIGHT,
             }
             clockPhase = 0.f;
         } else {
-            lastClockTime = -1.0;   // a fresh patch measures from its own first pulse
-            extBpm = 0.f;           // and shows EXT until then, not the last cable's tempo
+            lastClockTime = -1.0;
+            extBpm = 0.f;
             if (!clockHold) clockPhase += clockRate() * dt;
             if (clockPhase >= 1.f && !clockHold) {
                 clockPhase -= 1.f;
@@ -201,7 +200,7 @@ VOICE_BUTTON_LIGHT,
     };
 
     float smoothPWM = 0.f;
-    float smoothBlade[8] = {};    // per voice (MAX_VOICES), so the voices of a chord stay apart
+    float smoothBlade[8] = {};
     float bladeDC[8] = {};
     float pwState = 0.5f;
 
@@ -209,8 +208,8 @@ VOICE_BUTTON_LIGHT,
     float oscPhase2[MAX_VOICES] = {};
     float oscPhase3[MAX_VOICES] = {};
     float oscPhase4[MAX_VOICES] = {};
-    int voiceSetting = 3;        // 0–3 → 1–4 oscillators
-    float prevVoiceButton = 0.f; // edge detection
+    int voiceSetting = 3;
+    float prevVoiceButton = 0.f;
     float subPhaseV[MAX_VOICES] = {};
     float glidePitchV[MAX_VOICES] = {};
     float envV[MAX_VOICES] = {};
@@ -228,21 +227,19 @@ VOICE_BUTTON_LIGHT,
     float driftSpeed4[MAX_VOICES] = {};
 
     float mixLP[MAX_VOICES] = {};
-    float mixLPR[MAX_VOICES] = {};   // the right side of the stereo unison
-    float ladderR[4] = {};           // the right channel's ladder
+    float mixLPR[MAX_VOICES] = {};
+    float ladderR[4] = {};
     float ladderInR = 0.f;
-    float sideLP = 0.f;   // the stereo side is kept above ~150 Hz: the bass stays mono and solid
-    float cutLfo = 0.f;              // the LFO for the cutoff (wobble), de-clicked
-    float growlTrim = 1.f;   // (Dec 3 2026) GROWL level drop, as on the QUAD VST; stays 1 while GROWL is 0
-    GrowlFx growl; float growlAmt = 0.f;   // (GROWL ON MTX QUAD) MTX QUAD sets growlAmt from its GROWL param; 0 = untouched
+    float sideLP = 0.f;
+    float cutLfo = 0.f;
+    float growlTrim = 1.f;
+    GrowlFx growl; float growlAmt = 0.f;
 
     float accentSmooth = 0.f;
 
-    float ladder[4] = {};          // the 4-pole filter's stages
-    float ladderIn = 0.f;          // last input, for the 2x oversampling
+    float ladder[4] = {};
+    float ladderIn = 0.f;
 
-    // MTX QUAD's sequencer: while on, it plays the synth in place of an unpatched 1V/O IN (pitch, up to 4
-    // notes) and EG IN (gates), and adds its step's accent, cutoff, resonance and glide.
     struct SeqFeed {
         bool on = false;
         int ch = 1;
@@ -251,13 +248,11 @@ VOICE_BUTTON_LIGHT,
         float acc = 0.f, cut = 0.f, res = 0.f, glide = 0.f;
     } seq;
 
-    // xp / xi / xo / xl: room for a module built on this one (MTX QUAD) to add its own after the QUAD's
     SynTHBloK(int xp = 0, int xi = 0, int xo = 0, int xl = 0) {
         config(PARAMS_LEN + xp, INPUTS_LEN + xi, OUTPUTS_LEN + xo, LIGHTS_LEN + xl);
        configButton(VOICE_SELECT_PARAM, "Oscillator count");
        configLight(VOICE_BUTTON_LIGHT);
 
- 
         configParam(FREQ_PARAM, -0.2f, 0.2f, 0.f, "Frequency");
         configParam(FINE_PARAM, -0.1f, 0.1f, 0.f, "Fine tune");
 
@@ -266,9 +261,9 @@ VOICE_BUTTON_LIGHT,
         configSwitch(LFO_ENABLE_PARAM, 0.f, 1.f, 1.f, "LFO enable", {"Off", "On"});
 
 configParam(CUT_CV_PARAM, 0.f, 1.f, 0.f, "Cutoff CV amount (jack empty: the LFO, a wobble; LFO SYNC locks it to the clock)");
-configParam(KEYTRACK_PARAM, -1.f, 1.f, 0.f, "Keytrack amount");   // <‑‑ correct spot
+configParam(KEYTRACK_PARAM, -1.f, 1.f, 0.f, "Keytrack amount");
 configInput(KEYTRACK_INPUT, "Keytrack CV");
-        // Jack names (tooltips in Rack and in the VCV Library)
+
         configInput(VOCT_INPUT, "1V/oct");
         configInput(PWM_CV_INPUT, "PWM CV");
         configInput(RESET_INPUT, "Reset");
@@ -338,7 +333,7 @@ configParam(LFO_RATE_PARAM, 0.f, 1.f, 0.5f, "LFO rate");
             driftSpeed2[v] = (random::uniform() - 0.5f) * 0.02f;
             driftSpeed3[v] = (random::uniform() - 0.5f) * 0.02f;
             driftSpeed4[v] = (random::uniform() - 0.5f) * 0.02f;
-            // free-running unison: the oscillators start out of phase, as on an analog voice
+
             oscPhase1[v] = random::uniform();
             oscPhase2[v] = random::uniform();
             oscPhase3[v] = random::uniform();
@@ -347,7 +342,6 @@ configParam(LFO_RATE_PARAM, 0.f, 1.f, 0.5f, "LFO rate");
     }
     static constexpr float kSpreadDefault = 0.35f;
 
-    // PolyBLEP: takes the step out of a saw / square edge (no aliasing grit); t = phase, dt = phase step
     static inline float polyBlep(float t, float dt) {
         if (t < dt) { t /= dt; return t + t - t * t - 1.f; }
         if (t > 1.f - dt) { t = (t - 1.f) / dt; return t * t + t + t + 1.f; }
@@ -360,7 +354,6 @@ configParam(LFO_RATE_PARAM, 0.f, 1.f, 0.5f, "LFO rate");
     return soft * 0.82f + odd * 0.12f + even * 0.06f;
 }
 
-    // deep yellow -> yellow-orange -> orange -> orange-red -> red -> deep red -> deep dark red -> darker reds -> ember
     static void ledRamp(float w, float& r, float& g, float& b) {
         static const float C[10][3] = {
             {1.00f, 0.72f, 0.00f}, {1.00f, 0.55f, 0.00f}, {1.00f, 0.38f, 0.00f},
@@ -396,7 +389,6 @@ configParam(LFO_RATE_PARAM, 0.f, 1.f, 0.5f, "LFO rate");
         lights[baseId + 2].setSmoothBrightness(0.f, 1);
     }
 
-    // the oscillator count (the 1V..4V button) is not a param, so it is saved here
     json_t* dataToJson() override {
         json_t* root = json_object();
         json_object_set_new(root, "oscCount", json_integer(voiceSetting + 1));
@@ -405,16 +397,14 @@ configParam(LFO_RATE_PARAM, 0.f, 1.f, 0.5f, "LFO rate");
     }
     void dataFromJson(json_t* root) override {
         if (json_t* j = json_object_get(root, "oscCount")) voiceSetting = clamp((int)json_integer_value(j), 1, 4) - 1;
-        // before Unison spread worked, patches saved it as an unused 0: give them the default
+
         if (!json_object_get(root, "spreadLive")) params[SPREAD_PARAM].setValue(kSpreadDefault);
     }
 
     void process(const ProcessArgs& args) override {
 
-
         float dt = args.sampleTime;
 
-        // the clock keeps running (CLOCK OUT too) while nothing is patched
         if (!clockRan) runClock(dt);
         clockRan = false;
         outputs[CLOCK_OUT_OUTPUT].setVoltage(clockOut.process(dt) ? 10.f : 0.f);
@@ -440,9 +430,7 @@ configParam(LFO_RATE_PARAM, 0.f, 1.f, 0.5f, "LFO rate");
             localBusMain.R[0] = 0.f;
             return;
         }
- 
 
-// --- Voice Count Button Logic ---
 float btn = params[VOICE_SELECT_PARAM].getValue();
 if (btn > 0.5f && prevVoiceButton <= 0.5f) {
     voiceSetting++;
@@ -450,10 +438,10 @@ if (btn > 0.5f && prevVoiceButton <= 0.5f) {
         voiceSetting = 0;
 }
 prevVoiceButton = btn;
-// LED 
+
 lights[VOICE_BUTTON_LIGHT].setBrightness(btn > 0.5f ? 1.f : 0.f);
 prevVoiceButton = btn;
-int oscCount = voiceSetting + 1;   // 1–4 oscillators
+int oscCount = voiceSetting + 1;
 
 float accentKnob = params[ACCENT_PARAM].getValue();
 
@@ -502,12 +490,12 @@ float accentKnob = params[ACCENT_PARAM].getValue();
             else if (k < 0.90f) div = 0.0625f;
             else                div = 0.03125f;
 
-            lfoFreq = div / clockPeriod();   // the patched clock, or the CLOCK knob's tempo
+            lfoFreq = div / clockPeriod();
         }
 
-        if (lfoRetrig) {   // (Nov 17 2026, Nick: "make it work") the RETRIG switch was configured but never read
+        if (lfoRetrig) {
             lfoRetrig = false;
-            if (params[LFO_RETRIG_PARAM].getValue() > 0.5f) { lfoPhase = 0.f; lfoFade = 0.f; }   // the fade (min 50 ms) hides the jump
+            if (params[LFO_RETRIG_PARAM].getValue() > 0.5f) { lfoPhase = 0.f; lfoFade = 0.f; }
         }
         lfoPhase += lfoFreq * dt;
         if (lfoPhase >= 1.f)
@@ -540,8 +528,7 @@ float accentKnob = params[ACCENT_PARAM].getValue();
         }
 
         float wave = w0 * (1.f - t) + w1 * t;
-        // WOBBLE: the LFO's plain shape (MORPH picks it, LFO SYNC locks it to the clock) for the cutoff, smoothed
-        // over ~1 ms so a square doesn't click. It reaches the filter through CUTOFF CV when that jack is empty.
+
         cutLfo += (wave * (params[LFO_ENABLE_PARAM].getValue() > 0.5f ? 1.f : 0.f) - cutLfo) * (1.f - std::exp(-dt / 0.001f));
         float warp = morph * morph;
 
@@ -599,14 +586,13 @@ float accentKnob = params[ACCENT_PARAM].getValue();
             params[PWM_CV_PARAM].getValue() * 0.4f +
             pwmSource * 0.15f;
 
-
         pwTarget = clamp(pwTarget, 0.15f, 0.85f);
         pwState = pwState * 0.995f + pwTarget * 0.005f;
         float pw = pwState;
 
         bool seqPitch = seq.on && !inputs[VOCT_INPUT].isConnected();
         bool seqGate = seq.on && !inputs[EG_INPUT].isConnected();
-        int voices = seqPitch ? clamp(seq.ch, 1, 4) : clamp(inputs[VOCT_INPUT].getChannels(), 1, (int) MAX_VOICES);   // 9-16 channels in: the first 8 play (RareBreeds #1: more overran the voice arrays)
+        int voices = seqPitch ? clamp(seq.ch, 1, 4) : clamp(inputs[VOCT_INPUT].getChannels(), 1, (int) MAX_VOICES);
         outputs[SINE_OUT].setChannels(voices);
         outputs[TRI_OUTPUT].setChannels(voices);
         outputs[SQR_OUTPUT].setChannels(voices);
@@ -665,20 +651,17 @@ float accentKnob = params[ACCENT_PARAM].getValue();
             updateDrift(drift3[v], driftSpeed3[v]);
             updateDrift(drift4[v], driftSpeed4[v]);
 
-            // OSCILLATORS: 1..4 per voice (the 1V..4V button), spread evenly over +-14 cents x Unison
-            // spread, each wandering up to +-1.5 cents (analog drift); that beating is the hum.
-            // Saw and square are PolyBLEP (clean edges, no aliasing grit up high).
             float spread = params[SPREAD_PARAM].getValue();
-            // detune: up to +-14 cents at the old half-way point, then on to +-50 cents (supersaw / reese)
+
             float detune = spread * 14.f + spread * spread * spread * 36.f;
-            // STEREO UNISON: the oscillators fan out left to right as the spread opens (equal power)
+
             float width = clamp(spread * 2.2f, 0.f, 1.f) * 0.9f;
             float* oscPh[4] = {&oscPhase1[v], &oscPhase2[v], &oscPhase3[v], &oscPhase4[v]};
             float oscDrift[4] = {drift1[v], drift2[v], drift3[v], drift4[v]};
             float triMix = 0.f, sawMix = 0.f, sqrMix = 0.f, sineV = 0.f;
             float triL = 0.f, triR = 0.f, sawL = 0.f, sawR = 0.f, sqrL = 0.f, sqrR = 0.f;
             for (int o = 0; o < oscCount; o++) {
-                float pos = oscCount > 1 ? (2.f * o / (oscCount - 1) - 1.f) : 0.f;   // -1..+1 across the stack
+                float pos = oscCount > 1 ? (2.f * o / (oscCount - 1) - 1.f) : 0.f;
                 float cents = pos * detune + oscDrift[o] * 0.3f;
                 float inc = clamp(freq * std::exp2(cents * (1.f / 1200.f)) * dt, 0.f, 0.45f);
                 float p = *oscPh[o] + inc;
@@ -691,7 +674,7 @@ float accentKnob = params[ACCENT_PARAM].getValue();
                 float sq = (p < pw ? 1.f : -1.f) + polyBlep(p, inc) - polyBlep(q, inc);
                 triMix += tr; sawMix += sw; sqrMix += sq;
                 sineV += sinf(p * 2.f * PI);
-                float a = (pos * width + 1.f) * 0.25f * PI;   // 0 .. pi/2
+                float a = (pos * width + 1.f) * 0.25f * PI;
                 float panL = std::cos(a) * 1.41421356f, panR = std::sin(a) * 1.41421356f;
                 triL += tr * panL; triR += tr * panR; sawL += sw * panL; sawR += sw * panR; sqrL += sq * panL; sqrR += sq * panR;
             }
@@ -709,8 +692,6 @@ float accentKnob = params[ACCENT_PARAM].getValue();
             float sqSub = tanhf(triSub * 1.4f);
             float sineSub = sinf(subPhaseV[v] * 2.f * PI) * 0.30f;
 
-            // the sub: mostly sine (deep, clean weight under a reese or a wobble), a little triangle and square
-            // for presence. Its level is set once, by SUB in the mix (it used to be scaled twice and was too quiet).
             float prophetSub =
                 sineSub * (1.f / 0.30f) * 0.62f +
                 triSub * 0.26f +
@@ -759,7 +740,7 @@ float accentKnob = params[ACCENT_PARAM].getValue();
                 mainSaw * sawGain +
                 sqrMix * sqrGain +
                 sub    * subGain;
-            // the stereo pair: the unison's left / right, the sub in the middle (the Blade saw stays centred)
+
             float sawLs = useBlade ? mainSaw : tanhf(sawL * 1.1f), sawRs = useBlade ? mainSaw : tanhf(sawR * 1.1f);
             float mixL = tanhf(triL * 1.1f) * triGain + sawLs * sawGain + tanhf(sqrL * 1.1f) * sqrGain + sub * subGain;
             float mixR = tanhf(triR * 1.1f) * triGain + sawRs * sawGain + tanhf(sqrR * 1.1f) * sqrGain + sub * subGain;
@@ -781,7 +762,6 @@ float accentKnob = params[ACCENT_PARAM].getValue();
 
             bool gateRise = gateNow && !gatePrev[v];
             if (gateRise) lfoRetrig = true;
-
 
             bool gateFall = !gateNow && gatePrev[v];
             gatePrev[v] = gateNow;
@@ -822,33 +802,28 @@ float accentKnob = params[ACCENT_PARAM].getValue();
 
                   case ENV_DECAY: {
 
-    // ADR = 0, ADSR = 1
     bool adsrMode = params[SUSTAIN_MODE_PARAM].getValue() > 0.5f;
 
-    // Sustain level (only active in ADSR mode)
     float S = adsrMode
         ? params[SUSTAIN_PARAM].getValue()
         : 0.f;
 
-    // Sustain CV (only meaningful in ADSR)
     if (adsrMode && inputs[SUSTAIN_CV_INPUT].isConnected())
         S += clamp(inputs[SUSTAIN_CV_INPUT].getVoltage() / 10.f, -1.f, 1.f);
 
     S = clamp(S, 0.f, 1.f);
 
-    // Decay coefficient
     float coeff = (D > 0.f) ? std::exp(-dt / D) : 0.f;
 
-    // Move envelope toward sustain level (or zero in ADR)
     envV[v] = envV[v] * coeff + S * (1.f - coeff);
 
     if (adsrMode) {
-        // ADSR → enter sustain when reaching sustain level
+
         if (envV[v] <= S + 0.01f)
             envStage[v] = ENV_SUSTAIN;
     }
     else {
-        // ADR → no sustain stage, decay straight to zero
+
         if (envV[v] <= 0.01f)
             envStage[v] = gateNow ? ENV_ATTACK : ENV_IDLE;
     }
@@ -857,7 +832,7 @@ float accentKnob = params[ACCENT_PARAM].getValue();
 
 case ENV_SUSTAIN:
     if (!(params[SUSTAIN_MODE_PARAM].getValue() > 0.5f)) {
-        // ADR mode should never be in sustain
+
         envStage[v] = gateNow ? ENV_ATTACK : ENV_IDLE;
     }
     else if (!gateNow) {
@@ -869,15 +844,14 @@ case ENV_RELEASE: {
     float coeff = (R > 0.f) ? std::exp(-dt / R) : 0.f;
     envV[v] = envV[v] * coeff;
 
-    // When envelope is basically silent, exit RELEASE
     if (envV[v] <= 0.0005f) {
         envV[v] = 0.f;
 
         if (gateNow) {
-            // New gate → restart attack
+
             envStage[v] = ENV_ATTACK;
         } else {
-            // No gate → fully idle
+
             envStage[v] = ENV_IDLE;
         }
     }
@@ -918,18 +892,16 @@ else {
     filterInR = mixSumR * invVoices;
 }
 
-if (growlAmt > 0.f) { filterIn = growl.pre(0, filterIn, growlAmt, 1.f / dt); filterInR = growl.pre(1, filterInR, growlAmt, 1.f / dt); }   // (GROWL: the fold)
-// final filter output (always defined)
+if (growlAmt > 0.f) { filterIn = growl.pre(0, filterIn, growlAmt, 1.f / dt); filterInR = growl.pre(1, filterInR, growlAmt, 1.f / dt); }
+
 float fltOut = 0.f;
 
-// --- BASE CUTOFF ---
 float cutoffKnob = clamp(params[CUTOFF_PARAM].getValue(), 0.f, 1.f);
 float envAmt     = params[ENV_AMT_PARAM].getValue();
 float cutCvAmt   = params[CUT_CV_PARAM].getValue();
 
 float envMod = powf(envFilter, 0.6f) * envAmt;
 
-// an empty CUTOFF CV jack takes the LFO: CUTOFF CV is then the wobble depth (+-5 octaves at full)
 float cutCvIn = inputs[CUT_CV_INPUT].isConnected()
     ? clamp(inputs[CUT_CV_INPUT].getVoltage() / 10.f, -1.f, 1.f)
     : cutLfo * 0.5f;
@@ -940,32 +912,25 @@ float rawCutoff =
     cutoffKnob +
     envMod +
     cutCvMod +
-    ACC * 0.12f +    // slightly reduced accent influence
+    ACC * 0.12f +
     (seq.on ? seq.cut : 0.f);
 
-float keyAmt = params[KEYTRACK_PARAM].getValue();   // -1..1
+float keyAmt = params[KEYTRACK_PARAM].getValue();
 
 float keyCv = inputs[KEYTRACK_INPUT].isConnected()
     ? clamp(inputs[KEYTRACK_INPUT].getVoltage() / 10.f, -1.f, 1.f)
     : 0.f;
 
-// Bias + CV modulation
 float keyMod = keyAmt * 0.25f + keyCv * keyAmt * 0.5f;
 
-// Apply to cutoff
 rawCutoff += keyMod;
 
-rawCutoff += growlAmt * (0.47f + 0.25f * cutLfo);   // (GROWL: opens the cutoff ~4.7 octaves, the LFO +-2.5; GROWL HEARD)
+rawCutoff += growlAmt * (0.47f + 0.25f * cutLfo);
 rawCutoff = clamp(rawCutoff, 0.f, 1.f);
 
-// --- FILTER: a driven 4-pole ladder, run at 2x the sample rate ---
-// DRIVE pushes the mix into an asymmetric saturator (odd + a little even: the growl), accent pushes harder.
-// RES: the feedback reaches self-oscillation near the top of the knob (the scream); the passband is
-// compensated so the bass stays as RES goes up. Every stage saturates, so it can't run away.
 float resKnob = clamp(params[RES_PARAM].getValue() + (seq.on ? seq.res : 0.f), 0.f, 1.f);
 float k = 5.6f * powf(resKnob, 1.3f);
 
-// --- HARD CLOSE ---
 float fltOutR = 0.f;
 if (rawCutoff <= 0.0001f) {
     for (int i = 0; i < 4; i++) { ladder[i] = 0.f; ladderR[i] = 0.f; }
@@ -974,10 +939,9 @@ if (rawCutoff <= 0.0001f) {
 }
 else {
     float drive = params[DRIVE_PARAM].getValue();
-    float pre = (1.f + drive * drive * 9.f + ACC * 1.5f) * (1.f + 2.5f * growlAmt);   // (GROWL: more drive)
+    float pre = (1.f + drive * drive * 9.f + ACC * 1.5f) * (1.f + 2.5f * growlAmt);
     float bias = 0.15f * drive;
 
-    // cutoff in Hz: 20 Hz..20 kHz, an octave every tenth of the range
     float hdt = 0.5f * dt;
     float fc = clamp(20.f * std::exp2(rawCutoff * 10.f), 20.f, 0.4f / hdt);
     float g = 1.f - std::exp(-2.f * float(M_PI) * fc * hdt);
@@ -985,7 +949,7 @@ else {
 
     auto runLadder = [&](float in, float* st, float& last) {
         float x0 = tanhf(in * pre + bias) - tanhf(bias);
-        x0 += (random::uniform() - 0.5f) * 1e-4f;   // a breath of noise, so full RES can start ringing
+        x0 += (random::uniform() - 0.5f) * 1e-4f;
         float sum = 0.f;
         for (int os = 0; os < 2; os++) {
             float xin = os == 0 ? 0.5f * (last + x0) : x0;
@@ -1002,7 +966,7 @@ else {
     fltOut = runLadder(filterIn, ladder, ladderIn);
     fltOutR = runLadder(filterInR, ladderR, ladderInR);
 }
-// the stereo side only above ~150 Hz: wide on top, one solid mono low end
+
 {
     float mid = 0.5f * (fltOut + fltOutR), side = 0.5f * (fltOut - fltOutR);
     float a = 1.f - std::exp(-2.f * float(M_PI) * 150.f * dt);
@@ -1012,7 +976,7 @@ else {
     fltOutR = mid - side;
 }
 
-        if (growlAmt > 0.f) { fltOut = growl.post(0, fltOut, growlAmt, cutLfo, 1.f / dt); fltOutR = growl.post(1, fltOutR, growlAmt, cutLfo, 1.f / dt); }   // (GROWL: the vowels)
+        if (growlAmt > 0.f) { fltOut = growl.post(0, fltOut, growlAmt, cutLfo, 1.f / dt); fltOutR = growl.post(1, fltOutR, growlAmt, cutLfo, 1.f / dt); }
         float vcaEnv = envFilter;
         float vcaLevel = params[VCA_OUT_LEVEL_PARAM].getValue();
 
@@ -1025,15 +989,14 @@ else {
 
         float vcaOutL = warmth(fltOut * vcaEnv * vcaGain);
         float vcaOutR = warmth(fltOutR * vcaEnv * vcaGain);
-        // (Dec 3 2026, Nick: same as the QUAD VST 0.0.3) GROWL level drop: 1 / (1 + 1.8 g), glided ~10 ms.
-        // GROWL 0 (and the free QUAD, which never sets growlAmt): growlTrim stays exactly 1 = untouched.
+
         {
             const float gTarget = 1.f / (1.f + 1.8f * growlAmt);
             growlTrim += (gTarget - growlTrim) * std::min(1.f, dt * 100.f);
             if (gTarget == 1.f && fabsf(growlTrim - 1.f) < 1e-4f) growlTrim = 1.f;
             if (growlTrim != 1.f) { vcaOutL *= growlTrim; vcaOutR *= growlTrim; }
         }
-        float vcaOut = 0.5f * (vcaOutL + vcaOutR);   // the mono VCA OUT
+        float vcaOut = 0.5f * (vcaOutL + vcaOutR);
         float fltMono = 0.5f * (fltOut + fltOutR);
 
         outputs[TRI_OUTPUT].setVoltage(triOut * 5.f);
@@ -1091,7 +1054,6 @@ outputs[STEREO_R_OUTPUT].setVoltage(vcaOutR * 5.f);
         lights[VOICE3_LIGHT].setBrightness(voiceSel == 2 ? 1.f : 0.f);
         lights[VOICE4_LIGHT].setBrightness(voiceSel == 3 ? 1.f : 0.f);
 
-        // stage activity (original behaviour) coloured by the knob value; short stages (e.g. decay) hold ~0.15 s so they stay visible
         {
             float sv = paramQuantities[SUSTAIN_PARAM]->getScaledValue();
             if (inputs[SUSTAIN_CV_INPUT].isConnected())
@@ -1105,7 +1067,7 @@ outputs[STEREO_R_OUTPUT].setVoltage(vcaOutR * 5.f);
             setActParamLED(ADSR_LED + 2 * 3, sv, stageLvl[2]);
             setActParamLED(ADSR_LED + 3 * 3, paramQuantities[R_PARAM]->getScaledValue(), stageLvl[3]);
         }
-        {   // filter knob value LEDs (cutoff includes env, CV voltage and accent)
+        {
             setParamLED(FLT_LED + 0 * 3, paramQuantities[CUT_CV_PARAM]->getScaledValue());
             setParamLED(FLT_LED + 1 * 3, rawCutoff);
             setParamLED(FLT_LED + 2 * 3, paramQuantities[RES_PARAM]->getScaledValue());
@@ -1115,7 +1077,7 @@ outputs[STEREO_R_OUTPUT].setVoltage(vcaOutR * 5.f);
         localBusMain.R[0] = vcaOutR;
     }
 };
-// extra-small LED
+
 template <typename TBase>
 struct MicroLight : TinyLight<TBase> {
     MicroLight() { this->box.size = mm2px(Vec(0.9f, 0.9f)); }
@@ -1163,7 +1125,6 @@ struct ClockDisplay : TransparentWidget {
     }
 };
 
-// dims the rate knob while an external clock is patched
 struct ClockKnobDim : TransparentWidget {
     SynTHBloK* module;
     ClockKnobDim(SynTHBloK* m) { module = m; }
@@ -1176,7 +1137,7 @@ struct ClockKnobDim : TransparentWidget {
         nvgFill(vg);
     }
 };
-// --- Main Voice Count OLED Display ---
+
 struct MainVoiceCountDisplay : TransparentWidget {
     SynTHBloK* module;
 
@@ -1187,10 +1148,9 @@ struct MainVoiceCountDisplay : TransparentWidget {
     void draw(const DrawArgs& args) override {
         if (!module) return;
 
-        int voices = module->voiceSetting + 1;   // 1–4
+        int voices = module->voiceSetting + 1;
         NVGcontext* vg = args.vg;
 
-        // Background gradient
         NVGcolor bgTop    = oled::tRGBA(10, 10, 10, 255);
         NVGcolor bgBottom = oled::tRGBA(0, 0, 0, 255);
         NVGpaint bg = nvgLinearGradient(vg, 0, 0, 0, box.size.y, bgTop, bgBottom);
@@ -1200,14 +1160,12 @@ struct MainVoiceCountDisplay : TransparentWidget {
         nvgFillPaint(vg, bg);
         nvgFill(vg);
 
-        // Border
         nvgBeginPath(vg);
         nvgRoundedRect(vg, 0, 0, box.size.x, box.size.y, 3.f);
         nvgStrokeColor(vg, oled::tRGBA(255, 180, 90, 80));
         nvgStrokeWidth(vg, 1.0f);
         nvgStroke(vg);
 
-        // Text
         nvgFontSize(vg, 8.f);
         nvgFontFaceId(vg, 0);
         nvgFillColor(vg, oled::tRGBA(255, 240, 180, 255));
@@ -1218,7 +1176,6 @@ struct MainVoiceCountDisplay : TransparentWidget {
 
         nvgText(vg, box.size.x * 0.5f, box.size.y * 0.5f, buf, NULL);
 
-        // Scanlines
         for (int y = 1; y < box.size.y; y += 2) {
             nvgBeginPath(vg);
             nvgMoveTo(vg, 1, y);
@@ -1230,7 +1187,6 @@ struct MainVoiceCountDisplay : TransparentWidget {
     }
 };
 
-// Right-click menu sliders for the engine settings that have no knob on the panel.
 struct QuadMenuSlider : ui::Slider {
     QuadMenuSlider(Quantity* q) { quantity = q; box.size.x = 220.f; }
 };
@@ -1241,9 +1197,6 @@ inline void addQuadMenu(Menu* menu, SynTHBloK* module) {
     menu->addChild(new QuadMenuSlider(module->paramQuantities[SynTHBloK::SPREAD_PARAM]));
 }
 
-// The QUAD's controls, ox mm to the right of the panel's left edge (screws and panel stay with the widget).
-// essential: only CLOCK IN/OUT, RESET and the stereo out, in one column at x 117.5 (MTX QUAD's 41 HP panel).
-// A jack label drawn in the panel's label style (Nov 26 2026: the stereo L / R outs had none on the SVG).
 struct QuadJackLabel : TransparentWidget {
     std::string text;
     void draw(const DrawArgs& args) override {
@@ -1266,8 +1219,7 @@ inline void addQuadJackLabel(ModuleWidget* w, float xMm, float yMm, const char* 
 
 inline void addQuadControls(ModuleWidget* w, SynTHBloK* module, float ox, bool essential = false) {
         using namespace rack::componentlibrary;
-        // (polish Nov 29 2026) MTX QUAD (essential) sits 1.7 mm higher so its card ends above VCV's bottom screw spot;
-        // the free QUAD is unchanged (oy 0)
+
         const float oy = essential ? -1.7f : 0.f;
         auto mm = [=](float x, float y) { return mm2px(Vec(x + ox, y + oy)); };
 
@@ -1336,14 +1288,13 @@ w->addChild(vdisp);
         w->addInput(createInputCentered<BlackJack>(mm(46.f, 117.f), module, SynTHBloK::MOD_CV_INPUT));
         w->addInput(createInputCentered<BlackJack>(mm(15.f, 105.f), module, SynTHBloK::BLADE_IN_INPUT));
         }
-        // (Dec 3 2026, Nick) MTX QUAD (essential) has no MIX OUT jack, so its knob did nothing: MTX QUAD puts GROWL here instead
+
         if (!essential) w->addParam(createParamCentered<NztGK_S>(mm(66.f, 117.f), module, SynTHBloK::MIX_OUT_LEVEL_PARAM));
         if (!essential) {
         w->addOutput(createOutputCentered<BlackJack>(mm(118.f, 112.f), module, SynTHBloK::LFO_TRI_OUTPUT));
         w->addOutput(createOutputCentered<BlackJack>(mm(132.f, 112.f), module, SynTHBloK::LFO_SQR_OUTPUT));
         }
-        // Panel polish (Nov 29 2026, SINGLES chat, Nick OK): on the free Quad the LFO ADVANCED controls sit in one row at y 112 (x 79.5 / 89 / 98.5 / 108)
-        // (level with LFO TRI / SQR OUT, labels inside the frame); MTX QUAD (essential) keeps the 2 x 2 block.
+
         const float lfoRow = 112.f;
         w->addParam(createParamCentered<NztGK_T>(essential ? mm(102.f, 108.f) : mm(98.5f, lfoRow), module, SynTHBloK::LFO_FADE_PARAM));
         w->addParam(createParamCentered<CKSS>(essential ? mm(90.f, 108.f) : mm(79.5f, lfoRow), module, SynTHBloK::LFO_RETRIG_PARAM));
@@ -1365,7 +1316,7 @@ w->addChild(vdisp);
             w->addChild(cd);
         }
         if (!essential) {
-        {   // output plate (Nov 28 2026): L/R pair at 10 mm, one "L OUT R" caption, all inside the plate
+        {
             const Vec p0 = mm(10.3f, 111.4f), p1 = mm(30.7f, 122.5f);
             NztOutPlate* pl = createWidget<NztOutPlate>(p0);
             pl->box.size = p1.minus(p0);
@@ -1381,8 +1332,7 @@ w->addParam(createParamCentered<NztGK_T>(mm(56.f, 57.f), module, SynTHBloK::KEYT
         if (!essential) w->addInput(createInputCentered<BlackJack>(mm(56.f, 50.f), module, SynTHBloK::KEYTRACK_INPUT));
         else {
             const float cx = 117.5f;
-            // (Nov 26 2026, Nick) MTX QUAD only: CLOCK IN / CLOCK OUT / RESET (+ RUN in SynTHBloKMtxQuad.cpp) moved 2.5 mm down
-            // so each label fits above its jack inside the card (labels in res/SynTHBloKMtxQuad.svg)
+
             w->addInput(createInputCentered<BlackJack>(mm(cx, 15.3f), module, SynTHBloK::CLOCK_IN_INPUT));
             w->addOutput(createOutputCentered<BlackJack>(mm(cx, 27.9f), module, SynTHBloK::CLOCK_OUT_OUTPUT));
             w->addInput(createInputCentered<BlackJack>(mm(cx, 40.5f), module, SynTHBloK::RESET_INPUT));
