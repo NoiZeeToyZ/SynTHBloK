@@ -2,7 +2,44 @@
 
 <img src="../../images/DreamLab.png" height="380" alt="DREAM LAB in VCV Rack">
 
-A BACKDROP expander that dreams up new backgrounds. Drop in one picture (or none) and its colours lead; set BRIGHT, BUSY, SYMMETRY, DEPTH and DIMENSION, press DREAM, and DROP IT puts the dream on the rack and in your images. Until you dream, its viewer shows the rack's background. CV inputs trigger a new dream, flash the background, shift its tint and zoom or drift it.
+Draws new backgrounds for your rack, in the colours of your own picture or colours it makes up. It works together with [BACKDROP](https://github.com/NoiZeeToyZ/SynTHBloK/blob/master/docs/modules/Backdrop.md).
+
+## First use
+
+1. Press **DREAM** on BACKDROP. DREAM LAB opens right beside it.
+2. Drop a picture on **DROP IMAGE HERE**, or click it to choose one. DREAM LAB uses only its colours. You can skip this step.
+3. Press **DREAM**. A new picture appears in the big view. Press it again for another.
+4. When you like one, press **DROP IT**. It is drawn at full size, put on your rack, and saved with your BACKDROP images.
+
+## Controls
+
+| Control | What it does |
+|---|---|
+| Colour squares | Click to shuffle the colours |
+| **BRIGHT** | Darker or brighter |
+| **BUSY** | Calm or full of detail |
+| **SYMMETRY** | Loose or mirrored |
+| **DEPTH** | Flat or deep |
+| **DIMENSION** | How often it draws shapes from higher dimensions |
+
+Drag a bar to set it.
+
+## Jacks
+
+Each jack except the first two has a **TRIM** knob for how much it does, and in which direction.
+
+| Jack | What it does |
+|---|---|
+| **DREAM** | A trigger draws a new dream and fades it onto your rack |
+| **DROP IT** | A trigger presses DROP IT |
+| **BRIGHT**, **BUSY**, **SYMMETRY**, **DEPTH**, **DIMENSION** | Move those bars for the next dream, 0 to 10 V |
+| **PULSE** | Flashes the background. Try your kick's envelope. |
+| **TINT** | Changes its colour |
+| **ZOOM** | Zooms in, up to twice the size |
+| **DIM** | Makes it darker |
+| **DRIFT X**, **DRIFT Y** | Slide it sideways, or up and down |
+
+To go back to BACKDROP's own background, right-click and choose **Clear the dream on the rack**.
 
 ## In the plugin
 

@@ -1,8 +1,55 @@
 # MIX FIRE EDITION
 
-<img src="../../images/Mix24.png" height="380" alt="MIX FIRE EDITION in VCV Rack">
+<img src="../../images/Mix24.png" height="380" alt="MIX FIRE EDITION in VCV Rack"> <img src="../../images/Mix8.png" height="380" alt="MIX-8"> <img src="../../images/Mix12.png" height="380" alt="MIX-12">
 
-The Fire Edition mixer comes in three sizes: MIX-8 with eight stereo channels, the smaller MIX-6, and MIX-12 for a full rack. Every strip has level, pan or width, tilt, drive, air, glue and an FX send, with fire-coloured knob rings that move from yellow through orange to deep red as the value or incoming CV rises, and mute and solo buttons that light when on. An OLED levels display shows every channel as L and R bars, plus the master in dBFS with peak hold and a clip lamp. The master section adds width, tilt, glue and clip trim, and row CV inputs move a whole row of knobs at once. Onboard FX has a program selector (room, hall, plate, echo, ping-pong, chorus, flanger) with its own OLED and a return level, or patch the FX send and return jacks to run an outside effect. MIX-8 and MIX-12 also have AUTO TRIM.
+Three stereo mixers that work the same way: **MIX-6**, **MIX-8** and **MIX-12**, with six, eight and twelve channels. Every channel has its own tone, drive and compression, and there is a built-in effect to share.
+
+## First patch
+
+1. Patch each sound into a channel's **L** jack, and **R** too if it is stereo. One cable plays in mono.
+2. Patch **L** and **R** under **ROW CV / MAIN OUT** to your audio module.
+3. Set the levels with **LVL**.
+4. For the effect, turn up **SEND** on a channel, pick a **PROGRAM** and set **RETURN**.
+
+## Each channel
+
+| Control | What it does |
+|---|---|
+| **LVL** | Level, up to +6 dB |
+| **PAN** or **WID** | Left to right, or stereo width |
+| **TILT** | Darker or brighter |
+| **DRIVE** | Dirt |
+| **AIR** | Sparkle at the top |
+| **GLUE** | Compression |
+| **SEND** | How much goes to the effect |
+| **MUTE**, **SOLO** | Silence this channel, or hear only this one |
+
+The small screen above the jacks names what is plugged in. Right-click to choose PAN or WIDTH for each channel.
+
+## Aux FX
+
+| Control | What it does |
+|---|---|
+| **PROGRAM** | OFF, ROOM, HALL, PLATE, ECHO, PING-PONG, CHORUS or FLANGER |
+| **P1**, **P2**, **P3** | Change with the program. The screen names them, for example SIZE, DAMP and PRE. |
+| **RETURN** | Level of the effect |
+| **SND**, **RTN** (jacks) | Send to your own effect, and bring it back |
+
+## Master
+
+| Control | What it does |
+|---|---|
+| **LVL** | Overall level |
+| **WIDTH** | Stereo width |
+| **TILT** | Darker or brighter |
+| **GLUE** | Compression on the whole mix |
+| **CLIP** | Soft clipping on the whole mix |
+
+The **LEVELS** screen shows every channel and the output, with the peak and a clip light. Click it to reset them.
+
+## Row CV
+
+**LVL**, **PAN**, **TILT**, **DRIVE**, **AIR** and **GLUE** each move that knob on every channel at once.
 
 ## In the plugin
 

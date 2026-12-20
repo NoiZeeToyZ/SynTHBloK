@@ -2,7 +2,44 @@
 
 <img src="../../images/Symphonics.png" height="380" alt="SYMPHONICS in VCV Rack">
 
-A four-voice orchestral layer: contrabass, cello, viola and violin. It follows the song's chords with real voice leading and plays them legato, as driving pulses or as stabs, with poly pitch, gate and expression CV out.
+Four string voices (contrabass, cello, viola and violin) that play your chords, each with its own line. It makes no sound by itself: it sends notes to a synth.
+
+## First patch
+
+It pairs well with [POLY](https://github.com/NoiZeeToyZ/SynTHBloK/blob/master/docs/modules/Poly.md).
+
+1. Patch a 1/16 clock into **CLOCK**.
+2. Patch **PITCH** to POLY's **VOCT**, **GATE** to its **GATE**, and **EXPR** to its **VCA** input.
+3. Patch a chord's root note into **ROOT** (1 volt per octave) and set the kind of chord at **CHORD**.
+
+It needs the clock to play. With nothing in CHORD, the chord is minor. With nothing in ROOT, it holds its own D minor chord. A song module such as COMPOSER can move it through four chords.
+
+## Controls
+
+| Control | What it does |
+|---|---|
+| **ADAGIO** | Long notes that swell slowly |
+| **SPICCATO** | Short, driving notes over a held bass |
+| **STABS** | Hard hits |
+| **SPREAD** | How high the violin sits |
+| **MOTION** | How far the middle voices move from chord to chord |
+| **CHAOS** | More unusual bass notes and bigger jumps |
+
+The screen shows the chord, the note each voice plays, and a score that lights up as they play.
+
+## Jacks
+
+| Jack | What it does |
+|---|---|
+| **CLOCK** | 1/16 notes |
+| **RESET** | Back to the start of the bar |
+| **STYLE** | 0 to 10 V: adagio, spiccato, stabs |
+| **ROOT** | The chord's root note, 1 volt per octave |
+| **CHORD** | 0 to 10 V in eight steps: minor, major, m7, 7, maj7, sus2, sus4, power |
+| **PITCH** | Four channels, in this order: contrabass, cello, viola, violin |
+| **GATE** | Four channels, one per voice |
+| **EXPR** | Four channels, 0 to 10 V: how hard each voice is bowed |
+| **BASS**, **B.GATE** | The contrabass by itself |
 
 ## In the plugin
 

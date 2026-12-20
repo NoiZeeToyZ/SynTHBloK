@@ -2,7 +2,19 @@
 
 <img src="../../images/Blank.png" height="380" alt="BLANK in VCV Rack">
 
-A blank panel for empty space in your rack, from 1 to 32 HP, with a NoiZee ToyZ badge in a plain, backlit or circuit look.
+A blank panel to fill the gaps in your rack. It has no jacks and makes no sound.
+
+## Sizing it
+
+- **Drag the orange dot** on the right edge. It snaps to whole HP, starts at 1 HP and stops at the module next to it.
+- **Double-click** the panel and it fills the space up to the next module on its right.
+- **Right-click, Width** to pick a size from 1 to 32 HP.
+
+## Right-click menu
+
+- **Look:** BADGE (the logo as a badge), BACKLIT (glows orange, also with Rack's room lights down) or CIRCUIT (the logo as circuit lines)
+- **Show the NoiZee ToyZ name:** on or off
+- **Light panel:** switches to the light faceplate
 
 ## In the plugin
 

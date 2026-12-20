@@ -2,7 +2,33 @@
 
 <img src="../../images/Euclid.png" height="380" alt="EUCLID in VCV Rack">
 
-A four-channel Euclidean rhythm generator. Set steps, hits and rotation per channel, and it distributes the hits evenly. Clock, reset and run inputs are joined by short trigger outputs for drums and gates.
+Four rhythm channels from one clock. Each one spreads a number of hits as evenly as it can over a number of steps.
+
+## First patch
+
+1. Patch a 1/16 clock into **CLOCK**.
+2. Patch **CH 1** to a kick's trigger input.
+3. Set CH 1 to **STEPS** 16 and **HITS** 4 for four to the floor.
+4. Patch **CH 2** to a hat, and try **HITS** 5 or 7.
+
+Give the channels different **STEPS** and they drift against each other, for longer patterns that take time to repeat.
+
+## Knobs, one set per channel
+
+| Knob | What it does |
+|---|---|
+| **STEPS** | Length of the pattern, 1 to 32 |
+| **HITS** | How many of those steps play. It can't go past STEPS. |
+| **ROTATE** | Moves the pattern along, so it starts in a different place |
+
+## Jacks
+
+| Jack | What it does |
+|---|---|
+| **CLOCK** | Every pulse moves all four channels on by one step |
+| **RESET** | All four start again from step 1 on the next clock |
+| **RUN** | A gate: the channels play while it is high. With no cable, they always play. |
+| **CH 1** to **CH 4** | A 10 V trigger, 10 ms long, on every hit |
 
 ## In the plugin
 
