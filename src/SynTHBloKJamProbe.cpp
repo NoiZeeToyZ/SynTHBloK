@@ -2,6 +2,9 @@
 #include "GridPort.hpp"
 #include "GridLearn.hpp"
 #include "BoldFont.hpp"
+#include "OledUi.hpp"
+#include "NztSoftKey.hpp"
+#include "MixLook.hpp"
 #include <deque>
 #include <map>
 #include <mutex>
@@ -467,13 +470,18 @@ struct PLTitle : TransparentWidget {
 };
 }
 
+struct ProbeGlass : TransparentWidget {
+    void draw(const DrawArgs& args) override {
+        nvgBeginPath(args.vg);
+        nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 2.f);
+        nvgFillColorRaw(args.vg, nvgRGB(0x08, 0x08, 0x08));
+        nvgFill(args.vg);
+    }
+};
+
 struct ProbeLogDisplay : TransparentWidget {
     SynTHBloKJamProbe* module = NULL;
     void draw(const DrawArgs& args) override {
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0, 0, box.size.x, box.size.y, 3.f);
-        nvgFillColorRaw(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
-        nvgFill(args.vg);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         std::vector<std::string> lines;
@@ -491,13 +499,13 @@ struct ProbeLogDisplay : TransparentWidget {
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
         char hdr[64];
         snprintf(hdr, sizeof hdr, "msgs %d   controls %d", total, keys);
-        nvgFillColorRaw(args.vg, nvgRGB(0x9a, 0x9a, 0x9a));
+        nvgFillColorRaw(args.vg, nvgRGB(0xe6, 0xe6, 0xe6));
         nvgText(args.vg, 4.f, 3.f, hdr, NULL);
         float y = 15.f;
         for (auto& s : lines) {
             bool isTx = s.compare(0, 2, "TX") == 0;
             bool isLearn = s.compare(0, 5, "LEARN") == 0 || s.compare(0, 2, "  ") == 0;
-            nvgFillColorRaw(args.vg, isLearn ? nvgRGB(0xf0, 0xf0, 0xf0) : isTx ? nvgRGB(0xff, 0xff, 0xff) : nvgRGB(0xd6, 0xd6, 0xd6));
+            nvgFillColorRaw(args.vg, isLearn ? nvgRGB(0xf0, 0xf0, 0xf0) : isTx ? nvgRGB(0xff, 0xff, 0xff) : nvgRGB(0xe6, 0xe6, 0xe6));
             nvgText(args.vg, 4.f, y, s.c_str(), NULL);
             y += 10.5f;
         }
@@ -549,9 +557,9 @@ struct ProbePortDisplay : TransparentWidget {
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, 8.5f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColorRaw(args.vg, nvgRGB(0x9a, 0x9a, 0x9a));
+        nvgFillColorRaw(args.vg, nvgRGB(0xe6, 0xe6, 0xe6));
         nvgText(args.vg, 5.f, box.size.y * 0.28f, drv.c_str(), NULL);
-        nvgFillColorRaw(args.vg, nvgRGB(0xd6, 0xd6, 0xd6));
+        nvgFillColorRaw(args.vg, nvgRGB(0xe6, 0xe6, 0xe6));
         nvgText(args.vg, 5.f, box.size.y * 0.74f, dev.c_str(), NULL);
         nvgResetScissor(args.vg);
     }
@@ -579,7 +587,7 @@ struct ProbeLastDisplay : TransparentWidget {
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, 12.5f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColorRaw(args.vg, nvgRGB(0xd6, 0xd6, 0xd6));
+        nvgFillColorRaw(args.vg, nvgRGB(0xe6, 0xe6, 0xe6));
         nvgText(args.vg, 5.f, box.size.y * 0.5f, t.c_str(), NULL);
         nvgResetScissor(args.vg);
     }
@@ -598,15 +606,17 @@ struct ProbeAutoDisplay : TransparentWidget {
             snprintf(t, sizeof t, "%s  %03d / 128", ph == 1 ? "CC  " : "NOTE", std::min(idx, 128));
             frac = (float)std::min(idx, 128) / 128.f;
         }
-        nvgBeginPath(args.vg);
-        nvgRect(args.vg, 4.f, box.size.y - 5.f, (box.size.x - 8.f) * frac, 2.f);
-        nvgFillColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));
-        nvgFill(args.vg);
+        if (frac > 0.f) {
+            nvgBeginPath(args.vg);
+            nvgRect(args.vg, 4.f, box.size.y - 5.f, (box.size.x - 8.f) * frac, 2.f);
+            nvgFillColorRaw(args.vg, nvgRGB(0xff, 0x7a, 0x00));
+            nvgFill(args.vg);
+        }
         if (!font) return;
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, 8.5f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColorRaw(args.vg, on ? nvgRGB(0xff, 0x7a, 0x00) : nvgRGB(0x90, 0x90, 0x90));
+        nvgFillColorRaw(args.vg, on ? nvgRGB(0xff, 0x7a, 0x00) : nvgRGB(0xe6, 0xe6, 0xe6));
         nvgText(args.vg, 5.f, box.size.y * 0.5f - 2.f, t, NULL);
     }
 };
@@ -621,6 +631,14 @@ struct SynTHBloKJamProbeWidget : ModuleWidget {
         addNztFooter(this);
         addLightSwap(this, "res/SynTHBloKJamProbe.svg");
         addChild(PLTitle::create("JAM PROBE", "MIDI MONITOR"));
+
+        static const float SCREENS[5][4] = {{3.5f, 13.6f, 44.52f, 8.8f}, {3.5f, 28.6f, 44.52f, 8.8f}, {3.5f, 43.8f, 44.52f, 8.8f},
+            {3.5f, 107.6f, 44.52f, 12.8f}, {52.4f, 13.6f, 40.7f, 108.3f}};
+        for (const float* q : SCREENS) {
+            ProbeGlass* g = createWidget<ProbeGlass>(mm2px(Vec(q[0], q[1])));
+            g->box.size = mm2px(Vec(q[2], q[3]));
+            mixlook::fsAddScreen(this, g);
+        }
 
         ProbePortDisplay* di = createWidget<ProbePortDisplay>(mm2px(Vec(4.f, 14.f)));
         di->box.size = mm2px(Vec(43.52f, 8.f)); di->port = module ? &module->midiIn : NULL;

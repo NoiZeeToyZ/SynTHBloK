@@ -6,6 +6,8 @@
 #include "SynTHBloKMix24_fx.hpp"
 #pragma GCC diagnostic pop
 #include "OledUi.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 #include "JackLed.hpp"
 #include "KnobTicks.hpp"
 #include "ModulePictures.hpp"
@@ -19,7 +21,7 @@ namespace M8L {
 static const float PANEL_W = 223.52f;
 static float CX(int c) { return 9.5f + 14.5f * c; }
 static const float KY[7] = {20.f, 31.f, 42.f, 53.f, 64.f, 75.f, 86.f};
-static const float MB_Y = 98.f, MB_DX = 3.7f;
+static const float MB_Y = 98.f, MB_DX = 3.5f;
 static const float LJ_Y = 111.4f, RJ_Y = 119.3f;
 
 static const float MCOL = 164.6f, MCOL_W = 56.4f;
@@ -337,6 +339,7 @@ struct SynTHBloKMix8 : Module {
 
 using M8 = SynTHBloKMix8;
 
+#include "MixLook.hpp"
 namespace {
 inline void pfFill(NVGcontext* vg, NVGcolor c) { nvgFillColorRaw(vg, c); }
 inline void pfStroke(NVGcontext* vg, NVGcolor c) { nvgStrokeColorRaw(vg, c); }
@@ -434,8 +437,8 @@ struct PFSourceOled : SourceOled {
     static PFSourceOled* createBelow(float xMm, int number, app::PortWidget* l, app::PortWidget* r) {
         PFSourceOled* o = new PFSourceOled;
         o->big = true;
-        o->box.size = mm2px(Vec(12.8f, 6.2f));
-        o->box.pos = mm2px(Vec(xMm, 104.6f)).minus(o->box.size.div(2.f));
+        o->box.size = mm2px(Vec(11.8f, 5.4f));
+        o->box.pos = mm2px(Vec(xMm, 104.1f)).minus(o->box.size.div(2.f));
         o->number = number; o->inL = l; o->inR = r;
         return o;
     }
@@ -445,14 +448,11 @@ struct PFSourceOled : SourceOled {
         std::string l = sourceOf(inL), r = sourceOf(inR);
         std::string name = l.empty() ? r : (r.empty() || r == l) ? l : l + " + " + r;
         bool on = !name.empty();
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
-        pfFill(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
-        nvgFill(args.vg);
+        mixlook::nztGlass(args.vg, W, H);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(args.vg, font->handle);
-        float b[4], room = W - mm2px(2.f);
+        float b[4], room = W - mm2px(1.f);
         std::string s = on ? name : "UNPLUGGED";
         std::string l1 = s, l2;
         size_t plus = s.find(" + ");
@@ -468,7 +468,7 @@ struct PFSourceOled : SourceOled {
             return fs;
         };
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        NVGcolor ink = on ? pfTxt() : pfDim();
+        NVGcolor ink = mixlook::kNztSnow;
         if (l2.empty()) {
             fit(l1, 8.4f, 5.f);
             pfFill(args.vg, ink);
@@ -557,6 +557,7 @@ static float m8EffMaster(M8* m, int i) {
 }
 
 struct M8Switch : app::ParamWidget {
+    mixlook::FsKey soft;
     NVGcolor onCol = nvgRGBA(255, 60, 40, 255);
     const char* label = "MUTE";
     int partner = 1;
@@ -569,10 +570,7 @@ struct M8Switch : app::ParamWidget {
         ParamWidget::drawLayer(a, layer);
         if (layer != 1) return;
 
-        nvgSave(a.vg);
-        nvgTranslate(a.vg, 0.5f, 0.5f);
-        nztColourKey(a, Vec(box.size.x - 1.f, box.size.y - 1.f), onCol, isOn(), label, 6.f, false, 0.22f);
-        nvgRestore(a.vg);
+        mixlook::mixKey(a.vg, this, soft, onCol, isOn(), label);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT && (e.mods & RACK_MOD_MASK) == 0) {
@@ -633,7 +631,7 @@ struct M8LevelsDisplay : TransparentWidget {
     void drawLayer(const DrawArgs& a, int layer) override {
         if (layer != 1) return;
         const float W = box.size.x, H = box.size.y;
-        oled::box(a, W, H);
+        mixlook::nztGlass(a.vg, W, H);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(a.vg, font->handle);
@@ -662,7 +660,7 @@ struct M8LevelsDisplay : TransparentWidget {
 
         const float yh = mm2px(oled::kRow * 0.5f);
         nvgFontSize(a.vg, 6.f);
-        nvgFillColor(a.vg, oled::dim());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgText(a.vg, 4.f, yh, "LEVELS", NULL);
         nvgTextAlign(a.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
@@ -675,18 +673,16 @@ struct M8LevelsDisplay : TransparentWidget {
         const float pc = (inner - gap - 2.f * pm) / M8_CH;
 
         nvgBeginPath(a.vg);
-        oled::divider(a, 4.f, mm2px(oled::kRow), W - 4.f, mm2px(oled::kRow));
-        oled::divider(a, 4.f, H - mm2px(oled::kRow), W - 4.f, H - mm2px(oled::kRow));
 
         static const float marks[4] = {0.f, -12.f, -24.f, -36.f};
         for (float db : marks) {
             float y = y1 - (y1 - y0) * (db - DB_LO) / (DB_HI - DB_LO);
             oled::divider(a, x0, y, x0 + inner, y);
         }
-        oled::dividerStroke(a);
+        pfDividerStroke(a);
         nvgFontSize(a.vg, 5.f);
         nvgTextAlign(a.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(a.vg, oled::dim());
+        pfFill(a.vg, mixlook::kNztSnow);
         for (float db : marks) {
             float y = y1 - (y1 - y0) * (db - DB_LO) / (DB_HI - DB_LO);
             char s[8];
@@ -711,7 +707,7 @@ struct M8LevelsDisplay : TransparentWidget {
                 peak[2 * c + 1] = 0.f;
             }
             NVGcolor nc = mute[c] ? nvgRGBA(255, 50, 40, 255) : solo[c] ? nvgRGBA(255, 220, 90, 255)
-                        : dead ? oled::amber(70) : oled::amber();
+                        : dead ? nvgRGBA(0xe6, 0xe6, 0xe6, 70) : mixlook::kNztSnow;
             snprintf(buf, sizeof buf, "%d", c + 1);
             nvgFontSize(a.vg, 5.f);
             nvgTextAlign(a.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
@@ -726,7 +722,7 @@ struct M8LevelsDisplay : TransparentWidget {
             bar(a, x + mm2px(0.3f), y0, y1, pm - mm2px(0.6f), mxs[k], peak[2 * M8_CH + k]);
             nvgFontSize(a.vg, 5.f);
             nvgTextAlign(a.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            nvgFillColor(a.vg, oled::amber());
+            pfFill(a.vg, mixlook::kNztSnow);
             nvgText(a.vg, x + pm * 0.5f, numY, mn[k], NULL);
         }
 
@@ -738,20 +734,20 @@ struct M8LevelsDisplay : TransparentWidget {
         float odb = m8ToDb(mx), pdb = m8ToDb(peakMaster);
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFontSize(a.vg, 6.f);
-        nvgFillColor(a.vg, oled::dim());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgText(a.vg, 4.f, yf, "OUT", NULL);
         if (odb < -60.f) snprintf(buf, sizeof buf, "-inf");
         else snprintf(buf, sizeof buf, "%.1f", odb);
         nvgFontSize(a.vg, 7.5f);
-        nvgFillColor(a.vg, odb > -1.f ? nvgRGBA(255, 50, 40, 255) : oled::amber());
+        nvgFillColor(a.vg, odb > -1.f ? nvgRGBA(255, 50, 40, 255) : mixlook::kNztSnow);
         nvgText(a.vg, mm2px(6.f), yf, buf, NULL);
         if (pdb < -60.f) snprintf(buf, sizeof buf, "PK --");
         else snprintf(buf, sizeof buf, "PK %.1f", pdb);
         nvgFontSize(a.vg, 6.f);
-        nvgFillColor(a.vg, oled::dim());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgText(a.vg, W * 0.42f, yf, buf, NULL);
         nvgTextAlign(a.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(a.vg, clipHold > 0.f ? nvgRGBA(255, 50, 40, (int)(120 + 135 * clipHold)) : oled::amber(60));
+        nvgFillColor(a.vg, clipHold > 0.f ? nvgRGBA(255, 50, 40, (int)(120 + 135 * clipHold)) : nvgRGBA(0xe6, 0xe6, 0xe6, 60));
         nvgText(a.vg, W - 4.f, yf, "CLIP", NULL);
         if (clipHold > 0.f) {
             nvgBeginPath(a.vg);
@@ -778,7 +774,7 @@ struct M8FxDisplay : TransparentWidget {
     void drawLayer(const DrawArgs& a, int layer) override {
         if (layer != 1) return;
         const float W = box.size.x, H = box.size.y;
-        pfScreen(a, W, H);
+        mixlook::nztGlass(a.vg, W, H);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(a.vg, font->handle);
@@ -806,10 +802,10 @@ struct M8FxDisplay : TransparentWidget {
         snprintf(buf, sizeof buf, "%d", sel);
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFontSize(a.vg, 6.f);
-        pfFill(a.vg, pfDim());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgText(a.vg, 4.f, yh, buf, NULL);
         nvgFontSize(a.vg, 8.f);
-        pfFill(a.vg, off ? pfDim() : pfTxt());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgText(a.vg, 4.f + 2.6f * u, yh, names[sel], NULL);
         for (int i = 0; i < 8; i++) {
             bool lit = !off && (i + 1) / 8.f <= std::sqrt(wet) + 1e-4f;
@@ -818,19 +814,15 @@ struct M8FxDisplay : TransparentWidget {
             pfFill(a.vg, lit ? (i > 5 ? nvgRGBA(255, 60, 40, 255) : ORG) : nvgRGBA(46, 29, 10, 255));
             nvgFill(a.vg);
         }
-        nvgBeginPath(a.vg);
-        oled::divider(a, 4.f, mm2px(oled::kRow), W - 4.f, mm2px(oled::kRow));
-        oled::divider(a, 4.f, H - mm2px(7.4f), W - 4.f, H - mm2px(7.4f));
-        pfDividerStroke(a);
 
         for (int i = 0; i < 4; i++) {
             float y = mm2px(oled::kRow + 2.6f + 3.9f * i);
             const char* nm = i < 3 ? pn[sel][i] : "RETURN";
             float v = i < 3 ? p[i] : ret;
-            NVGcolor c = off ? pfDim() : pfTxt();
+            NVGcolor c = mixlook::kNztSnow;
             nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             nvgFontSize(a.vg, 6.f);
-            pfFill(a.vg, pfDim());
+            pfFill(a.vg, mixlook::kNztSnow);
             nvgText(a.vg, 4.f, y, nm, NULL);
             bar(a, 12.5f * u, y - 1.f * u, W - 12.5f * u - 10.f * u, 2.f * u, v, off ? pfAcc(90) : pfAcc());
             if (i == 0 && (sel == 4 || sel == 5)) snprintf(buf, sizeof buf, "%dms", (int)(20.f + 1180.f * v * v));
@@ -845,7 +837,7 @@ struct M8FxDisplay : TransparentWidget {
         const float sy1 = H - mm2px(1.4f), sh = mm2px(4.6f), sx0 = 9.f * u, sw = (W - 4.f - sx0) / M8_CH;
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFontSize(a.vg, 6.f);
-        pfFill(a.vg, pfDim());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgText(a.vg, 4.f, sy1 - sh * 0.5f, "SEND", NULL);
         for (int c = 0; c < M8_CH; c++) {
             float x = sx0 + c * sw + 0.2f * u, w = sw - 0.4f * u;
@@ -954,7 +946,7 @@ struct SynTHBloKMix8Widget : ModuleWidget {
             app::PortWidget* pl = createInputCentered<SmallJack>(mm(x, M8L::LJ_Y), module, M8::IN_INPUT + 2 * c);
             app::PortWidget* pr = createInputCentered<SmallJack>(mm(x, M8L::RJ_Y), module, M8::IN_INPUT + 2 * c + 1);
             addInput(pl); addInput(pr);
-            addChild(PFSourceOled::createBelow(x, c + 1, pl, pr));
+            mixlook::fsAddScreen(this, PFSourceOled::createBelow(x, c + 1, pl, pr));
         }
 
         for (int i = 0; i < 5; i++) {
@@ -965,7 +957,7 @@ struct SynTHBloKMix8Widget : ModuleWidget {
         M8LevelsDisplay* d = createWidget<M8LevelsDisplay>(mm(M8L::D1[0], M8L::D1[1]));
         d->box.size = mm(M8L::D1[2], M8L::D1[3]);
         d->module = module;
-        addChild(d);
+        mixlook::fsAddScreen(this, d);
         for (int i = 0; i < 4; i++)
             addInput(createInputCentered<SmallJack>(mm(M8L::JX[i], M8L::JY[0]), module, M8::GLOBAL_CV_INPUT + i));
         addInput(createInputCentered<SmallJack>(mm(M8L::JX[0], M8L::JY[1]), module, M8::GLOBAL_CV_INPUT + 4));
@@ -979,7 +971,7 @@ struct SynTHBloKMix8Widget : ModuleWidget {
         M8FxDisplay* fd = createWidget<M8FxDisplay>(mm(M8L::D2[0], M8L::D2[1]));
         fd->box.size = mm(M8L::D2[2], M8L::D2[3]);
         fd->module = module;
-        addChild(fd);
+        mixlook::fsAddScreen(this, fd);
         for (int i = 0; i < 3; i++)
             m8FxKnob<NztGK_S>(this, module, M8L::PX[i], M8L::PY, 11.f, M8::FX_P1_PARAM + i);
         m8FxKnob<NztGK_L>(this, module, M8L::FC, M8L::RET_Y, 19.f, M8::FX_RET_PARAM);

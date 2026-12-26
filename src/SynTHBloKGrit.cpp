@@ -5,6 +5,8 @@
 #include "Matrix8_ui.hpp"
 #include "JackLed.hpp"
 #include "BoldFont.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 
 namespace {
 
@@ -148,6 +150,8 @@ inline void gText(NVGcontext* vg, float x, float y, float size, NVGcolor c, int 
 }
 
 #include "PolishTheme.hpp"
+#include "NztLook.hpp"
+#include "NztWordKey.hpp"
 
 struct GritDisplay : TransparentWidget {
     Grit* m = NULL;
@@ -155,18 +159,18 @@ struct GritDisplay : TransparentWidget {
         if (layer != 1) return;
         NVGcontext* vg = args.vg;
         float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
+        nztGlass(vg, W, H);
         float style = m ? m->shownStyle : 0.3f;
-        gText(vg, 4.f, 10.f, 12.f, oled::amber(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, styleName(style));
+        gText(vg, 4.f, 10.f, 12.f, kNztSnow, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, styleName(style));
         std::string pn = (m && m->preset >= 0 && m->preset < gritp::kNumPresets) ? gritp::kPresets[m->preset].name : "";
-        gText(vg, 4.f, 21.f, 6.5f, oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, pn);
+        gText(vg, 4.f, 21.f, 6.5f, kNztSnow, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, pn);
 
         float bx = 4.f, bw = W * 0.42f - 4.f, by = 28.f;
         nvgBeginPath(vg); nvgRect(vg, bx, by, bw, 3.f); nvgFillColor(vg, oled::offFill()); nvgFill(vg);
         nvgBeginPath(vg); nvgRect(vg, bx, by, bw * style, 3.f);
         nztFireAlong(vg, bx, bx + bw, false, by, by + 3.f, 255);
-        gText(vg, bx, by + 8.f, 5.f, oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, "TAPE");
-        gText(vg, bx + bw, by + 8.f, 5.f, oled::dim(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, "CLIP");
+        gText(vg, bx, by + 8.f, 5.f, kNztSnow, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, "TAPE");
+        gText(vg, bx + bw, by + 8.f, 5.f, kNztSnow, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, "CLIP");
 
         const char* bn[3] = {"LOW", "MID", "HIGH"};
         float knob[3] = {0.f, 0.5f, 0.15f}, act[3] = {0, 0, 0};
@@ -184,7 +188,7 @@ struct GritDisplay : TransparentWidget {
             nvgBeginPath(vg); nvgRect(vg, x, bot - fh, w, fh); nztFireAlong(vg, bot, top, true, x, x + w, 235);
             float kh = hh * knob[b];
             { NztAccentOff off; nvgBeginPath(vg); nvgRect(vg, x, bot - kh, w, 1.2f); nvgFillColor(vg, nztFire(0.3f + 0.7f * knob[b])); nvgFill(vg); }
-            gText(vg, x + w * 0.5f, H - 5.5f, 5.5f, knob[b] > 0.f ? oled::amber() : oled::dim(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, bn[b]);
+            gText(vg, x + w * 0.5f, H - 5.5f, 5.5f, knob[b] > 0.f ? kNztSnow : kNztSnow, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, bn[b]);
         }
         {
             const int N = Grit::kFeed;
@@ -204,8 +208,8 @@ struct GritDisplay : TransparentWidget {
         if (m) {
             float xl = std::pow(2.f, m->params[Grit::XLOW_PARAM].getValue()), xh = std::pow(2.f, m->params[Grit::XHIGH_PARAM].getValue());
             std::string a = string::f("%d", (int) std::round(xl)), b = xh >= 1000.f ? string::f("%.1fk", xh / 1000.f) : string::f("%d", (int) std::round(xh));
-            gText(vg, x0 + cw, top + 4.f, 5.f, oled::dim(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, a);
-            gText(vg, x0 + 2.f * cw, top + 4.f, 5.f, oled::dim(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, b);
+            gText(vg, x0 + cw, top + 4.f, 5.f, kNztSnow, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, a);
+            gText(vg, x0 + 2.f * cw, top + 4.f, 5.f, kNztSnow, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, b);
         }
     }
 };
@@ -261,7 +265,7 @@ struct GritWidget : ModuleWidget {
         d->m = module;
         d->box.pos = mm2px(Vec(5.f, 10.5f));
         d->box.size = mm2px(Vec(PW - 10.f, 22.5f));
-        addChild(d);
+        fsAddScreen(this, d);
         for (int i = 0; i < 2; i++) {
             GritRing* r = createWidget<GritRing>(mm2px(Vec((i ? PW - 21.f : 21.f) - 10.f, 48.5f - 10.f)));
             r->box.size = mm2px(Vec(20.f, 20.f)); r->module = module; r->param = i ? Grit::DRIVE_PARAM : Grit::STYLE_PARAM; r->width = 2.6f; r->fire = true;
@@ -280,7 +284,7 @@ struct GritWidget : ModuleWidget {
             addParam(createParamCentered<NztGK_S>(mm2px(Vec(SX[i], 68.5f)), module, K1[i]));
             addParam(createParamCentered<NztGK_S>(mm2px(Vec(SX[i], 84.f)), module, K2[i]));
         }
-        oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(PW * 0.5f - 8.4f, 45.6f)), module, Grit::AUTOGAIN_PARAM);
+        FsWord* c = createParam<FsWord>(mm2px(Vec(PW * 0.5f - 8.4f, 45.6f)), module, Grit::AUTOGAIN_PARAM);
         c->box.size = mm2px(Vec(16.8f, oled::kCellH + 0.6f));
         c->module = module; c->latch = true; c->label = "AUTO GAIN"; c->fontSize = 5.5f;
         addParam(c);

@@ -6,6 +6,8 @@
 #include "SynTHBloKMix24.hpp"
 #include "QuadCore.hpp"
 #include "BoldFont.hpp"
+#include "NztSoftKey.hpp"
+#include "MixLook.hpp"
 
 namespace {
 
@@ -146,7 +148,7 @@ struct PLClockDisplay : TransparentWidget {
         float w = box.size.x, h = box.size.y;
         nvgBeginPath(vg);
         nvgRoundedRect(vg, 0.f, 0.f, w, h, 2.f);
-        nvgFillColorRaw(vg, nvgRGB(0x0f, 0x0f, 0x10));
+        nvgFillColorRaw(vg, nvgRGB(0x08, 0x08, 0x08));
         nvgFill(vg);
         bool ext = module && module->inputs[SynTHBloK::CLOCK_IN_INPUT].isConnected();
         float bpm = 100.f;
@@ -158,11 +160,11 @@ struct PLClockDisplay : TransparentWidget {
         if (ext && bpm < 1.f) snprintf(text, sizeof(text), "EXT");
         else snprintf(text, sizeof(text), "%.1f", bpm);
         nvgFontSize(vg, 7.f);
-        nvgFillColorRaw(vg, nvgRGB(0xd6, 0xd6, 0xd6));
+        nvgFillColorRaw(vg, nvgRGB(0xe6, 0xe6, 0xe6));
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgText(vg, 3.f, h * 0.5f, text, NULL);
         nvgFontSize(vg, 4.f);
-        nvgFillColorRaw(vg, nvgRGB(0x9a, 0x9a, 0x9a));
+        nvgFillColorRaw(vg, nvgRGB(0xe6, 0xe6, 0xe6));
         nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         nvgText(vg, w - 2.5f, h * 0.5f + 0.5f, ext ? "EXT" : "BPM", NULL);
     }
@@ -173,13 +175,14 @@ struct PLVoiceDisplay : TransparentWidget {
     void draw(const DrawArgs& args) override {
         if (!module) return;
         NVGcontext* vg = args.vg;
+        mixlook::fsHole(vg, 0.f, 0.f, box.size.x, box.size.y, 2.f);
         nvgBeginPath(vg);
-        nvgRoundedRect(vg, 0, 0, box.size.x, box.size.y, 3.f);
-        nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, 0, box.size.y, nvgRGB(10, 10, 10), nvgRGB(0, 0, 0)));
+        nvgRoundedRect(vg, 0, 0, box.size.x, box.size.y, 2.f);
+        nvgFillColorRaw(vg, nvgRGB(0x08, 0x08, 0x08));
         nvgFill(vg);
         nvgFontSize(vg, 8.f);
         nvgFontFaceId(vg, 0);
-        nvgFillColorRaw(vg, nvgRGB(0xd6, 0xd6, 0xd6));
+        nvgFillColorRaw(vg, nvgRGB(0xe6, 0xe6, 0xe6));
         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         char buf[16];
         snprintf(buf, sizeof(buf), "%dV", module->voiceSetting + 1);
@@ -203,6 +206,12 @@ inline void plPolishQuad(app::ModuleWidget* mw) {
     for (widget::Widget* w : kids) {
         if (ClockDisplay* cd = dynamic_cast<ClockDisplay*>(w)) {
             PLClockDisplay* n = new PLClockDisplay; n->module = cd->module; n->box = cd->box; swap(cd, n);
+            for (int i = 0; i < 2; i++) {
+                mixlook::FsWell* well = new mixlook::FsWell;
+                well->box = n->box; well->over = i == 1;
+                if (i == 0) mw->addChildBelow(well, n);
+                else mw->addChildAbove(well, n);
+            }
         }
         else if (MainVoiceCountDisplay* vd = dynamic_cast<MainVoiceCountDisplay*>(w)) {
             PLVoiceDisplay* n = new PLVoiceDisplay; n->module = vd->module; n->box = vd->box; swap(vd, n);

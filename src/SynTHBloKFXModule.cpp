@@ -1,6 +1,9 @@
+#include <atomic>
 #include "plugin.hpp"
 #include "OledUi.hpp"
 #include "BoldFont.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 
 struct SynTHBloKFXModule : Module {
 
@@ -105,7 +108,12 @@ struct SynTHBloKFXModule : Module {
     float revPhase = 0.f;
     int revAnchorA = 0, revAnchorB = 0;
 
-    float shownDelayMs = 0.f, shownBpm = 0.f, shownFb = 0.f;
+    float shownDelayMs = 0.f, shownBpm = 0.f, shownFb = 0.f, shownMix = 0.5f;
+    static const int kFeed = 180;
+    static constexpr float kFeedSec = 0.018f;
+    float feed[3][kFeed] = {};
+    float feedPk[3] = {}, feedT = 0.f;
+    std::atomic<int> feedW{0};
 
     SynTHBloKFXModule() {
         config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
@@ -251,10 +259,18 @@ inline void dividerStroke(const widget::Widget::DrawArgs& args) {
 }
 
 struct Cell : ::oled::Cell {
+    nztsoft::Key soft;
+    bool raised = false;
     void drawLayer(const DrawArgs& args, int layer) override {
         app::ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
+        if (raised) {
+            const bool jackOn = module && jack >= 0 && module->inputs[jack].isConnected();
+            if (keyTint) nztsoft::face(args.vg, this, soft, keyCol, on, label, fontSize, 0.28f, jackOn);
+            else nztsoft::plain(args.vg, this, soft, acc(), on, label, fontSize, jackOn);
+            return;
+        }
 
         if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize, module && jack >= 0 && module->inputs[jack].isConnected()); return; }
         float W = box.size.x, H = box.size.y;
@@ -366,6 +382,16 @@ static const char* const kDlModes[8] = {"CLEAN", "TAPE", "ANALOG", "MODERN", "PI
 static const char* const kDlCellNames[8] = {"CLEAN", "TAPE", "ANALOG", "MODERN", "PING", "DYNAMIC", "SPACE", "REVERSE"};
 static const char* const kDlDivs[3] = {"1/1", "3/4", "2/3"};
 
+typedef BlackJack PTJack;
+struct PTRandBtn : app::ParamWidget {};
+template <class M>
+struct PTLoopArrow : app::ParamWidget {
+    float flash = 0.f;
+    int dir = 1;
+};
+#include "NztLook.hpp"
+#include "NztWordKey.hpp"
+
 struct DelayDisplay : TransparentWidget {
     DL* module = NULL;
 
@@ -373,10 +399,7 @@ struct DelayDisplay : TransparentWidget {
         if (layer != 1) return;
         NVGcontext* vg = args.vg;
         float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
-        oled::divider(args, 4.f, mm2px(5.f), W - 4.f, mm2px(5.f));
-        oled::divider(args, 4.f, mm2px(kDlCells - 0.7f), W - 4.f, mm2px(kDlCells - 0.7f));
-        oled::dividerStroke(args);
+        nztGlass(vg, W, H);
 
         int mode = module ? clamp((int)std::round(module->params[DL::DELAY_TYPE_PARAM].getValue()), 0, 7) : 0;
         int div = module ? clamp((int)std::round(module->params[DL::SUBDIV_PARAM].getValue()), 0, 2) : 0;
@@ -392,7 +415,7 @@ struct DelayDisplay : TransparentWidget {
         auto name = [&](float x, float y, const char* s) {
             nvgFontSize(vg, 6.f);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-            nvgFillColor(vg, oled::dim());
+            nvgFillColor(vg, kNztSnow);
             nvgText(vg, x, y, s, NULL);
         };
         auto value = [&](float x, float y, const char* s, int align, float size, NVGcolor c) {
@@ -403,29 +426,63 @@ struct DelayDisplay : TransparentWidget {
         };
 
         name(4.f, y1, "MODE");
-        value(xv, y1, kDlModes[mode], NVG_ALIGN_LEFT, 8.f, oled::amber());
+        value(xv, y1, kDlModes[mode], NVG_ALIGN_LEFT, 8.f, kNztSnow);
         name(xr, y1, "DIV");
-        value(xe, y1, kDlDivs[div], NVG_ALIGN_RIGHT, 7.5f, bpm > 0.f ? oled::amber() : oled::dim());
+        value(xe, y1, kDlDivs[div], NVG_ALIGN_RIGHT, 7.5f, bpm > 0.f ? kNztSnow : kNztSnow);
 
         char buf[32];
         if (ms >= 1000.f) snprintf(buf, sizeof(buf), "%.2f s", ms / 1000.f);
         else snprintf(buf, sizeof(buf), "%d ms", (int)std::round(ms));
         name(4.f, y2, "TIME");
-        value(xv, y2, buf, NVG_ALIGN_LEFT, 7.5f, oled::amber());
+        value(xv, y2, buf, NVG_ALIGN_LEFT, 7.5f, kNztSnow);
         name(xr, y2, "CLK");
         if (bpm > 0.f) {
             snprintf(buf, sizeof(buf), "%d BPM", (int)std::round(bpm));
             value(xe, y2, buf, NVG_ALIGN_RIGHT, 7.5f, oled::green());
-        } else value(xe, y2, "FREE", NVG_ALIGN_RIGHT, 7.5f, oled::dim());
+        } else value(xe, y2, "FREE", NVG_ALIGN_RIGHT, 7.5f, kNztSnow);
 
-        float bx = mm2px(2.5f), bw = (W - 2.f * bx) / 8.f, by = mm2px(kDlBarsY), bh = mm2px(kDlBarsH);
-        for (int k = 0; k < 8; k++) {
-            float a = hold ? 1.f : std::pow(fb, (float)k);
-            float h = std::max(bh * a, 0.6f);
-            nvgBeginPath(vg);
-            nvgRect(vg, bx + k * bw + bw * 0.3f, by + bh - h, bw * 0.4f, h);
-            nvgFillColor(vg, hold ? oled::litFill() : oled::amber((int)(50 + 205 * a)));
-            nvgFill(vg);
+        static const int N = DL::kFeed;
+        float d[3][N];
+        float loud = 0.f;
+        const int w = module ? module->feedW.load() : 0;
+        for (int i = 0; i < 3; i++) for (int k = 0; k < N; k++) {
+            d[i][k] = module ? module->feed[i][(w + k) % N] / 2.5f : 0.f;
+            loud = std::max(loud, d[i][k]);
+        }
+        const bool idle = loud < 0.012f;
+        if (idle) {
+            const float D = std::max(ms * 0.001f, 0.02f), mx = module ? module->shownMix : 0.5f, f = hold ? 1.f : fb;
+            for (int k = 0; k < N; k++) {
+                const float t = k * DL::kFeedSec - 0.05f;
+                d[0][k] = d[1][k] = d[2][k] = 0.f;
+                if (t < 0.f) continue;
+                const int n = (int) (t / D);
+                const float u = t - n * D, grain = 0.72f + 0.28f * std::fabs(std::sin(k * 1.9f));
+                d[0][k] = n == 0 ? std::min(1.f, 2.f * (1.f - mx)) * std::exp(-u / 0.07f) * grain : 0.f;
+                if (n > 0) d[1][k] = d[2][k] = std::min(1.f, 2.f * mx) * std::pow(f, (float) (n - 1)) * std::exp(-(mode == 7 ? D - u : u) / 0.07f) * grain;
+            }
+        }
+        const float fx = 4.f, cw = (W - 8.f) / N, fy = mm2px(kDlBarsY - 0.5f), hh = mm2px(kDlBarsH + 1.4f) * 0.5f, yc = fy + hh, al = idle && module ? 0.6f : 1.f;
+        nvgBeginPath(vg);
+        nvgRect(vg, fx, yc - 0.25f, W - 8.f, 0.5f);
+        nvgFillColor(vg, oled::grey(0xb4, 50));
+        nvgFill(vg);
+        auto tall = [&](float v) { return hh * std::pow(clamp(v, 0.f, 1.f), 0.6f); };
+        for (int k = 0; k < N; k++) {
+            const float x = fx + k * cw, dry = tall(d[0][k]), up = tall(d[1][k]), dn = tall(d[2][k]);
+            if (dry > 0.3f) {
+                nvgBeginPath(vg);
+                nvgRect(vg, x, yc - dry, cw + 0.2f, 2.f * dry);
+                nvgFillColor(vg, oled::grey(0xc8, (int) (200 * al)));
+                nvgFill(vg);
+            }
+            if (up > 0.3f || dn > 0.3f) {
+                NztAccentOff none;
+                nvgBeginPath(vg);
+                nvgRect(vg, x, yc - up, cw + 0.2f, up + dn);
+                nvgFillColor(vg, nztFire(0.18f + 0.72f * std::max(up, dn) / hh, (int) (255 * al)));
+                nvgFill(vg);
+            }
         }
     }
 };
@@ -475,7 +532,7 @@ struct SynTHBloKFXWidget : ModuleWidget {
         oledW->module = module;
         oledW->box.pos = mm2px(Vec(kDlOx, kDlOy));
         oledW->box.size = mm2px(Vec(kDlOw, kDlOh));
-        addChild(oledW);
+        fsAddScreen(this, oledW);
         DelayDivHit* divHit = new DelayDivHit;
         divHit->module = module;
         divHit->box.pos = mm2px(Vec(kDlOx + 32.f, kDlOy));
@@ -509,8 +566,14 @@ struct SynTHBloKFXWidget : ModuleWidget {
         hb->box.pos = mm2px(Vec(44.5f, 88.15f));
         hb->box.size = mm2px(Vec(13.f, 2.f * oled::kCellH + kDlCellGap + 1.6f));
         addChild(hb);
-        cell(module, Vec(46.f, 88.95f), Vec(10.f, oled::kCellH), DL::SYNC_PARAM, "HOLD")->latch = true;
-        cell(module, Vec(46.f, 88.95f + oled::kCellH + kDlCellGap), Vec(10.f, oled::kCellH), DL::RESET_PARAM, "CLEAR");
+        for (int i = 0; i < 2; i++) {
+            FsWord* k = createParam<FsWord>(mm2px(Vec(46.f, 88.95f + i * (oled::kCellH + kDlCellGap))), module, i ? DL::RESET_PARAM : DL::SYNC_PARAM);
+            k->box.size = mm2px(Vec(10.f, oled::kCellH));
+            k->module = module;
+            k->label = i ? "CLEAR" : "HOLD";
+            k->latch = i == 0;
+            addParam(k);
+        }
         addInput(createInputCentered<BlackJack>(mm2px(Vec(KX[2], JY[2])), module, DL::CLOCK_INPUT));
         addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(56.3f, JY[2])), module, DL::CLOCK_TINY_RED));
 
@@ -670,6 +733,7 @@ void SynTHBloKFXModule::process(const ProcessArgs& args) {
     shownDelayMs = delaySamples / sr * 1000.f;
     shownBpm = clockActive ? 60.f / std::max(clockPeriod, 1e-3f) : 0.f;
     shownFb = fb;
+    shownMix = mix;
 
     writePos++;
     if (writePos >= maxDelayI)
@@ -942,6 +1006,20 @@ break;
 
     float wetL = mid + side;
     float wetR = mid - side;
+
+    feedPk[0] = std::max(feedPk[0], 0.5f * (fabsf(inL) + fabsf(inR)) * (1.f - mix));
+    feedPk[1] = std::max(feedPk[1], fabsf(wetL) * mix);
+    feedPk[2] = std::max(feedPk[2], fabsf(wetR) * mix);
+    feedT += args.sampleTime;
+    if (feedT >= kFeedSec) {
+        feedT = 0.f;
+        const int w = feedW.load();
+        for (int i = 0; i < 3; i++) {
+            feed[i][w] = feedPk[i];
+            feedPk[i] = 0.f;
+        }
+        feedW.store((w + 1) % kFeed);
+    }
 
     float outL = wetL * mix + inL * (1.f - mix);
     float outR = wetR * mix + inR * (1.f - mix);

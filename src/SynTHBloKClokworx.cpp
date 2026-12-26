@@ -4,6 +4,8 @@
 #include "Matrix8_ui.hpp"
 #include "JackLed.hpp"
 #include "BoldFont.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 
 namespace {
 
@@ -288,6 +290,21 @@ inline void cwText(NVGcontext* vg, float x, float y, float size, NVGcolor c, int
 }
 
 #include "PolishTheme.hpp"
+#include "NztLook.hpp"
+#include "NztWordKey.hpp"
+#include "NztKnobLook.hpp"
+
+const NVGcolor kGlassInk = nvgRGB(0xe6, 0xe6, 0xe6);
+static void cwGlass(NVGcontext* vg, float x, float w, float h) {
+    NztAccentOff none;
+    fsHole(vg, x, 0.f, w, h, 1.6f);
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, 0.f, w, h, 1.6f);
+    nvgFillColorRaw(vg, nvgRGB(0x08, 0x08, 0x08));
+    nvgFill(vg);
+    nvgFillPaint(vg, nvgBoxGradient(vg, x + 0.4f, 1.2f, w - 0.8f, h + 2.f, 1.6f, 2.2f, nvgRGBAf(0.f, 0.f, 0.f, 0.f), nvgRGBAf(0.f, 0.f, 0.f, 0.8f)));
+    nvgFill(vg);
+}
 
 struct ValCell : app::Knob {
     Clokworx* cw = NULL;
@@ -297,28 +314,25 @@ struct ValCell : app::Knob {
         NztKeepDark nztKeepDark;
         if (layer != 1) { Knob::drawLayer(args, layer); return; }
         float W = box.size.x, H = box.size.y;
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
-        nvgFillColor(args.vg, oled::offFill());
-        nvgFill(args.vg);
+        cwGlass(args.vg, 0.f, W, H);
         ParamQuantity* pq = getParamQuantity();
         float v = pq ? pq->getValue() : (kind == 0 ? (float) kRateX1 : kind == 3 || kind == 6 ? 2.f : kind == 4 ? 1.f : 0.f);
         char t[12];
-        bool dim = false;
         switch (kind) {
-            case 0: snprintf(t, sizeof t, "%s", kRateName[clamp((int) std::round(v), 0, kRates - 1)]); dim = (int) std::round(v) == kRateX1; break;
-            case 1: snprintf(t, sizeof t, "%d%%", (int) std::round(50.f + 25.f * v)); dim = v < 0.005f; break;
-            case 2: if ((int) std::round(v) == 0) { snprintf(t, sizeof t, "OFF"); dim = true; } else snprintf(t, sizeof t, "%d", (int) std::round(v)); break;
+            case 0: snprintf(t, sizeof t, "%s", kRateName[clamp((int) std::round(v), 0, kRates - 1)]); break;
+            case 1: snprintf(t, sizeof t, "%d%%", (int) std::round(50.f + 25.f * v)); break;
+            case 2: if ((int) std::round(v) == 0) { snprintf(t, sizeof t, "OFF"); } else snprintf(t, sizeof t, "%d", (int) std::round(v)); break;
             case 3: snprintf(t, sizeof t, "x%d", (int) std::round(v)); break;
-            case 5: { static const char* const B[6] = {"OFF", "1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS"}; int b = clamp((int) std::round(v), 0, 5); snprintf(t, sizeof t, "%s", B[b]); dim = b == 0; break; }
+            case 5: { static const char* const B[6] = {"OFF", "1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS"}; int b = clamp((int) std::round(v), 0, 5); snprintf(t, sizeof t, "%s", B[b]); break; }
             case 6: snprintf(t, sizeof t, "%d/16", (int) std::round(v)); break;
             default: snprintf(t, sizeof t, "%d%%", (int) std::round(100.f * v)); break;
         }
-        cwText(args.vg, W * 0.5f, H * 0.5f + 0.3f, 6.5f, dim ? oled::dim() : oled::amber(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, t);
+        cwText(args.vg, W * 0.5f, H * 0.5f + 0.3f, 6.5f, kGlassInk, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, t);
     }
 };
 
 struct StepCell : oled::Cell {
+    FsKey soft;
     Clokworx* cw = NULL;
     int lane = 0, s = 0;
     void drawLayer(const DrawArgs& args, int layer) override {
@@ -329,11 +343,8 @@ struct StepCell : oled::Cell {
             NVGcolor col = nztBankCol(lane);
             ParamQuantity* pq = getParamQuantity();
             bool on = pq ? pq->getValue() > 0.5f : (s + lane) % 4 == 0;
-            if (on) nztPadGlow(args.vg, box.size, col);
-            nvgBeginPath(args.vg);
-            nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.2f);
-            nvgFillColorRaw(args.vg, on ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.15f) : nvgLerpRGBA(oled::offFill(), col, 0.2f));
-            nvgFill(args.vg);
+            soft.run(this, on ? 1.f : 0.f);
+            soft.paint(args.vg, box.size, FsKey::off(col), nztsoft::hot(col, 0.1f), 1.4f);
         }
         if (!cw || !cw->running || cw->laneStep[lane] != s || cw->tickAge[lane] > 1.f) return;
         nvgBeginPath(args.vg);
@@ -345,6 +356,7 @@ struct StepCell : oled::Cell {
 };
 
 struct LaneName : OpaqueWidget {
+    FsKey soft;
     Clokworx* cw = NULL;
     int lane = 0;
     void drawLayer(const DrawArgs& args, int layer) override {
@@ -353,30 +365,22 @@ struct LaneName : OpaqueWidget {
         float W = box.size.x, H = box.size.y;
         const char* name = "JACKS";
         const char* tag = "";
-        bool dim = true;
-        if (!cw) { static const char* const demo[kLanes] = {"DRUM", "DUO", "MTX-8", "QUAD", "FORGE", "FX", "JACKS", "JACKS"}; name = demo[lane]; dim = lane >= 6; }
+        if (!cw) { static const char* const demo[kLanes] = {"DRUM", "DUO", "MTX-8", "QUAD", "FORGE", "FX", "JACKS", "JACKS"}; name = demo[lane]; }
         else if (cw->laneId[lane] >= 0) {
             name = "GONE";
             std::vector<songlink::Info> list = songlink::list();
-            for (const songlink::Info& i : list) if (i.id == cw->laneId[lane]) { name = i.name; dim = false; }
-            if (cw->laneState[lane] == Clokworx::LS_INUSE) { tag = "IN USE"; dim = true; }
+            for (const songlink::Info& i : list) if (i.id == cw->laneId[lane]) name = i.name;
+            if (cw->laneState[lane] == Clokworx::LS_INUSE) tag = "IN USE";
         }
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
-
-        nvgFillColor(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
-        nvgFill(args.vg);
-
-        float chip = H - 3.f;
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 1.5f, 1.5f, chip, chip, 1.f);
+        const float gx = H + 3.4f;
+        cwGlass(args.vg, gx, W - gx, H);
         NztAccentOff bankOff;
-        nvgFillColorRaw(args.vg, nvgLerpRGBA(nvgRGB(0x3a, 0x3a, 0x3d), nztBankCol(lane), 0.28f));
-        nvgFill(args.vg);
+        soft.run(this, 0.f);
+        soft.paint(args.vg, Vec(H, H), FsKey::off(nztBankCol(lane)), nztBankCol(lane));
         char rn[2] = {(char) ('1' + lane), 0};
-        cwText(args.vg, 1.5f + chip * 0.5f, H * 0.5f + 0.3f, 6.f, nztBankInk(lane), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, rn);
-        cwText(args.vg, chip + 4.f, H * 0.5f + 0.3f, 6.5f, dim ? nvgTransRGBA(nztBankInk(lane), 120) : nztBankInk(lane), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, name);
-        if (*tag) cwText(args.vg, W - 2.f, H * 0.5f + 0.3f, 5.f, oled::dim(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, tag);
+        cwText(args.vg, H * 0.5f, H * 0.5f + 0.3f + soft.dip(), 6.5f, nztBankInk(lane), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, rn);
+        cwText(args.vg, gx + 3.f, H * 0.5f + 0.3f, 6.5f, nztBankInk(lane), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, name);
+        if (*tag) cwText(args.vg, W - 2.f, H * 0.5f + 0.3f, 5.f, kGlassInk, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, tag);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.action == GLFW_PRESS && (e.button == GLFW_MOUSE_BUTTON_LEFT || e.button == GLFW_MOUSE_BUTTON_RIGHT) && cw) {
@@ -411,17 +415,17 @@ struct CwDisplay : TransparentWidget {
         NztKeepDark nztKeepDark;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
+        nztGlass(args.vg, W, H);
         bool ext = cw ? cw->inputs[Clokworx::CLOCK_INPUT].isConnected() : false;
         char t[24];
         snprintf(t, sizeof t, "%.1f", cw ? cw->bpmNow() : 120.f);
         cwText(args.vg, 4.f, H * 0.42f, 13.f, oled::amber(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, t);
-        cwText(args.vg, W - 4.f, H * 0.3f, 6.f, oled::dim(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, "BPM");
-        cwText(args.vg, W - 4.f, H * 0.58f, 6.f, ext ? oled::green() : oled::dim(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, ext ? "EXT" : "INT");
+        cwText(args.vg, W - 4.f, H * 0.3f, 6.f, kGlassInk, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, "BPM");
+        cwText(args.vg, W - 4.f, H * 0.58f, 6.f, ext ? oled::green() : kGlassInk, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, ext ? "EXT" : "INT");
         int n = 0;
         if (cw) for (int l = 0; l < kLanes; l++) if (cw->laneId[l] >= 0 && cw->laneState[l] != Clokworx::LS_INUSE) n++;
         snprintf(t, sizeof t, "%d DEVICE%s%s", n, n == 1 ? "" : "S", cw && cw->stopNow ? "  STOP" : cw && cw->fillNow ? "  FILL" : "");
-        cwText(args.vg, 4.f, H * 0.82f, 6.f, cw && cw->fillNow ? oled::acc() : oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, t);
+        cwText(args.vg, 4.f, H * 0.82f, 6.f, cw && cw->fillNow ? oled::acc() : kGlassInk, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, t);
     }
 };
 
@@ -431,7 +435,7 @@ struct CwDisplay : TransparentWidget {
 static const float PW = 111.76f;
 static const float LY0 = 41.f, LDY = 10.2f, LH = 6.f;
 static const float XN = 4.f, WN = 20.f, XR = 25.5f, WR = 8.5f, XS = 35.f, WS = 7.5f, XL = 43.5f, WL = 6.5f;
-static const float XC = 51.5f, DC = 3.f, WC = 2.6f, XH = 76.f, WH = 5.5f, XP = 82.3f, WP = 6.8f, XF = 89.8f, WF = 3.2f;
+static const float XC = 51.5f, DC = 3.f, WC = 2.35f, XH = 76.f, WH = 5.5f, XP = 82.3f, WP = 6.8f, XF = 89.8f, WF = 3.2f;
 static const float XJ1 = 97.f, XJ2 = 105.f;
 static const float JY = 22.5f;
 static const float JX[6] = {52.f, 61.f, 70.f, 79.f, 88.f, 97.f};
@@ -450,14 +454,15 @@ struct ClokworxWidget : ModuleWidget {
         d->cw = module;
         d->box.pos = mm2px(Vec(4.f, 10.5f));
         d->box.size = mm2px(Vec(30.f, 13.f));
-        addChild(d);
-        addParam(createParamCentered<NztGK_S>(mm2px(Vec(40.5f, 17.f)), module, Clokworx::BPM_PARAM));
+        fsAddScreen(this, d);
+        dlTurn(this, module, mm2px(Vec(40.5f, 18.2f)), Clokworx::BPM_PARAM, false, 1.f, 0.5f);
         struct Btn { const char* label; int param; bool latch, green; int jack; };
         const Btn btn[3] = {{"RUN", Clokworx::RUN_PARAM, true, true, Clokworx::RUN_INPUT},
                             {"RESET", Clokworx::RESET_PARAM, false, false, Clokworx::RESET_INPUT},
                             {"FILL", Clokworx::FILL_PARAM, false, false, Clokworx::FILL_INPUT}};
         for (int i = 0; i < 3; i++) {
-            oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(4.f + i * 11.f, 25.5f)), module, btn[i].param);
+            FsWord* c = createParam<FsWord>(mm2px(Vec(4.f + i * 11.f, 25.5f)), module, btn[i].param);
+            if (i < 2) { c->keyTint = true; c->keyCol = i ? nvgRGB(0xd6, 0x36, 0x2c) : nvgRGB(0x4f, 0xdd, 0x74); }
             c->box.size = mm2px(Vec(10.f, oled::kCellH));
             c->module = module; c->label = btn[i].label; c->latch = btn[i].latch; c->green = btn[i].green; c->jack = btn[i].jack;
             if (module && btn[i].param == Clokworx::RESET_PARAM) c->flash = &module->resetFlash;
@@ -493,7 +498,7 @@ struct ClokworxWidget : ModuleWidget {
                 c->module = module; c->cw = module; c->lane = l; c->s = s; c->latch = true; c->label = "";
                 addParam(c);
             }
-            oled::Cell* fc = createParam<oled::Cell>(mm2px(Vec(XF, y - LH * 0.5f)), module, Clokworx::FILLON_PARAM + l);
+            FsWord* fc = createParam<FsWord>(mm2px(Vec(XF, y - LH * 0.5f)), module, Clokworx::FILLON_PARAM + l);
             fc->box.size = mm2px(Vec(WF, LH));
             fc->module = module; fc->latch = true; fc->label = "F"; fc->fontSize = 6.f;
             addParam(fc);
@@ -511,7 +516,7 @@ struct ClokworxWidget : ModuleWidget {
         nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, 0, h, nvgRGBA(255, 255, 255, 9), nvgRGBA(0, 0, 0, 41))); nvgFill(vg);
         nvgBeginPath(vg); nvgRect(vg, 0, mm2px(7.f) - 0.45f, w, 0.9f); nvgFillColor(vg, nvgRGBA(255, 122, 0, 190)); nvgFill(vg);
         float ci = mm2px(2.5f);
-        nvgBeginPath(vg); nvgRoundedRect(vg, ci, mm2px(9.f), w - 2.f * ci, mm2px(113.f), mm2px(1.2f));
+        nvgBeginPath(vg); nvgRoundedRect(vg, ci, mm2px(9.f), w - 2.f * ci, mm2px(113.9f), mm2px(1.2f));
         nvgFillColor(vg, nvgRGB(0x16, 0x16, 0x16)); nvgFill(vg);
         const NVGcolor lab = nvgRGB(0xb0, 0xb0, 0xb0), dimLab = nvgRGB(0x80, 0x80, 0x80);
 
@@ -523,7 +528,7 @@ struct ClokworxWidget : ModuleWidget {
         cwText(vg, mm2px(XR + WR * 0.5f), hy, 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "RATE");
         cwText(vg, mm2px(XS + WS * 0.5f), hy, 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "SWING");
         cwText(vg, mm2px(XL + WL * 0.5f), hy, 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "LEN");
-        cwText(vg, mm2px(XC + 4.f * DC - 0.2f), hy, 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "ROLL ON STEP");
+        cwText(vg, mm2px(XC + 4.f * DC - 0.3f), hy, 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "ROLL ON STEP");
         cwText(vg, mm2px(XH + WH * 0.5f), hy, 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "HITS");
         cwText(vg, mm2px(XP + WP * 0.5f), hy, 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "CHANCE");
         cwText(vg, mm2px(XF + WF * 0.5f), hy, 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "FILL");
@@ -532,7 +537,7 @@ struct ClokworxWidget : ModuleWidget {
         cwText(vg, mm2px(81.f), mm2px(28.8f), 6.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "LAST");
         cwText(vg, mm2px(XJ2), hy, 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "ROLL");
 
-        nvgBeginPath(vg); nvgRect(vg, mm2px(4.f), mm2px(LY0 - 9.5f), w - mm2px(8.f), 0.6f); nvgFillColor(vg, nvgRGB(0x2c, 0x2c, 0x2c)); nvgFill(vg);
+        nvgBeginPath(vg); nvgRect(vg, mm2px(4.f), mm2px(LY0 - 9.f), w - mm2px(8.f), 0.6f); nvgFillColor(vg, nvgRGB(0x2c, 0x2c, 0x2c)); nvgFill(vg);
         ModuleWidget::draw(args);
     }
 

@@ -1,5 +1,8 @@
 #include "plugin.hpp"
 #include "BoldFont.hpp"
+#include "OledUi.hpp"
+#include "NztSoftKey.hpp"
+#include "MixLook.hpp"
 
 struct SynTHBloKFILTERModule : Module {
 
@@ -539,15 +542,15 @@ struct FilterModeOLED : TransparentWidget {
     FilterModeOLED(SynTHBloKFILTERModule* m) {
         module = m;
 
-        box.size = Vec(36.6, 14);
+        box.size = mm2px(Vec(13.73f, 8.f));
     }
 
     void draw(const DrawArgs& args) override {
         NVGcontext* vg = args.vg;
 
         nvgBeginPath(vg);
-        nvgRoundedRect(vg, 0, 0, box.size.x, box.size.y, 3.f);
-        nvgFillColorRaw(vg, nvgRGB(0x0f, 0x0f, 0x10));
+        nvgRoundedRect(vg, 0, 0, box.size.x, box.size.y, 2.f);
+        nvgFillColorRaw(vg, nvgRGB(0x08, 0x08, 0x08));
         nvgFill(vg);
 
         static const char* bodyNames[4] = {
@@ -564,18 +567,11 @@ struct FilterModeOLED : TransparentWidget {
         if (!font) return;
         nvgFontSize(vg, 9.f);
         nvgFontFaceId(vg, font->handle);
-        nvgFillColorRaw(vg, nvgRGB(0xd6, 0xd6, 0xd6));
+        nvgFillColorRaw(vg, nvgRGB(0xe6, 0xe6, 0xe6));
         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        const float textW = nvgTextBounds(vg, 0.f, 0.f, text, NULL, NULL), room = box.size.x - 5.f;
+        if (textW > room) nvgFontSize(vg, 9.f * room / textW);
         nvgText(vg, box.size.x * 0.5f, box.size.y * 0.5f, text, NULL);
-
-        for (int y = 1; y < box.size.y; y += 2) {
-            nvgBeginPath(vg);
-            nvgMoveTo(vg, 1, y);
-            nvgLineTo(vg, box.size.x - 1, y);
-            nvgStrokeColorRaw(vg, nvgRGBA(0xb4, 0xb4, 0xb4, 18));
-            nvgStrokeWidth(vg, 0.4f);
-            nvgStroke(vg);
-        }
     }
 };
 
@@ -613,8 +609,8 @@ struct SynTHBloKFILTERWidget : ModuleWidget {
         addParam(createParamCentered<TL1105>(mm2px(Vec(x3, 39)), module, SynTHBloKFILTERModule::STRIKE_PARAM));
 
         auto* modeOLED = new FilterModeOLED(module);
-        modeOLED->box.pos = mm2px(Vec(23.07, 35.3));
-        addChild(modeOLED);
+        modeOLED->box.pos = mm2px(Vec(22.27f, 35.f));
+        mixlook::fsAddScreen(this, modeOLED);
 
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x0, 54.0)), module, SynTHBloKFILTERModule::CUTOFF_KNOB_CV_INPUT));
 addInput(createInputCentered<BlackJack>(mm2px(Vec(x1, 54.0)), module, SynTHBloKFILTERModule::RES_KNOB_CV_INPUT));

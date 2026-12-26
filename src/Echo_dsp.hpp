@@ -321,6 +321,9 @@ struct EchoLooper {
     double beatLen = 0.0;
     float curBeat = 0.f;
     int xf = 0, xfPos = 0;
+    bool uTake = false, resumeOld = false, uResume = false;
+    int uLen = 0, uBeats = 0, uLoopBeats = 0, uPlayLen = 0, uLayers = 0, swaps = 0;
+    double uBeatLen = 0.0;
 
     void init(float sampleRate, float sec) {
         sr = sampleRate;
@@ -335,6 +338,22 @@ struct EchoLooper {
         st = EMPTY; len = pos = recTarget = layers = 0; undoOk = undone = false; std::fill(peak, peak + kPeaks, 0.f);
         arm = A_NONE; beats = loopBeats = playLen = beatIdx = xf = 0; beatLen = 0.0; dubMix = 0.f;
         seamF = seamAt = 0; closeOnce = false; loopSub = 0; recWait = 0; closeBeatsN = 0;
+        uTake = uResume = false; uLen = 0;
+    }
+    void swapTake() {
+        l.swap(ul); r.swap(ur);
+        std::swap(len, uLen); std::swap(beats, uBeats); std::swap(loopBeats, uLoopBeats); std::swap(playLen, uPlayLen);
+        std::swap(layers, uLayers); std::swap(beatLen, uBeatLen);
+        seamF = seamAt = 0; xf = 0; loopSub = 0; gain = 0.f; dubMix = 0.f; swaps++;
+    }
+    void cancelTake() {
+        if (!uTake) { clear(); return; }
+        const bool resume = uResume;
+        swapTake();
+        uTake = uResume = undoOk = undone = false; uLen = 0;
+        st = STOP; pos = beatIdx = recTarget = recWait = closeBeatsN = 0; closeOnce = false;
+        arm = resume ? A_PLAY : A_NONE;
+        rebuildPeaks();
     }
 
     int counting() const { return arm == A_REC && recWait > 0 ? recWait : 0; }
@@ -370,7 +389,7 @@ struct EchoLooper {
     }
 
     void close(float beat, State then) {
-        if (pos < (int)(0.05f * sr)) { clear(); return; }
+        if (pos < (int)(0.05f * sr)) { cancelTake(); return; }
         int n = pos;
         if (beat > 0.f) {
             int b = std::max(1, (int)std::round(pos / beat));
@@ -385,7 +404,7 @@ struct EchoLooper {
     void startDub() {
         std::copy(l.data(), l.data() + len, ul.data());
         std::copy(r.data(), r.data() + len, ur.data());
-        undoOk = true; undone = false; layers++;
+        undoOk = true; undone = false; layers++; uTake = false;
         st = DUB;
     }
     void rec(float beat) {
@@ -408,8 +427,19 @@ struct EchoLooper {
         else if (st != EMPTY) { pos = 0; st = ONCE; }
     }
     void undo() {
-        if (st == REC) { clear(); return; }
+        if (st == REC) { cancelTake(); return; }
         if (!undoOk) return;
+        if (uTake) {
+            swapTake();
+            undone = !undone;
+            if (!playing() || len <= 0) pos = beatIdx = 0;
+            else if (locked && beats > 0 && beatLen > 0.0) {
+                beatIdx %= std::max(1, loopBeats);
+                pos = std::min(len - 1, (int)std::llround(beatIdx * beatLen) + std::min(sinceBeat, std::max(0, (int)beatLen - 1)));
+            } else pos %= len;
+            rebuildPeaks();
+            return;
+        }
         if (st == DUB) st = PLAY;
         std::swap(l, ul); std::swap(r, ur);
         undone = !undone;
@@ -491,7 +521,15 @@ struct EchoLooper {
         arm = A_NONE; recWait = 0;
         switch (a) {
             case A_REC: {
-                st = REC; len = recTarget = 0; layers = 1; undoOk = undone = false;
+                const bool keep = len > 0;
+                if (keep) {
+                    uResume = resumeOld;
+                    uLen = 0; uBeats = uLoopBeats = uPlayLen = uLayers = 0; uBeatLen = 0.0;
+                    const int n = swaps;
+                    swapTake(); swaps = n;
+                }
+                resumeOld = false; uTake = keep;
+                st = REC; len = recTarget = 0; layers = 1; undoOk = keep; undone = false;
                 std::fill(peak, peak + kPeaks, 0.f);
                 pos = std::min(off, cap);
 

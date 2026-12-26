@@ -1,4 +1,6 @@
 #include "SynTHBloKGrainForge.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 
 namespace {
 
@@ -453,13 +455,30 @@ struct PolSeqScreen : GFSeqScreen {
 static NVGcolor gfKeyCol() { return nztBankCol(1); }
 static NVGcolor gfStepCol() { return nztBankCol(3); }
 
+typedef BlackJack PTJack;
+struct PTRandBtn : app::ParamWidget {};
+template <class M>
+struct PTLoopArrow : app::ParamWidget {
+    float flash = 0.f;
+    int dir = 1;
+};
+#include "NztLook.hpp"
+#include "NztKnobLook.hpp"
+
+static void gfFace(NVGcontext* vg, widget::Widget* w, FsKey& k, Vec size, NVGcolor col, bool on, const char* label, float fs, bool down) {
+    NztAccentOff none;
+    k.run(w, on ? 1.f : 0.f, down);
+    k.paint(vg, size, FsKey::off(col), nztsoft::hot(col, 0.1f));
+    if (label[0]) nztsoft::text(vg, size.x * 0.5f, size.y * 0.5f + k.dip(), fs, on ? nztsoft::inkOn(col) : nztsoft::hot(col, 0.15f), label);
+}
 struct GfKey : app::ParamWidget {
     const char* label = "";
     bool previewOn = false;
-    float fs = 7.f, soft = 0.28f;
+    float fs = 7.f;
+    FsKey cap;
     void draw(const DrawArgs& args) override {
         ParamQuantity* pq = getParamQuantity();
-        nztColourKey(args, box.size, gfKeyCol(), pq ? pq->getValue() > 0.5f : previewOn, label, fs, false, soft);
+        gfFace(args.vg, this, cap, box.size, gfKeyCol(), pq ? pq->getValue() > 0.5f : previewOn, label, fs, false);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
@@ -472,87 +491,99 @@ struct GfKey : app::ParamWidget {
     }
     void onDoubleClick(const DoubleClickEvent& e) override {}
 };
-
 struct GfStep : GFButton {
+    FsKey soft;
     void draw(const DrawArgs& args) override {
         ParamQuantity* pq = getParamQuantity();
-        bool lit = pq && pq->getValue() > 0.5f;
-        nztColourKey(args, box.size, gfStepCol(), lit, "", 6.f);
+        const bool lit = pq ? pq->getValue() > 0.5f : playIdx == 3 || playIdx == 14;
+        gfFace(args.vg, this, soft, box.size, gfStepCol(), lit, "", 6.f, false);
         if (gf && playIdx >= 0 && gf->step == playIdx) {
-            nvgBeginPath(args.vg); nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.3f);
-            nvgFillColor(args.vg, nvgRGBA(255, 255, 255, 70)); nvgFill(args.vg);
+            nvgBeginPath(args.vg);
+            nvgRoundedRect(args.vg, 0.f, soft.dip(), box.size.x, box.size.y, 1.7f);
+            nvgFillColor(args.vg, nvgRGBA(255, 255, 255, 70));
+            nvgFill(args.vg);
         }
     }
 };
-
 struct GfThrowRoll : GFThrowRoll {
+    FsKey soft;
     void draw(const DrawArgs& args) override {
-        nztColourKey(args, box.size, gfKeyCol(), flash > 0.3f, "RND", 5.5f, false, 0.22f);
+        gfFace(args.vg, this, soft, box.size, gfKeyCol(), flash > 0.3f, "RND", 5.5f, false);
         flash = std::max(0.f, flash - 0.08f);
     }
 };
-
 struct GfPick : GFModeButton {
     bool ramp = false;
+    float fs = 7.f, gap = 1.2f;
+    FsKey caps[3];
     void draw(const DrawArgs& args) override {
         ParamQuantity* pq = getParamQuantity();
-        int sel = pq ? clamp((int) std::round(pq->getValue()), 0, 2) : 0;
-        float w = vertical ? box.size.x : box.size.x / 3.f, h = vertical ? box.size.y / 3.f : box.size.y;
+        const int sel = pq ? clamp((int) std::round(pq->getValue()), 0, 2) : 0;
+        const float w = box.size.x / 3.f;
         for (int i = 0; i < 3; i++) {
-            float x0 = vertical ? 0.f : i * w, y0 = vertical ? i * h : 0.f;
             nvgSave(args.vg);
-            nvgTranslate(args.vg, x0 + (vertical ? 0.f : 0.5f), y0 + (vertical ? 0.5f : 0.f));
-            nztColourKey(args, Vec(vertical ? w : w - 1.f, vertical ? h - 1.f : h), ramp ? nztRampCol(i / 2.f) : gfKeyCol(), i == sel, names[i], 7.f);
+            nvgTranslate(args.vg, i * w + gap * 0.5f, 0.f);
+            gfFace(args.vg, NULL, caps[i], Vec(w - gap, box.size.y), ramp ? nztRampCol(i / 2.f) : gfKeyCol(), i == sel, names[i], fs, i == sel && nztsoft::Key::held(this));
             nvgRestore(args.vg);
         }
     }
 };
-
+static NVGcolor gfHeat(float k) {
+    const NVGcolor lo = nvgRGB(0xff, 0xd9, 0x33), mid = nvgRGB(0xff, 0x7a, 0x00), hi = nvgRGB(0xff, 0x33, 0x26);
+    return k < 0.6f ? nvgLerpRGBA(lo, mid, k / 0.6f) : nvgLerpRGBA(mid, hi, (k - 0.6f) / 0.4f);
+}
+static void gfScreenBody(const widget::Widget::DrawArgs& args, Vec size) {
+    nvgBeginPath(args.vg);
+    nvgRoundedRect(args.vg, 0.f, 0.f, size.x, size.y, 2.f);
+    nvgFillColorRaw(args.vg, nvgRGB(0x08, 0x08, 0x08));
+    nvgFill(args.vg);
+}
+static const NVGcolor kGfInk = nvgRGB(0xe6, 0xe6, 0xe6), kGfOrange = nvgRGB(0xff, 0x7a, 0x00), kGfOff = nvgRGB(0x2a, 0x2a, 0x2c);
 struct GfSeqScreen : GFSeqScreen {
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
-        float W = box.size.x, H = box.size.y, x0 = barX0();
-        oled::box(args, W, H);
-        int trig = module ? clamp(module->slot(G::FLT_TRIG_PARAM), 0, kTrigCount - 1) : TRIG_SEQ;
-        bool seqMode = trig == TRIG_SEQ;
-        float ev = module ? clamp(module->fltEnvOut, 0.f, 1.f) : 0.f;
-        NVGcolor sc = gfStepCol();
-        nvgBeginPath(args.vg); nvgRect(args.vg, 2.f, H - 3.f, (x0 - 4.f) * ev, 1.5f);
-        nvgFillColor(args.vg, nvgTransRGBA(sc, 220)); nvgFill(args.vg);
-        auto font = uiFont();
+        NztAccentOff none;
+        const float W = box.size.x, H = box.size.y, x0 = barX0();
+        gfScreenBody(args, box.size);
+        const int trig = module ? clamp(module->slot(G::FLT_TRIG_PARAM), 0, kTrigCount - 1) : TRIG_SEQ;
+        const bool seqMode = trig == TRIG_SEQ;
+        const float ev = module ? clamp(module->fltEnvOut, 0.f, 1.f) : 0.f;
+        nvgBeginPath(args.vg);
+        nvgRect(args.vg, 4.f, H - 5.f, (x0 - 8.f) * ev, 1.5f);
+        nvgFillColorRaw(args.vg, kGfOrange);
+        nvgFill(args.vg);
+        std::shared_ptr<window::Font> font = uiFont();
         if (font) {
             nvgFontFaceId(args.vg, font->handle);
             nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            nvgFontSize(args.vg, 6.f); nvgFillColor(args.vg, oled::dim());
-            nvgText(args.vg, x0 * 0.5f, H * 0.28f, "TRIG", NULL);
-            nvgFontSize(args.vg, 7.5f); nvgFillColor(args.vg, oled::amber());
-            nvgText(args.vg, x0 * 0.5f, H * 0.62f, kTrigName[trig], NULL);
+            nvgFillColorRaw(args.vg, kGfInk);
+            nvgFontSize(args.vg, 6.f);
+            nvgText(args.vg, x0 * 0.5f, H * 0.22f, "TRIG", NULL);
+            nvgFontSize(args.vg, 7.2f);
+            nvgText(args.vg, x0 * 0.5f, H * 0.47f, kTrigName[trig], NULL);
         }
-        float bw = (W - x0 - 2.f) / G::kSeqMax;
-        int len = module ? module->seqLen : 16, pos = module ? module->seqPos : -1;
+        static const float demo[16] = {0.7f, 0.4f, 0.9f, 0.3f, 0.6f, 0.5f, 0.8f, 0.35f, 0.7f, 0.45f, 1.f, 0.3f, 0.55f, 0.5f, 0.85f, 0.6f};
+        const float bw = (W - x0 - 2.f) / G::kSeqMax;
+        const int len = module ? module->seqLen : 16, pos = module ? module->seqPos : -1;
         for (int i = 0; i < G::kSeqMax; i++) {
-            bool on = module ? module->seqOn[i] : i % 2 == 0;
-            float lv = module ? module->seqLvl[i] : 0.5f;
-            float bx = x0 + i * bw + 0.6f, bh = 1.5f + lv * (H - 4.5f);
-            int a = i >= len ? 40 : seqMode ? 255 : 110;
-            nvgBeginPath(args.vg); nvgRect(args.vg, bx, H - 1.5f - bh, bw - 1.2f, bh);
-            if (on) nvgFillColor(args.vg, i == pos && seqMode ? nvgRGBA(255, 240, 200, a) : nvgTransRGBA(sc, a * 9 / 10));
-            else nvgFillColor(args.vg, oled::grey(0xb4, a / 5));
+            const bool on = module ? module->seqOn[i] : i % 2 == 0;
+            const float lv = module ? module->seqLvl[i] : demo[i % 16], bh = 1.5f + lv * (H - 4.5f);
+            NVGcolor c = !on ? kGfOff : i == pos && seqMode ? nvgRGB(0xff, 0xf0, 0xc8) : kGfOrange;
+            c.a = i >= len ? 0.3f : seqMode ? 1.f : 0.5f;
+            nvgBeginPath(args.vg);
+            nvgRect(args.vg, x0 + i * bw + 1.2f, H - 1.5f - bh, bw - 2.4f, bh);
+            nvgFillColorRaw(args.vg, c);
             nvgFill(args.vg);
-            if (i % 4 == 0) {
-                nvgBeginPath(args.vg); nvgRect(args.vg, bx, H - 1.2f, bw - 1.2f, 0.6f);
-                nvgFillColor(args.vg, oled::grey(0xb4, 90)); nvgFill(args.vg);
-            }
         }
     }
 };
 
 struct GfScreen : GFStatus {
     std::function<std::string()> pick[5];
-    static constexpr float kX0 = 3.4f;
+    static constexpr float kX0 = 4.f;
     struct Stepper { float x, w; const char* name; };
     static const Stepper* steppers() {
-        static const Stepper s[4] = {{58.3f - kX0, 28.5f, "CYCLE"}, {92.1f - kX0, 28.5f, "GLIDE"}, {126.f - kX0, 28.5f, "PRESET"}, {162.6f - kX0, 33.9f, "TRIG"}};
+        static const Stepper s[4] = {{35.f - kX0, 28.5f, "CYCLE"}, {69.4f - kX0, 28.5f, "GLIDE"}, {103.8f - kX0, 28.5f, "PRESET"}, {138.2f - kX0, 32.f, "TRIG"}};
         return s;
     }
     int value(int k) {
@@ -579,66 +610,69 @@ struct GfScreen : GFStatus {
     }
     int stepperAt(Vec p) {
         float xm = p.x / mm2px(1.f), ym = p.y / mm2px(1.f);
-        if (ym < 7.f) return -1;
+        if (ym < 6.6f) return -1;
         for (int k = 0; k < 4; k++) if (xm >= steppers()[k].x && xm < steppers()[k].x + steppers()[k].w) return k;
         return -1;
     }
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
-        NztKeepDark keepDark;
+        NztAccentOff none;
         typedef SynTHBloKGrainForge G;
-        float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
-        auto font = uiFont(); if (!font) return;
-        nvgFontFaceId(args.vg, font->handle);
+        gfScreenBody(args, box.size);
+        std::shared_ptr<window::Font> font = uiFont();
+        if (!font) return;
         NVGcontext* vg = args.vg;
+        nvgFontFaceId(vg, font->handle);
         auto mm = [](float v) { return mm2px(v); };
+        const int L = NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, R = NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, C = NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE;
+        auto put = [&](float x, float y, float size, NVGcolor c, int align, const char* t) {
+            nvgFontSize(vg, size);
+            nvgFillColorRaw(vg, c);
+            nvgTextAlign(vg, align);
+            nvgText(vg, x, y, t, NULL);
+        };
         static const char* const SN[5] = {"SHUFFLE", "GLITCH", "ROBOT", "PULSE", "WARP DELAY"};
         static const int ON[5] = {G::SH_ON_PARAM, G::GL_ON_PARAM, G::RB_ON_PARAM, G::PU_ON_PARAM, G::DL_ON_PARAM};
         for (int i = 0; i < 5; i++) {
-            float c0 = 2.f + i * 39.75f - kX0, c1 = c0 + 38.8f;
-            bool lit = !module || module->on(ON[i]);
-            NVGcolor col = nztBankCol(i);
-            nvgFontSize(vg, 6.f); nvgFillColor(vg, lit ? col : nvgTransRGBA(col, 90));
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE); nvgText(vg, mm(c0 + 3.f), mm(2.15f), SN[i], NULL);
-            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE); nvgText(vg, mm(c1 - 3.f), mm(2.15f), lit ? "ON" : "OFF", NULL);
-            std::string s = pick[i] ? pick[i]() : "";
-            nvgFontSize(vg, 7.6f); nvgFillColor(vg, lit ? oled::grey(0xe6) : oled::grey(0x70));
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE); nvgText(vg, mm(c0 + 3.f), mm(5.1f), s.c_str(), NULL);
-            if (i < 4) {
-                nvgFontSize(vg, 10.f); nvgFillColor(vg, oled::grey(0x6e)); nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-                nvgText(vg, mm(c1 + 0.55f), mm(3.6f), "\xe2\x80\xba", NULL);
-            }
+            const float c0 = 2.f + i * 39.75f - kX0;
+            const bool lit = !module || module->on(ON[i]);
+            NVGcolor a = kGfOrange, b = kGfInk;
+            a.a = b.a = lit ? 1.f : 0.45f;
+            put(mm(c0 + 3.6f), mm(2.f), 6.f, a, L, SN[i]);
+            put(mm(c0 + 35.8f), mm(2.f), 6.f, b, R, lit ? "ON" : "OFF");
+            const std::string t = pick[i] ? pick[i]() : "";
+            put(mm(c0 + 3.6f), mm(4.8f), 7.4f, b, L, t.c_str());
         }
-        nvgBeginPath(vg); nvgRect(vg, mm(2.f), mm(7.f), W - mm(4.f), 0.6f); nvgFillColor(vg, oled::grey(0xb4, 22)); nvgFill(vg);
-
         char bpm[32] = "120.0 BPM", sub[48] = "INTERNAL";
         if (module && module->inputs[G::CLOCK_INPUT].isConnected()) {
             if (module->clockPeriod > 0.f && module->sinceClock < 2.f) snprintf(bpm, sizeof bpm, "%.1f BPM", 60.f / (module->clockPeriod * 4.f));
             else snprintf(bpm, sizeof bpm, "--- BPM");
             snprintf(sub, sizeof sub, "STEP %d/%d", module->step + 1, G::kThrowSteps);
         }
-        float yr = mm(9.3f);
-        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFontSize(vg, 6.4f); nvgFillColor(vg, oled::amber()); nvgText(vg, mm(2.f), yr, bpm, NULL);
-        nvgFontSize(vg, 5.2f); nvgFillColor(vg, oled::dim()); nvgText(vg, mm(15.5f), yr, sub, NULL);
-
-        float lv[2] = {module ? module->meterL : 0.6f, module ? module->meterR : 0.5f};
+        const float yr = mm(8.6f);
+        put(mm(1.6f), yr, 6.4f, kGfInk, L, bpm);
+        put(mm(15.f), yr, 5.4f, kGfInk, L, sub);
+        const float lv[2] = {module ? module->meterL : 0.6f, module ? module->meterR : 0.5f};
         for (int i = 0; i < 2; i++) {
-            float y = mm(8.1f + i * 1.45f);
-            nvgFontSize(vg, 4.2f); nvgFillColor(vg, oled::dim()); nvgText(vg, mm(28.f), y + mm(0.5f), i ? "R" : "L", NULL);
-            bar(args, mm(29.8f), y, mm(22.f), mm(1.05f), lv[i], peak[i]);
+            const float y = mm(7.87f + i * 1.45f), sw = mm(22.f) / 24.f;
+            peak[i] = std::max(lv[i], peak[i] * 0.9975f);
+            put(mm(169.6f), y, 4.4f, kGfInk, L, i ? "R" : "L");
+            const int n = (int) std::floor(clamp((toDb(lv[i]) + 48.f) / 54.f, 0.f, 1.f) * 24.f + 1e-3f), pk = (int) std::ceil(clamp((toDb(peak[i]) + 48.f) / 54.f, 0.f, 1.f) * 24.f);
+            for (int k = 0; k < 24; k++) {
+                NVGcolor c = gfHeat(k / 23.f);
+                if (k >= n) { if (pk > 1 && k + 1 == pk) c.a = 0.5f; else c = nvgRGB(0x1a, 0x1a, 0x1c); }
+                nvgBeginPath(vg);
+                nvgRect(vg, mm(171.6f) + k * sw + 0.5f, y - mm(0.52f), sw - 1.f, mm(1.05f));
+                nvgFillColorRaw(vg, c);
+                nvgFill(vg);
+            }
         }
-
         for (int k = 0; k < 4; k++) {
-            const Stepper& s = steppers()[k];
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-            nvgFontSize(vg, 5.2f); nvgFillColor(vg, oled::dim()); nvgText(vg, mm(s.x), yr, s.name, NULL);
-            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-            nvgFontSize(vg, 6.4f); nvgFillColor(vg, oled::amber()); nvgText(vg, mm(s.x + s.w - 4.6f), yr, valueName(k), NULL);
-            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE); nvgFontSize(vg, 5.f); nvgFillColor(vg, oled::acc());
-            nvgText(vg, mm(s.x + s.w - 16.f), yr, "\xe2\x97\x80", NULL);
-            nvgText(vg, mm(s.x + s.w - 2.2f), yr, "\xe2\x96\xb6", NULL);
+            const Stepper& st = steppers()[k];
+            put(mm(st.x), yr, 5.4f, kGfInk, L, st.name);
+            put(mm(st.x + st.w - 9.1f), yr, 6.2f, kGfInk, C, valueName(k));
+            put(mm(st.x + st.w - 16.f), yr, 5.f, kGfOrange, C, "\xe2\x97\x80");
+            put(mm(st.x + st.w - 2.2f), yr, 5.f, kGfOrange, C, "\xe2\x96\xb6");
         }
     }
     void onButton(const ButtonEvent& e) override {
@@ -667,25 +701,34 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
         l->box.size = mm2px(Vec(20.f, 4.f)); l->text = text; l->white = true;
         mw->addChild(l);
     };
+    auto head = [&](float x, float y, const char* text) {
+        FsTitle* t = createWidget<FsTitle>(at(x, y - 2.f));
+        t->box.size = mm2px(Vec(34.f, 4.f)); t->text = text;
+        mw->addChild(t);
+    };
     auto knob = [&](float x, float y, int param, const char* name) {
-        mw->addChild(PolTicks::create(Vec(x, y)));
-        PolRing* r = createWidget<PolRing>(at(x - 5.5f, y - 5.5f));
-        r->box.size = mm2px(Vec(11.f, 11.f)); r->module = module; r->param = param;
-        mw->addChild(r);
-        mw->addParam(createParamCentered<NztGK_S>(at(x, y), module, param));
+        dlTurn(mw, module, at(x, y), param, false, 1.214f, 0.5f);
         label(x, y + 7.f, name);
+    };
+    auto tiny = [&](float x, float y, int param, const char* name, float shown) {
+        dlTurn(mw, module, at(x, y), param, false, 1.f, shown);
+        label(x, y + 6.1f, name);
+    };
+    auto big = [&](float x, float y, int param, const char* name, float shown) {
+        dlTurn(mw, module, at(x, y), param, true, 1.f, shown);
+        label(x, y + 8.7f, name);
     };
     SynTHBloKGrainForge* m = module;
     typedef SynTHBloKGrainForge G;
     const float DY = 7.86f;
-    auto key = [&](float x, float y, float w, float h, int param, const char* lab, float fs, float soft) {
+    auto key = [&](float x, float y, float w, float h, int param, const char* lab, float fs) {
         GfKey* k = createParam<GfKey>(at(x, y), module, param);
-        k->box.size = mm2px(Vec(w, h)); k->label = lab; k->fs = fs; k->soft = soft;
+        k->box.size = mm2px(Vec(w, h)); k->label = lab; k->fs = fs;
         mw->addParam(k);
     };
 
-    GfScreen* scr = createWidget<GfScreen>(at(GfScreen::kX0, 9.5f));
-    scr->box.size = mm2px(Vec(195.f, 11.4f)); scr->module = module;
+    GfScreen* scr = createWidget<GfScreen>(at(GfScreen::kX0, 9.9f));
+    scr->box.size = mm2px(Vec(195.6f, 10.4f)); scr->module = module;
     scr->pick[0] = [m]() -> std::string {
         int p = m ? clamp(m->slot(G::SH_PATTERN_PARAM), 0, kShufCount - 1) : 0;
         int s = m ? m->shuffle.src : -1;
@@ -710,15 +753,15 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
         char b[24]; snprintf(b, sizeof b, "%s  %+.0f st", kDelayName[t], w);
         return b;
     };
-    mw->addChild(scr);
+    fsAddScreen(mw, scr);
 
     static const char* const SN[5] = {"SHUFFLE", "GLITCH", "ROBOT", "PULSE", "WARP DELAY"};
     static const int ONP[5] = {G::SH_ON_PARAM, G::GL_ON_PARAM, G::RB_ON_PARAM, G::PU_ON_PARAM, G::DL_ON_PARAM};
     auto stage = [&](int i) {
         float x0 = 2.f + i * 39.75f;
-        key(x0 + 2.17f, 24.4f, 22.5f, 4.9f, ONP[i], SN[i], 7.f, 0.28f);
+        key(x0 + 2.17f, 24.4f, 22.5f, 4.9f, ONP[i], SN[i], 7.f);
         if (GfKey* k = dynamic_cast<GfKey*>(mw->getParam(ONP[i]))) k->previewOn = true;
-        key(x0 + 38.8f - 13.f, 24.4f, 10.8f, 4.9f, G::RND_PARAM + i, "RND", 6.5f, 0.22f);
+        key(x0 + 38.8f - 13.f, 24.4f, 10.8f, 4.9f, G::RND_PARAM + i, "RND", 6.5f);
         return x0 + 19.4f;
     };
     float c = stage(0);
@@ -743,11 +786,9 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
     knob(c - 13.f, 29.f + DY, G::DL_TIME_PARAM, "TIME");  knob(c, 29.f + DY, G::DL_FDBK_PARAM, "FDBK");   knob(c + 13.f, 29.f + DY, G::DL_WARP_PARAM, "WARP");
     knob(c - 13.f, 44.f + DY, G::DL_ROUTE_PARAM, "ROUTE"); knob(c, 44.f + DY, G::DL_TONE_PARAM, "TONE");  knob(c + 13.f, 44.f + DY, G::DL_MIX_PARAM, "ECHO");
     {
-        GFLabel* l = createWidget<GFLabel>(at(c - 10.f, 56.f + DY - 2.f));
-        l->box.size = mm2px(Vec(20.f, 4.f)); l->text = "THROW STEPS"; l->header = true;
-        mw->addChild(l);
+        head(c - 17.4f, 56.f + DY, "THROW STEPS");
     }
-    GfThrowRoll* roll = createWidget<GfThrowRoll>(at(c + 12.f, 54.4f + DY));
+    GfThrowRoll* roll = createWidget<GfThrowRoll>(at(c + 11.8f, 54.4f + DY));
     roll->box.size = mm2px(Vec(5.8f, 3.2f)); roll->module = module;
     mw->addChild(roll);
     float bx0 = c - 17.4f;
@@ -757,75 +798,62 @@ static void polAddPanel(ModuleWidget* mw, SynTHBloKGrainForge* module) {
         mw->addParam(b);
     }
 
-    const float BY = 6.64f;
-    key(5.4f, 85.4f, 17.9f, 6.5f, G::RND_FREEZE_PARAM, "FREEZE", 7.f, 0.28f);
-    GfSeqScreen* sq = createWidget<GfSeqScreen>(at(25.7f, 83.8f));
-    sq->box.size = mm2px(Vec(68.f, 8.f)); sq->module = module;
-    mw->addChild(sq);
-    knob(104.f, 86.5f + BY, G::IN_GAIN_PARAM, "INPUT");
-    auto midKnob = [&](float x, float y, int param, const char* name) {
-        mw->addChild(PolTicks::create(Vec(x, y), 13.5f / 11.f));
-        PolRing* r = createWidget<PolRing>(at(x - 6.75f, y - 6.75f));
-        r->box.size = mm2px(Vec(13.5f, 13.5f)); r->module = module; r->param = param;
-        mw->addChild(r);
-        mw->addParam(createParamCentered<NztGK_M>(at(x, y), module, param));
-        label(x, y + 8.5f, name);
+    auto grey = [&](float x, float y, int param, const char* name) {
+        FsCap* k = createParam<FsCap>(at(x, y), module, param);
+        k->box.size = mm2px(Vec(9.82f, 3.8f)); k->module = module; k->label = name; k->keyCol = kFsGrey; k->latch = true;
+        mw->addParam(k);
+        label(x + 4.91f, y + 5.9f, name);
     };
-    midKnob(118.f, 84.f + BY, G::FILTER_PARAM, "FILTER");
-    knob(132.f, 84.f + BY, G::FLT_RES_PARAM, "RES");
-    knob(145.f, 84.f + BY, G::FLT_ENV_PARAM, "ENV");
+    auto pick3 = [&](float y, int param, const char* const* names, const char* name) {
+        GfPick* p = createParam<GfPick>(at(144.3f, y), module, param);
+        p->box.size = mm2px(Vec(14.7f, 4.2f)); p->ramp = true; p->fs = 6.f;
+        if (names) p->names = names;
+        mw->addParam(p);
+        label(140.3f, y + 2.1f, name);
+    };
+    grey(5.6f, 88.4f, G::RND_FREEZE_PARAM, "FREEZE");
+    GfSeqScreen* sq = createWidget<GfSeqScreen>(at(20.4f, 86.4f));
+    sq->box.size = mm2px(Vec(57.4f, 14.4f)); sq->module = module;
+    fsAddScreen(mw, sq);
+    static const char* const jn[7] = {"IN L", "IN R", "CLOCK", "RESET", "OPEN", "GLITCH", "GATE"};
+    for (int k = 0; k < 7; k++) {
+        const float x = 8.8f + 10.85f * k;
+        label(x, 109.8f, jn[k]);
+        mw->addInput(createInputCentered<FsJack>(at(x, 115.4f), module, k < 2 ? G::IN_L_INPUT + k : G::CLOCK_INPUT + k - 2));
+    }
+    head(84.4f, 87.4f, "FILTER");
+    big(94.3f, 102.f, G::FILTER_PARAM, "FILTER", 0.5f);
+    tiny(110.5f, 95.6f, G::FLT_RES_PARAM, "RES", 0.2f);
+    tiny(121.6f, 95.6f, G::FLT_ENV_PARAM, "ENV", 0.7f);
+    tiny(132.7f, 95.6f, G::FLT_AMP_PARAM, "AMP", 0.1f);
     static const char* const stageNames[3] = {"1", "2", "3"};
-    GfPick* stg = createParam<GfPick>(at(151.5f, 77.5f + BY), module, G::FLT_STAGES_PARAM);
-    stg->box.size = mm2px(Vec(5.5f, 13.5f)); stg->names = stageNames; stg->vertical = true; stg->ramp = true;
-    mw->addParam(stg);
-    label(154.25f, 93.f + BY, "STG");
-    GfPick* typ = createParam<GfPick>(at(158.f, 77.5f + BY), module, G::FLT_MODE_PARAM);
-    typ->box.size = mm2px(Vec(7.f, 13.5f)); typ->vertical = true; typ->ramp = true;
-    mw->addParam(typ);
-    label(161.5f, 93.f + BY, "TYPE");
-    midKnob(174.f, 86.5f + BY, G::DRYWET_PARAM, "DRY / WET");
-    knob(191.f, 86.5f + BY, G::OUT_GAIN_PARAM, "OUTPUT");
-
-    const float AX = -32.66f, AY = 105.14f + 10.57f;
-    key(71.8f - 2.5f, AY - 2.f + 0.4f, 5.f, 4.f, G::FLT_BYPASS_PARAM, "BYP", 6.f, 0.28f);
-    const int adsr[4] = {G::FLT_ATK_PARAM, G::FLT_DEC_PARAM, G::FLT_SUS_PARAM, G::FLT_REL_PARAM};
-    const char* an[4] = {"A", "D", "S", "R"};
-    for (int i = 0; i < 4; i++) {
-        float x = 120.f + AX + i * 10.f;
-        mw->addParam(createParamCentered<NztGK_T>(at(x, AY), module, adsr[i]));
-        label(x - 4.6f, AY, an[i]);
-        mw->addChild(createLightCentered<GFMicroLight<RedGreenBlueLight>>(at(x, AY + 4.7f), module, G::ADSR_LED + i * 3));
-    }
-    mw->addParam(createParamCentered<NztGK_T>(at(161.f + AX, AY), module, G::FLT_AMP_PARAM));
-    label(156.2f + AX, AY, "V");
-
-    const char* cvn[5] = {"CLOCK", "RESET", "OPEN", "GLITCH", "GATE"};
-    for (int k = 0; k < 5; k++) {
-        float x = 12.2f + k * 13.f;
-        label(x, 97.8f, cvn[k]);
-        mw->addInput(createInputCentered<BlackJack>(at(x, 103.8f), module, G::CLOCK_INPUT + k));
-    }
-    const char* inn[2] = {"IN L", "IN R"};
-    for (int k = 0; k < 2; k++) {
-        float x = 12.2f + k * 13.f;
-        label(x, 111.9f, inn[k]);
-        mw->addInput(createInputCentered<BlackJack>(at(x, 117.3f), module, G::IN_L_INPUT + k));
-    }
-    polOutPlate(mw, 176.18f, 109.4f, 176.18f + 20.04f, 122.2f);
-    label(186.1f, 111.9f, "OUT");
-    label(181.f, 111.9f, "L"); label(191.1f, 111.9f, "R");
-    mw->addOutput(createOutputCentered<BlackJack>(at(181.f, 117.3f), module, G::OUT_L_OUTPUT));
-    mw->addOutput(createOutputCentered<BlackJack>(at(191.1f, 117.3f), module, G::OUT_R_OUTPUT));
+    pick3(89.6f, G::FLT_STAGES_PARAM, stageNames, "STG");
+    pick3(96.8f, G::FLT_MODE_PARAM, NULL, "TYPE");
+    static const int adsr[4] = {G::FLT_ATK_PARAM, G::FLT_DEC_PARAM, G::FLT_SUS_PARAM, G::FLT_REL_PARAM};
+    static const char* const an[4] = {"ATK", "DEC", "SUS", "REL"};
+    static const float av[4] = {0.1f, 0.45f, 0.3f, 0.4f};
+    for (int i = 0; i < 4; i++) tiny(110.5f + 11.1f * i, 111.4f, adsr[i], an[i], av[i]);
+    grey(149.3f, 107.9f, G::FLT_BYPASS_PARAM, "BYPASS");
+    head(163.9f, 87.4f, "OUTPUT");
+    tiny(168.2f, 99.4f, G::IN_GAIN_PARAM, "INPUT", 0.5f);
+    big(181.1f, 97.6f, G::DRYWET_PARAM, "DRY / WET", 0.8f);
+    tiny(194.f, 99.4f, G::OUT_GAIN_PARAM, "OUTPUT", 0.5f);
+    dlPlate(mw, at(179.6f, 109.2f), at(199.6f, 121.4f));
+    label(184.6f, 111.4f, "L");
+    label(189.6f, 111.4f, "OUT");
+    label(194.6f, 111.4f, "R");
+    mw->addOutput(createOutputCentered<FsJack>(at(184.6f, 116.4f), module, G::OUT_L_OUTPUT));
+    mw->addOutput(createOutputCentered<FsJack>(at(194.6f, 116.4f), module, G::OUT_R_OUTPUT));
 }
 
 struct SynTHBloKGrainForgeWidget : ModuleWidget {
     SynTHBloKGrainForgeWidget(SynTHBloKGrainForge* module) {
         setModule(module);
-        setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKGrainForge.svg")));
+        setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/NztGrainLook.svg")));
         using namespace rack::componentlibrary;
         addStdScrews(this);
         addNztFooter(this);
-        addLightSwap(this, "res/SynTHBloKGrainForge.svg");
+        addLightSwap(this, "res/NztGrainLook.svg");
 
         addChild(PolTitle::create("GRAIN-FORGE", "5-STAGE FX CHAIN \xC2\xB7 SHUFFLE \xC2\xB7 GLITCH \xC2\xB7 ROBOT \xC2\xB7 PULSE \xC2\xB7 WARP DELAY"));
         polAddPanel(this, module);

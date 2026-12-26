@@ -1,6 +1,8 @@
 #include "plugin.hpp"
 #include "OledUi.hpp"
 #include "BoldFont.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 
 struct DFSvf {
     float s1 = 0.f, s2 = 0.f, lp = 0.f, bp = 0.f, hp = 0.f;
@@ -362,10 +364,18 @@ inline void dividerStroke(const widget::Widget::DrawArgs& args) {
 }
 
 struct Cell : ::oled::Cell {
+    nztsoft::Key soft;
+    bool raised = false;
     void drawLayer(const DrawArgs& args, int layer) override {
         app::ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
+        if (raised) {
+            const bool jackOn = module && jack >= 0 && module->inputs[jack].isConnected();
+            if (keyTint) nztsoft::face(args.vg, this, soft, keyCol, on, label, fontSize, 0.28f, jackOn);
+            else nztsoft::plain(args.vg, this, soft, acc(), on, label, fontSize, jackOn);
+            return;
+        }
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
@@ -565,7 +575,38 @@ struct DFLabel : TransparentWidget {
     }
 };
 
+typedef BlackJack PTJack;
+struct PTRandBtn : app::ParamWidget {};
+template <class M>
+struct PTLoopArrow : app::ParamWidget {
+    float flash = 0.f;
+    int dir = 1;
+};
+#include "NztLook.hpp"
+
+static void dfFace(NVGcontext* vg, widget::Widget* w, FsKey& k, Vec size, NVGcolor col, bool on, const char* label, float fs, bool down) {
+    NztAccentOff none;
+    k.run(w, on ? 1.f : 0.f, down);
+    k.paint(vg, size, FsKey::off(col), nztsoft::hot(col, 0.1f));
+    nztsoft::text(vg, size.x * 0.5f, size.y * 0.5f + k.dip(), fs, on ? nztsoft::inkOn(col) : nztsoft::hot(col, 0.15f), label);
+}
+struct DFKey : FsCap {
+    void drawLayer(const DrawArgs& args, int layer) override {
+        app::ParamWidget::drawLayer(args, layer);
+        if (layer != 1) return;
+        NztAccentOff none;
+        const bool on = lit();
+        const NVGcolor org = nvgRGB(0xff, 0x7a, 0x00), ink = on ? nztsoft::inkOn(org) : nvgRGB(0xd6, 0xd6, 0xd6);
+        ParamQuantity* pq = getParamQuantity();
+        cap.run(this, on ? 1.f : 0.f, !latch && pq && pq->getValue() > 0.5f);
+        cap.paint(args.vg, box.size, FsKey::off(kFsGrey), org);
+        if (module && jack >= 0 && module->inputs[jack].isConnected()) nztsoft::dot(args.vg, box.size.x - 2.6f, 2.6f + cap.dip(), ink);
+        nztsoft::text(args.vg, box.size.x * 0.5f, box.size.y * 0.5f + cap.dip(), fontSize, ink, label);
+    }
+};
+
 struct DFTypeKeys : app::ParamWidget {
+    FsKey caps[4];
     void draw(const DrawArgs& args) override {
         static const char* const N[4] = {"LP", "BP", "NT", "HP"};
         ParamQuantity* pq = getParamQuantity();
@@ -574,7 +615,8 @@ struct DFTypeKeys : app::ParamWidget {
         for (int i = 0; i < 4; i++) {
             nvgSave(args.vg);
             nvgTranslate(args.vg, i * (w + gap), 0.f);
-            nztColourKey(args, Vec(w, box.size.y), nztRampCol(i / 3.f), std::fabs(m - i) < 0.5f, N[i], 7.f);
+            const bool on = std::fabs(m - i) < 0.5f;
+            dfFace(args.vg, NULL, caps[i], Vec(w, box.size.y), nztRampCol(i / 3.f), on, N[i], 7.f, on && nztsoft::Key::held(this));
             nvgRestore(args.vg);
         }
     }
@@ -591,11 +633,12 @@ struct DFTypeKeys : app::ParamWidget {
 };
 
 struct DFRouteKey : app::ParamWidget {
+    FsKey soft;
     int setTo = 0;
     const char* label = "";
     void draw(const DrawArgs& args) override {
         ParamQuantity* pq = getParamQuantity();
-        nztColourKey(args, box.size, nztRampCol(setTo / 2.f), pq ? (int) std::round(pq->getValue()) == setTo : setTo == 0, label, 7.f);
+        dfFace(args.vg, this, soft, box.size, nztRampCol(setTo / 2.f), pq ? (int) std::round(pq->getValue()) == setTo : setTo == 0, label, 7.f, false);
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
@@ -697,7 +740,11 @@ struct DFScreen : OpaqueWidget {
         if (layer != 1) return;
         NVGcontext* vg = args.vg;
         float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, 0.f, 0.f, W, H, 2.f);
+        nvgFillColorRaw(vg, nvgRGB(0x08, 0x08, 0x08));
+        nvgFill(vg);
+        const NVGcolor snow = nvgRGB(0xe6, 0xe6, 0xe6), body = nvgRGB(0x22, 0x22, 0x25);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(vg, font->handle);
@@ -713,7 +760,7 @@ struct DFScreen : OpaqueWidget {
                             (hz >= 1000.f ? string::f("%.2f kHz", hz / 1000.f) : string::f("%.0f Hz", hz));
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             nvgFontSize(vg, 7.f); nvgFillColor(vg, nztBankCol(f ? 3 : 0)); nvgText(vg, x, mm(2.3f), f ? "B" : "A", NULL);
-            nvgFontSize(vg, 6.2f); nvgFillColor(vg, oled::grey(0xe1)); nvgText(vg, x + mm(3.f), mm(2.3f), s.c_str(), NULL);
+            nvgFontSize(vg, 6.2f); nvgFillColor(vg, snow); nvgText(vg, x + mm(3.f), mm(2.3f), s.c_str(), NULL);
         }
         {
             static const char* const RT[3] = {"SERIES", "PARALLEL", "STEREO"};
@@ -723,12 +770,10 @@ struct DFScreen : OpaqueWidget {
             bool adsr = module ? module->params[DF::ENV_SRC_PARAM].getValue() > 0.5f : false;
             std::string s = std::string(RT[rt]) + " \xc2\xb7 LFO " + LS[ls] + " \xc2\xb7 ENV " + (adsr ? "ADSR" : "FOLLOW");
             nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-            nvgFontSize(vg, 5.4f); nvgFillColor(vg, oled::amber()); nvgText(vg, W - mm(2.f), mm(2.3f), s.c_str(), NULL);
+            nvgFontSize(vg, 5.4f); nvgFillColor(vg, snow); nvgText(vg, W - mm(2.f), mm(2.3f), s.c_str(), NULL);
         }
 
         float cx = mm(2.f), cy = mm(kCurveY), cw = W - mm(4.f), ch = mm(kCurveH);
-        nvgBeginPath(vg); nvgRect(vg, cx, cy, cw, ch); nvgFillColor(vg, nvgRGB(0x16, 0x16, 0x18)); nvgFill(vg);
-        for (int k = 1; k < 6; k++) { nvgBeginPath(vg); nvgRect(vg, cx + cw * k / 6.f, cy, 0.5f, ch); nvgFillColor(vg, oled::grey(0xb4, 14)); nvgFill(vg); }
         nvgSave(vg);
         nvgScissor(vg, cx, cy, cw, ch);
         for (int f = 1; f >= 0; f--) {
@@ -748,23 +793,38 @@ struct DFScreen : OpaqueWidget {
         for (int i = 0; i < 6; i++) {
             float x = mm(2.f) + i * tw;
             bool on = i == tab;
-            nvgBeginPath(vg); nvgRoundedRect(vg, x + 1.f, mm(kTabY), tw - 2.f, mm(kTabH), 1.5f);
-            nvgFillColor(vg, on ? oled::acc() : nvgRGB(0x22, 0x22, 0x24)); nvgFill(vg);
+            const float y0 = mm(kTabY + (on ? 0.f : 0.5f)), y1 = mm(kTabY + kTabH), xa = x + 0.4f, xb = x + tw - 0.4f, sl = 2.4f;
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, xa, y1 + (on ? 0.5f : 0.f));
+            nvgLineTo(vg, xa + sl, y0);
+            nvgLineTo(vg, xb - sl, y0);
+            nvgLineTo(vg, xb, y1 + (on ? 0.5f : 0.f));
+            nvgClosePath(vg);
+            nvgFillColorRaw(vg, on ? body : nvgRGB(0x13, 0x13, 0x15));
+            nvgFill(vg);
+            nvgBeginPath(vg);
+            nvgRect(vg, xa + sl, y0, xb - xa - 2.f * sl, on ? 1.1f : 0.6f);
+            nvgFillColorRaw(vg, on ? nvgRGB(0xff, 0x7a, 0x00) : nvgRGB(0x6a, 0x36, 0x0c));
+            nvgFill(vg);
             nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            nvgFontSize(vg, 5.4f); nvgFillColor(vg, on ? oled::ink() : oled::grey(0x96));
-            nvgText(vg, x + tw * 0.5f, mm(kTabY + kTabH * 0.5f), T[i], NULL);
+            nvgFontSize(vg, 5.4f);
+            nvgFillColorRaw(vg, on ? nvgRGB(0xff, 0x7a, 0x00) : snow);
+            nvgText(vg, x + tw * 0.5f, 0.5f * (y0 + y1) + 0.4f, T[i], NULL);
         }
 
+        nvgBeginPath(vg);
+        nvgRect(vg, mm(2.f), mm(kTabY + kTabH), W - mm(4.f), H - mm(kTabY + kTabH + 1.f));
+        nvgFillColorRaw(vg, body);
+        nvgFill(vg);
         const std::vector<Row>& R = rows(tab);
         float colW = (W - mm(4.f)) / 2.f;
         for (int i = 0; i < (int) R.size(); i++) {
             float x = mm(2.f) + (i / 3) * colW, y = mm(kRowY + (i % 3) * kRowH), h = mm(kRowH);
-            nvgBeginPath(vg); nvgRect(vg, x + mm(0.6f), y + h - 0.5f, colW - mm(1.2f), 0.5f); nvgFillColor(vg, oled::grey(0xb4, 16)); nvgFill(vg);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-            nvgFontSize(vg, 5.6f); nvgFillColor(vg, oled::grey(0x9a)); nvgText(vg, x + mm(1.4f), y + h * 0.5f, R[i].name, NULL);
+            nvgFontSize(vg, 5.6f); nvgFillColor(vg, snow); nvgText(vg, x + mm(1.4f), y + h * 0.5f, R[i].name, NULL);
             std::string v = show(R[i].param);
             nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-            nvgFontSize(vg, 6.4f); nvgFillColor(vg, oled::amber()); nvgText(vg, x + colW - mm(6.f), y + h * 0.5f, v.c_str(), NULL);
+            nvgFontSize(vg, 6.4f); nvgFillColor(vg, snow); nvgText(vg, x + colW - mm(6.f), y + h * 0.5f, v.c_str(), NULL);
             nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgFontSize(vg, 5.f); nvgFillColor(vg, oled::acc());
             nvgText(vg, x + colW - mm(28.f), y + h * 0.5f, "\xe2\x97\x80", NULL);
@@ -829,7 +889,7 @@ struct SynTHBloKDualFilterWidget : ModuleWidget {
 
         DFScreen* scr = createWidget<DFScreen>(mm2px(Vec(4.3f, 10.0f)));
         scr->box.size = mm2px(Vec(143.8f, 33.1f)); scr->module = module;
-        addChild(scr);
+        fsAddScreen(this, scr);
 
         for (int f = 0; f < 2; f++) {
             float dx = f * 75.2f;
@@ -860,17 +920,17 @@ struct SynTHBloKDualFilterWidget : ModuleWidget {
             addParam(k);
         }
         auto cell = [&](float y, int param, const char* lab) {
-            oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(132.4f, y)), module, param);
+            DFKey* c = createParam<DFKey>(mm2px(Vec(132.4f, y)), module, param);
             c->box.size = mm2px(Vec(15.6f, 5.15f));
             c->module = module; c->label = lab; c->setTo = -1;
             addParam(c);
             return c;
         };
         cell(84.8f, DF::LINK_PARAM, "LINK")->latch = true;
-        oled::Cell* trig = cell(91.3f, DF::ENV_TRIG_PARAM, "TRIG");
+        DFKey* trig = cell(91.3f, DF::ENV_TRIG_PARAM, "TRIG");
         trig->jack = DF::GATE_INPUT;
         if (module) trig->flash = &module->gateLit;
-        oled::Cell* sync = cell(97.8f, DF::SYNC_PARAM, "SYNC");
+        DFKey* sync = cell(97.8f, DF::SYNC_PARAM, "SYNC");
         sync->latch = true; sync->jack = DF::SYNC_INPUT;
 
         const int ins[7] = {DF::IN_L_INPUT, DF::IN_R_INPUT, DF::VOCT_INPUT, DF::CUT_A_INPUT, DF::CUT_B_INPUT, DF::SYNC_INPUT, DF::GATE_INPUT};

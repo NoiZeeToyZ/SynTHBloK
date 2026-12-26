@@ -29,6 +29,9 @@ inline void label(NVGcontext* vg, float x, float y, const char* s, NVGcolor c, f
 }
 
 struct FtBar : app::ParamWidget {
+#ifdef NZT_SOFT_KEYS
+    nztsoft::Key key;
+#endif
     FXG* fm = NULL;
     int s = 0;
     void draw(const DrawArgs& args) override {}
@@ -38,11 +41,18 @@ struct FtBar : app::ParamWidget {
         float W = box.size.x, H = box.size.y;
         NztAccentOff accOff;
         NVGcolor col = nztBankCol(s);
+#ifdef NZT_SOFT_KEYS
+        key.run(this, 0.f);
+        key.paint(args.vg, box.size, nztsoft::soft(col, on ? 0.30f : 0.08f), col, 1.6f);
+        nvgSave(args.vg);
+        nvgTranslate(args.vg, 0.f, key.dip());
+        DEFER({ nvgRestore(args.vg); });
+#else
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
-
         nvgFillColor(args.vg, nvgLerpRGBA(nvgRGB(0x2e, 0x2e, 0x30), col, on ? 0.30f : 0.08f));
         nvgFill(args.vg);
+#endif
         NVGcolor ink = on ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.2f) : nvgRGB(0x6e, 0x6e, 0x70);
         ftx::label(args.vg, mm2px(1.f), H * 0.5f, fes::kName[s], ink, 6.5f, NVG_ALIGN_LEFT);
         ftx::label(args.vg, W - mm2px(1.f), H * 0.5f, on ? "ON" : "OFF", on ? ink : nvgRGB(0x5a, 0x5a, 0x5c), 5.5f, NVG_ALIGN_RIGHT);
@@ -86,6 +96,9 @@ struct FtBar : app::ParamWidget {
 };
 
 struct FtKey : OpaqueWidget {
+#ifdef NZT_SOFT_KEYS
+    nztsoft::Key key;
+#endif
     FXG* fm = NULL;
     int s = 0, k = 0;
     void drawLayer(const DrawArgs& args, int layer) override {
@@ -99,11 +112,19 @@ struct FtKey : OpaqueWidget {
         NVGcolor col = nztBankCol(s), grey = nvgRGB(0x2e, 0x2e, 0x30);
         bool hot = play && on;
         NVGcolor fill = hot ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.18f) : nvgLerpRGBA(grey, col, on ? (lit ? 0.30f : 0.07f) : 0.06f);
+#ifdef NZT_SOFT_KEYS
+        key.run(this, hot ? 1.f : 0.f);
+        key.paint(args.vg, box.size, hot ? nztsoft::soft(col, 0.30f) : fill, nztsoft::hot(col, 0.18f), 1.6f);
+        nvgSave(args.vg);
+        nvgTranslate(args.vg, 0.f, key.dip());
+        DEFER({ nvgRestore(args.vg); });
+#else
         if (hot) nztPadGlow(args.vg, box.size, col);
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.f);
         nvgFillColor(args.vg, fill);
         nvgFill(args.vg);
+#endif
         NVGcolor ink = hot ? (s < 5 ? nvgRGB(0x10, 0x10, 0x10) : nvgRGB(0xff, 0xf4, 0xe8))
                            : (on && lit) ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.2f) : nvgRGB(0x58, 0x58, 0x5a);
         ftx::label(args.vg, W * 0.5f, H * 0.5f, ftx::kTypes[s][k], ink, 5.f);
@@ -171,15 +192,22 @@ struct FtFace : TransparentWidget {
 };
 
 struct FtClear : OpaqueWidget {
+#ifdef NZT_SOFT_KEYS
+    nztsoft::Key key;
+#endif
     FXG* fm = NULL;
     float flash = 0.f;
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
+#ifdef NZT_SOFT_KEYS
+        nztsoft::plain(args.vg, this, key, oled::acc(), flash > 0.5f, "CLR", 5.5f);
+#else
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.f);
         nvgFillColor(args.vg, flash > 0.f ? oled::acc((int)(235 * flash)) : oled::offFill());
         nvgFill(args.vg);
         ftx::label(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, "CLR", flash > 0.5f ? oled::ink() : oled::amber(), 5.5f);
+#endif
         flash = std::max(0.f, flash - 0.08f);
     }
     void onButton(const ButtonEvent& e) override {
@@ -200,6 +228,9 @@ static void ftxAddPanel(ModuleWidget* mw, FXG* fm, Module* onMod, int onParam, f
     if (onParam >= 0) {
         oled::Cell* onc = createParam<oled::Cell>(mm2px(Vec(X0 + W - 11.4f, 10.7f)), onMod, onParam);
         onc->box.size = mm2px(Vec(9.2f, 3.6f)); onc->module = onMod; onc->label = "ON"; onc->latch = true; onc->green = true; onc->fontSize = 6.f;
+#ifdef NZT_SOFT_KEYS
+    onc->raised = true;
+#endif
         mw->addParam(onc);
     }
     float y = 15.8f;
@@ -228,6 +259,9 @@ static void ftxAddPanel(ModuleWidget* mw, FXG* fm, Module* onMod, int onParam, f
     const float by = ty + 8.4f, cw = (W - 4.f - 2.f) / 3.f;
     oled::Cell* frz = createParam<oled::Cell>(mm2px(Vec(X0 + 2.f, by)), fm, FXG::RND_FREEZE_PARAM);
     frz->box.size = mm2px(Vec(cw, 3.4f)); frz->module = fm; frz->label = "FREEZE"; frz->latch = true; frz->fontSize = 5.f;
+#ifdef NZT_SOFT_KEYS
+    frz->raised = true;
+#endif
     mw->addParam(frz);
     ThrowRollT* roll = createWidget<ThrowRollT>(mm2px(Vec(X0 + 2.f + (cw + 1.f), by)));
     roll->box.size = mm2px(Vec(cw, 3.4f)); roll->module = fm; roll->lab = "ROLL";

@@ -16,6 +16,8 @@
 #include "SongPlay.hpp"
 #include "SongLink.hpp"
 #include "TempoLink.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 #include <thread>
 #include <chrono>
 namespace {
@@ -61,6 +63,7 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
     bool running = true;
     bool runOnWas = false;
     float resetFlash = 0.f;
+    float outMeter[2] = {};
     float sinceClock = 1e9f, clockPeriod = 0.f;
 
     bool mute[8] = {}, solo[8] = {};
@@ -448,6 +451,8 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
             outputs[AUDIO_L_OUTPUT].setVoltage(5.f * std::tanh(l * 0.5f * master) * songG);
             outputs[AUDIO_R_OUTPUT].setVoltage(5.f * std::tanh(r * 0.5f * master) * songG);
         }
+        const float fall = std::exp(-args.sampleTime / 0.3f);
+        for (int i = 0; i < 2; i++) outMeter[i] = std::max(outMeter[i] * fall, std::fabs(outputs[AUDIO_L_OUTPUT + i].getVoltage()) / 5.f);
         songMeter(outputs[AUDIO_L_OUTPUT].getVoltage(), outputs[AUDIO_R_OUTPUT].getVoltage());
 
         resync += args.sampleTime;
@@ -520,426 +525,54 @@ struct SynTHBloKMatrix8 : Module, songlink::Member {
 
 #include "PolishTheme.hpp"
 
-struct JSPad : app::ParamWidget {
-    SynTHBloKMatrix8* mod = NULL;
-    int r = 0, c = 0;
-    JSPad() { box.size = mm2px(Vec(6.6f, 6.6f)); }
-    void draw(const DrawArgs& args) override {
-        NztAccentOff fireOff; const int fireP = mod ? clamp(mod->curPat(), 0, 7) : 0;
-        bool on = mod ? mod->pat[mod->curPat()][r][c] : ((r == 0 && (c % 4) == 0) || (r == 1 && c == 4) || (r == 3 && (c % 2) == 1));
-        bool playing = mod && mod->step >= 0 && mod->step == c;
+typedef SynTHBloKMatrix8 LM;
+enum { L_PAT = LM::PATSEL_PARAM, L_BANK = LM::BANKSEL_PARAM, L_STRIP = LM::STRIP_PARAM, L_PAD = LM::PAD_PARAM };
+static bool mlAccent(LM*, int, bool) { return false; }
+static void mlLines(LM* m, std::string& r2, std::string& l3, std::string& r3) {
+    const int b = m ? m->bank() : 0;
+    l3 = string::f("KEY %s %s", m8seq::kKeyName[m ? m->key() : 0], m8seq::kScaleName[m ? m->scale() : 0]);
+    r3 = string::f("%c %s", 'A' + b, kBankName[b]);
+}
+static bool mlStep(LM* m, int row, float x, int d) {
+    if (row != 3 || x > 0.55f) return false;
+    const int id = x < 0.22f ? LM::KEY_PARAM : LM::SCALE_PARAM, n = id == LM::KEY_PARAM ? 12 : m8seq::kChromatic + 1;
+    m->params[id].setValue((float) (((int) m->params[id].getValue() + d + n) % n));
+    return true;
+}
+#include "MtxLook.hpp"
 
-        NVGcolor idle = oled::idle(), col = nztBankCol(fireP), onCol = col;
-        idle = nvgLerpRGBA(idle, nztBankCol(fireP), 0.16f); onCol = nvgLerpRGBA(onCol, nvgRGB(0xff, 0xff, 0xff), 0.15f);
-        if (mod && !mod->trackOn(r)) {
-            col = nvgLerpRGBA(idle, col, 0.35f);
-            onCol = nvgLerpRGBA(idle, onCol, 0.35f);
-        }
-        if (on) nztPadGlow(args.vg, box.size, onCol);
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
-        NVGcolor fill = on ? onCol : idle;
-        if (playing) fill = on ? nvgLerpRGBA(onCol, nvgRGB(0xff, 0xff, 0xff), 0.55f) : nvgLerpRGBA(idle, col, 0.45f);
-        nvgFillColor(args.vg, fill);
-        nvgFill(args.vg);
-        ParamWidget::draw(args);
-    }
-    void onButton(const ButtonEvent& e) override {
-        if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); }
-            e.consume(this);
-        }
-    }
-    void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
-    void onDoubleClick(const DoubleClickEvent& e) override {}
-};
-
-struct JSTinyBtn : app::ParamWidget {
-    bool latch = false;
-    JSTinyBtn() { box.size = mm2px(Vec(4.4f, 4.4f)); }
-    void draw(const DrawArgs& args) override {
-        ParamQuantity* pq = getParamQuantity();
-        bool on = pq && pq->getValue() > 0.5f;
-        float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f;
-        nvgBeginPath(args.vg);
-        nvgCircle(args.vg, cx, cy, mm2px(1.9f));
-        nvgFillColor(args.vg, oled::tRGB(0x1a, 0x1a, 0x1a));
-        nvgFill(args.vg);
-        nvgStrokeColor(args.vg, oled::tRGBA(0xff, 0x7b, 0x00, 0xe0));
-        nvgStrokeWidth(args.vg, 1.f);
-        nvgStroke(args.vg);
-        if (on) {
-            nvgBeginPath(args.vg);
-            nvgCircle(args.vg, cx, cy, mm2px(1.15f));
-            nvgFillColor(args.vg, oled::tRGB(0xff, 0x7a, 0x00));
-            nvgFill(args.vg);
-        }
-    }
-    void onButton(const ButtonEvent& e) override {
-        if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (ParamQuantity* pq = getParamQuantity()) pq->setValue(latch ? (pq->getValue() > 0.5f ? 0.f : 1.f) : 1.f);
-            e.consume(this);
-            return;
-        }
-        ParamWidget::onButton(e);
-    }
-    void onDragStart(const DragStartEvent& e) override {}
-    void onDragEnd(const DragEndEvent& e) override {
-        if (!latch && e.button == GLFW_MOUSE_BUTTON_LEFT)
-            if (ParamQuantity* pq = getParamQuantity()) pq->setValue(0.f);
-    }
-};
-
-struct JPatBtn : app::ParamWidget {
-    SynTHBloKMatrix8* mod = NULL;
-    int p = 0;
-    JPatBtn() { box.size = mm2px(Vec(6.6f, 6.6f)); }
-    void draw(const DrawArgs& args) override {
-        bool sel = mod ? mod->curPat() == p : p == 0;
-        char lab[2] = {(char)('1' + p), 0};
-        nztBankButton(args, box.size, p, sel, lab, 11.f);
-        ParamWidget::draw(args);
-    }
-    void onButton(const ButtonEvent& e) override {
-        if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); }
-            e.consume(this);
-        }
-    }
-    void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
-    void onDoubleClick(const DoubleClickEvent& e) override {}
-};
-
-struct JStrip : app::ParamWidget {
-    SynTHBloKMatrix8* mod = NULL;
-    int idx = 0;
-    JStrip() { box.size = mm2px(Vec(4.8f, 48.f)); }
-    float get() { return mod && getParamQuantity() ? getParamQuantity()->getValue() : 0.25f + 0.08f * idx; }
-    void set(float v) { if (mod && getParamQuantity()) getParamQuantity()->setValue(clamp(v, 0.f, 1.f)); }
-    void draw(const DrawArgs& args) override {
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
-        nvgFillColorRaw(args.vg, oled::tRGB(0x14, 0x14, 0x14));
-        nvgFill(args.vg);
-        float v = get(), h = (box.size.y - 3.f) * v;
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 1.5f, box.size.y - 1.5f - h, box.size.x - 3.f, h, 1.f);
-        nvgFillColor(args.vg, oled::acc());
-        nvgFill(args.vg);
-        ParamWidget::draw(args);
-    }
-    void onButton(const ButtonEvent& e) override {
-        if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (mod && getParamQuantity()) APP->scene->rack->setTouchedParam(this);
-            set(1.f - clamp((e.pos.y - 1.5f) / (box.size.y - 3.f), 0.f, 1.f));
-            e.consume(this);
-        }
-    }
-    void onDragMove(const DragMoveEvent& e) override {
-        float z = APP->scene->rackScroll->getZoom();
-        set(get() - e.mouseDelta.y / z / (box.size.y - 3.f));
-    }
-    void onDoubleClick(const DoubleClickEvent& e) override {}
-};
-
-struct JBankSq : app::ParamWidget {
-    SynTHBloKMatrix8* mod = NULL;
-    int b = 0;
-    JBankSq() { box.size = mm2px(Vec(4.8f, 6.6f)); }
-    void draw(const DrawArgs& args) override {
-        bool sel = mod ? mod->bank() == b : b == 0;
-        char lab[2] = {(char)('A' + b), 0};
-        nztBankButton(args, box.size, b, sel, lab, 9.f);
-        ParamWidget::draw(args);
-    }
-    void onButton(const ButtonEvent& e) override {
-        if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
-            if (mod && getParamQuantity()) { APP->scene->rack->setTouchedParam(this); getParamQuantity()->setValue(1.f); }
-            e.consume(this);
-        }
-    }
-    void onDragEnd(const DragEndEvent& e) override { if (getParamQuantity()) getParamQuantity()->setValue(0.f); }
-    void onDoubleClick(const DoubleClickEvent& e) override {}
-};
-
-struct M8MidiDisplay : JMidiDisplay {
-    void drawLayer(const DrawArgs& args, int layer) override {
-        if (layer != 1) return;
-        float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
-        nvgBeginPath(args.vg);
-        nvgMoveTo(args.vg, 5.f, H * 0.5f);
-        nvgLineTo(args.vg, W - 5.f, H * 0.5f);
-        oled::dividerStroke(args);
-        std::shared_ptr<window::Font> font = APP->window->uiFont;
-        if (!font) return;
-        nvgScissor(args.vg, 0, 0, W, H);
-        nvgFontFaceId(args.vg, font->handle);
-        port(args, in, "MIDI IN", 0.f, W, H * 0.5f);
-        port(args, out, "MIDI OUT", H * 0.5f, W, H * 0.5f);
-        nvgResetScissor(args.vg);
-    }
-    void port(const DrawArgs& args, midi::Port* p, const char* title, float y, float W, float h) {
-        std::string drv = "", dev = "(no device)";
-        if (p) {
-            if (midi::Driver* d = p->getDriver()) drv = d->getName();
-            if (p->getDeviceId() >= 0) dev = p->getDeviceName(p->getDeviceId());
-        } else dev = "Maschine Jam - 1";
-        nvgFontSize(args.vg, 6.5f);
-        nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, oled::dim());
-        nvgText(args.vg, 5.f, y + h * 0.3f, title, NULL);
-        nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-        nvgText(args.vg, W - 5.f, y + h * 0.3f, drv.c_str(), NULL);
-        nvgFontSize(args.vg, 8.5f);
-        nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, oled::amber());
-        nvgText(args.vg, 5.f, y + h * 0.68f, dev.c_str(), NULL);
-    }
-};
-
-struct JClockDisplay : TransparentWidget {
-    SynTHBloKMatrix8* module = NULL;
-    typedef SynTHBloKMatrix8 M8;
-
-    static constexpr float kY0 = 0.2f, kY1 = 0.52f, kY2 = 0.82f, kSplit = 0.36f;
-    void drawLayer(const DrawArgs& args, int layer) override {
-        if (layer != 1) return;
-        float W = box.size.x, H = box.size.y;
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.f);
-        nvgFillColor(args.vg, oled::tRGBA(14, 9, 3, 255));
-        nvgFill(args.vg);
-        std::shared_ptr<window::Font> font = APP->window->uiFont;
-        if (font) {
-            NVGcolor amb = oled::amber(), dim = oled::dim();
-            float bigFont = std::max(10.f, H * 0.27f), smallFont = std::max(7.5f, H * 0.2f);
-            char bpm[24] = "120 BPM", info[32] = "STEP 1/8";
-            bool run = module ? module->running : true;
-            if (module) {
-                if (!module->inputs[M8::CLOCK_INPUT].isConnected())
-                    snprintf(bpm, sizeof bpm, "%.0f BPM", module->params[M8::BPM_PARAM].getValue());
-                else if (module->clockPeriod > 0.f && module->sinceClock < 2.f)
-                    snprintf(bpm, sizeof bpm, "%.1f BPM", 60.f / (module->clockPeriod * 4.f));
-                else snprintf(bpm, sizeof bpm, "--- BPM");
-                int len = clamp((int)module->params[M8::LEN_PARAM].getValue(), 1, 8);
-                snprintf(info, sizeof info, "STEP %d/%d", module->step + 1, len);
-            }
-            nvgFontFaceId(args.vg, font->handle);
-            nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-            nvgFontSize(args.vg, bigFont);
-            nvgFillColor(args.vg, amb);
-            nvgText(args.vg, 5.f, H * kY0, bpm, NULL);
-
-            char bankText[16];
-            int bk = module ? module->bank() : 0;
-            snprintf(bankText, sizeof bankText, "%c %s", 'A' + bk, kBankName[bk]);
-            nvgFontSize(args.vg, smallFont);
-            nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-            nvgFillColor(args.vg, amb);
-            nvgText(args.vg, W - 5.f, H * kY0, bankText, NULL);
-
-            int key = module ? module->key() : 0, sc = module ? module->scale() : 0;
-            const char* top[2] = {"KEY", "SCALE"};
-            const char* v[2] = {m8seq::kKeyName[key], m8seq::kScaleName[sc]};
-            const float x0[2] = {0.f, W * kSplit}, x1[2] = {W * kSplit, W};
-            for (int i = 0; i < 2; i++) {
-                nvgFontSize(args.vg, smallFont * 0.9f);
-                nvgFillColor(args.vg, dim);
-                nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-                nvgText(args.vg, x0[i] + 5.f, H * kY1, top[i], NULL);
-                nvgFontSize(args.vg, smallFont);
-                nvgFillColor(args.vg, amb);
-                nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-                nvgText(args.vg, x1[i] - 5.f, H * kY1, v[i], NULL);
-            }
-            nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-            nvgFontSize(args.vg, smallFont);
-            nvgFillColor(args.vg, dim);
-            nvgText(args.vg, 5.f, H * kY2, info, NULL);
-            nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-            nvgFillColor(args.vg, run ? oled::tRGBA(120, 230, 90, 255) : dim);
-            nvgText(args.vg, W - 5.f, H * kY2, run ? "RUN" : "STOP", NULL);
-
-            nvgBeginPath(args.vg);
-            for (float y : {(kY0 + kY1) * 0.5f, (kY1 + kY2) * 0.5f}) { nvgMoveTo(args.vg, 4.f, H * y); nvgLineTo(args.vg, W - 4.f, H * y); }
-            nvgMoveTo(args.vg, W * kSplit, H * (kY0 + kY1) * 0.5f + 2.f); nvgLineTo(args.vg, W * kSplit, H * (kY1 + kY2) * 0.5f - 2.f);
-            nvgStrokeWidth(args.vg, 0.6f);
-            nvgStrokeColor(args.vg, oled::tRGBA(255, 180, 90, 50));
-            nvgStroke(args.vg);
-        }
-
-    }
-
-    bool stepAt(Vec pos, int d) {
-        if (!module) return false;
-        float W = box.size.x, H = box.size.y, y = pos.y / H;
-        if (y < (kY0 + kY1) * 0.5f) {
-            if (pos.x > W * 0.5f || module->inputs[M8::CLOCK_INPUT].isConnected()) return false;
-            module->params[M8::BPM_PARAM].setValue(clamp(std::round(module->params[M8::BPM_PARAM].getValue()) + d, 40.f, 240.f));
-            return true;
-        }
-        if (y > (kY1 + kY2) * 0.5f) return false;
-        int id = pos.x < W * kSplit ? M8::KEY_PARAM : M8::SCALE_PARAM;
-        int n = id == M8::KEY_PARAM ? 12 : m8seq::kChromatic + 1;
-        module->params[id].setValue((float)(((int)module->params[id].getValue() + d + n) % n));
-        return true;
-    }
-    void onButton(const ButtonEvent& e) override {
-        if (e.action != GLFW_PRESS || (e.button != GLFW_MOUSE_BUTTON_LEFT && e.button != GLFW_MOUSE_BUTTON_RIGHT)) return;
-        if (stepAt(e.pos, e.button == GLFW_MOUSE_BUTTON_LEFT ? 1 : -1)) e.consume(this);
-    }
-    void onHoverScroll(const HoverScrollEvent& e) override {
-        if (e.scrollDelta.y == 0.f) return;
-        if (stepAt(e.pos, e.scrollDelta.y > 0.f ? 1 : -1)) e.consume(this);
-    }
-};
-
-struct SynTHBloKMatrix8Widget : ModuleWidget {
-
-    void draw(const DrawArgs& args) override { NztFireMode fireMode; ModuleWidget::draw(args); }
-    void drawLayer(const DrawArgs& args, int layer) override { NztFireMode fireMode; ModuleWidget::drawLayer(args, layer); }
-    void onButton(const ButtonEvent& e) override {
-        SynTHBloKMatrix8* m = getModule<SynTHBloKMatrix8>();
-        if (m && e.action == GLFW_PRESS && m->jam.wasEnabled) jamown::claim(m->id);
-        ModuleWidget::onButton(e);
-    }
-    SynTHBloKMatrix8Widget(SynTHBloKMatrix8* module) {
-        setModule(module);
-        setPanel(APP->window->loadSvg(asset::plugin(pluginInstance, "res/SynTHBloKMatrix8.svg")));
-        addChild(songlink::RowBadge::create(box.size, module));
-        using namespace rack::componentlibrary;
-        const float PW = 127.0f;
-        (void)PW;
-        addStdScrews(this);
-        addNztFooter(this);
-        addLightSwap(this, "res/SynTHBloKMatrix8.svg");
-        addChild(PTTitle::create("MTX-8", "JAM GROOVE SYNTH"));
-
-        auto label = [&](float cx, float cy, const char* text) {
-            JLabel* l = createWidget<JLabel>(mm2px(Vec(cx - 12.f, cy - 2.f)));
-            l->box.size = mm2px(Vec(24.f, 4.f)); l->text = text;
-            addChild(l);
-        };
-
-        auto colX = [](int c) { return 4.9f + 7.4f * c; };
-        for (int p = 0; p < 8; p++) {
-            JPatBtn* pb = createWidget<JPatBtn>(mm2px(Vec(colX(p), 10.5f)));
-            pb->mod = module; pb->p = p;
-            pb->module = module; pb->paramId = SynTHBloKMatrix8::PATSEL_PARAM + p; pb->initParamQuantity();
-            addParam(pb);
-        }
-        for (int r = 0; r < 8; r++)
-            for (int c = 0; c < 8; c++) {
-                JSPad* p = createWidget<JSPad>(mm2px(Vec(colX(c), 19.5f + 7.4f * r)));
-                p->mod = module; p->r = r; p->c = c;
-                p->module = module; p->paramId = SynTHBloKMatrix8::PAD_PARAM + r * 8 + c; p->initParamQuantity();
-                addParam(p);
-            }
-        {
-            PTRandBtn* rb = createParam<PTRandBtn>(mm2px(Vec(69.6f - 3.3f, 10.5f)), module, SynTHBloKMatrix8::RAND_PARAM);
-            rb->box.size = mm2px(Vec(6.6f, 6.6f));
-            addParam(rb);
-        }
-        for (int r = 0; r < 8; r++)
-            addOutput(createOutputCentered<PTJack>(mm2px(Vec(69.6f, 22.8f + 7.4f * r)), module, SynTHBloKMatrix8::TRIG_OUTPUT + r));
-        for (int i = 0; i < 8; i++) {
-            addOutput(createOutputCentered<PTJack>(mm2px(Vec(colX(i) + 3.3f, 81.6f)), module, SynTHBloKMatrix8::STRIP_OUTPUT + i));
-            JBankSq* q = createWidget<JBankSq>(mm2px(Vec(colX(i), 85.5f)));
-            q->box.size = mm2px(Vec(6.6f, 6.6f));
-            q->mod = module; q->b = i;
-            q->module = module; q->paramId = SynTHBloKMatrix8::BANKSEL_PARAM + i; q->initParamQuantity();
-            addParam(q);
-            JStrip* s = createWidget<JStrip>(mm2px(Vec(colX(i) + 0.9f, 93.5f)));
-            s->box.size = mm2px(Vec(4.8f, 27.6f));
-            s->mod = module; s->idx = i;
-            s->module = module; s->paramId = SynTHBloKMatrix8::STRIP_PARAM + i; s->initParamQuantity();
-            addParam(s);
-        }
-
-        label(69.6f, 81.6f, "LOOP");
-        PTLoopArrow<SynTHBloKMatrix8>* up = createWidget<PTLoopArrow<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 85.5f)));
-        up->box.size = mm2px(Vec(7.f, 6.6f)); up->mod = module;
-            up->module = module; up->paramId = SynTHBloKMatrix8::MM_LEN_PARAM + 0; up->initParamQuantity(); up->dir = 1;
-        addParam(up);
-        PTLoopDisplay<SynTHBloKMatrix8>* ld = createWidget<PTLoopDisplay<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 93.5f)));
-        ld->box.size = mm2px(Vec(7.f, 20.8f)); ld->module = module;
-        addChild(ld);
-        PTLoopArrow<SynTHBloKMatrix8>* dn = createWidget<PTLoopArrow<SynTHBloKMatrix8>>(mm2px(Vec(66.1f, 115.1f)));
-        dn->box.size = mm2px(Vec(7.f, 6.f)); dn->mod = module;
-            dn->module = module; dn->paramId = SynTHBloKMatrix8::MM_LEN_PARAM + 1; dn->initParamQuantity(); dn->dir = -1;
-        addParam(dn);
-
-        const float RX = 78.f, RW = 45.6f, RC = RX + RW * 0.5f;
-        M8MidiDisplay* md = createWidget<M8MidiDisplay>(mm2px(Vec(RX, 10.5f)));
-        md->box.size = mm2px(Vec(RW, 18.f));
-        md->in = module ? &module->midiIn : NULL;
-        md->out = module ? &module->midiOut : NULL;
-        addChild(md);
-        JClockDisplay* cd = createWidget<JClockDisplay>(mm2px(Vec(RX, 30.5f)));
-        cd->box.size = mm2px(Vec(RW, 12.f)); cd->module = module;
-        addChild(cd);
-
-        struct BtnDef { const char* label; int param; bool latch, green; int jack; };
-        const BtnDef defs[5] = {
-            {"LEARN", SynTHBloKMatrix8::LEARN_PARAM, true, false, -1},
-            {"CLEAR", SynTHBloKMatrix8::CLEAR_PARAM, false, false, -1},
-            {"RUN", SynTHBloKMatrix8::RUN_PARAM, true, true, SynTHBloKMatrix8::RUN_INPUT},
-            {"RESET", SynTHBloKMatrix8::RESET_PARAM, false, false, SynTHBloKMatrix8::RESET_INPUT},
-            {"\xC2\xB1" "5V", SynTHBloKMatrix8::RANGE_PARAM, true, false, -1}};
-        for (int i = 0; i < 5; i++) {
-            PTAmberBtn<SynTHBloKMatrix8>* b = createParam<PTAmberBtn<SynTHBloKMatrix8>>(mm2px(Vec(RX + 9.3f * i, 115.1f)), module, defs[i].param);
-            b->box.size = mm2px(Vec(8.4f, 6.f));
-            b->fontSize = 6.5f;
-            b->jam = module; b->label = defs[i].label; b->latch = defs[i].latch;
-            b->green = defs[i].green; b->jack = defs[i].jack;
-            addParam(b);
-        }
-
-        auto col4 = [&](int i) { return RX + RW * (i + 0.5f) / 4.f; };
-        auto smallKnob = [&](float x, float y, int param, const char* name) {
-            addChild(PTTicks::create(Vec(x, y)));
-            PTKnobRing<SynTHBloKMatrix8>* fr = createWidget<PTKnobRing<SynTHBloKMatrix8>>(mm2px(Vec(x - 5.5f, y - 5.5f)));
-            fr->box.size = mm2px(Vec(11.f, 11.f));
-            fr->module = module; fr->param = param;
-            addChild(fr);
-            addParam(createParamCentered<NztGK_S>(mm2px(Vec(x, y)), module, param));
-            label(x, y + 7.f, name);
-        };
-        const int F2[4] = {SynTHBloKMatrix8::F2_CUTOFF_PARAM, SynTHBloKMatrix8::F2_RES_PARAM,
-                           SynTHBloKMatrix8::F2_ENV_PARAM, SynTHBloKMatrix8::F2_MODE_PARAM};
-        const char* F2N[4] = {"CUTOFF", "RES", "ENV", "MODE"};
-        const int EV[4] = {SynTHBloKMatrix8::ENV_A_PARAM, SynTHBloKMatrix8::ENV_D_PARAM,
-                           SynTHBloKMatrix8::ENV_S_PARAM, SynTHBloKMatrix8::ENV_R_PARAM};
-        const char* EVN[4] = {"ATK", "DEC", "SUS", "REL"};
-        for (int i = 0; i < 4; i++) {
-            smallKnob(col4(i), 50.f, F2[i], F2N[i]);
-            smallKnob(col4(i), 65.f, EV[i], EVN[i]);
-        }
-        smallKnob(col4(0), 85.f, SynTHBloKMatrix8::DELAY_PARAM, "DELAY");
-        smallKnob(col4(3), 85.f, SynTHBloKMatrix8::SPACE_PARAM, "SPACE");
-
-        const float KY = 85.f;
-        addChild(PTTicks::create(Vec(RC, KY), 19.f / 11.f));
-        PTKnobRing<SynTHBloKMatrix8>* ring = createWidgetCentered<PTKnobRing<SynTHBloKMatrix8>>(mm2px(Vec(RC, KY)));
-        ring->module = module;
-        addChild(ring);
-        addParam(createParamCentered<NztGK_L>(mm2px(Vec(RC, KY)), module, SynTHBloKMatrix8::KNOB_PARAM));
-        label(RC, KY + 12.f, "MASTER");
-
-        const char* JNAME[6] = {"RUN", "RST", "CLK", "KNOB", "L", "R"};
-        const int JIN[3] = {SynTHBloKMatrix8::RUN_INPUT, SynTHBloKMatrix8::RESET_INPUT, SynTHBloKMatrix8::CLOCK_INPUT};
-        const int JOUT[3] = {SynTHBloKMatrix8::KNOB_OUTPUT, SynTHBloKMatrix8::AUDIO_L_OUTPUT, SynTHBloKMatrix8::AUDIO_R_OUTPUT};
-
-        ptOutPlate(this, RX + RW * 4.5f / 6.f - 4.475f, 100.0f, RX + RW * 5.5f / 6.f + 4.475f, 111.5f);
-        label(RX + RW * 5.f / 6.f, 102.f, "OUT");
-        for (int i = 0; i < 6; i++) {
-            float x = RX + RW * (i + 0.5f) / 6.f - (i < 4 ? 1.f : 0.f);
-            label(x, 102.f, JNAME[i]);
-            if (i < 3) addInput(createInputCentered<PTJack>(mm2px(Vec(x, 107.f)), module, JIN[i]));
-            else addOutput(createOutputCentered<PTJack>(mm2px(Vec(x, 107.f)), module, JOUT[i - 3]));
-        }
-        oled::redirectRun(this, SynTHBloKMatrix8::RUN_PARAM, SynTHBloKMatrix8::MM_RUN_PARAM);
+struct SynTHBloKMatrix8Widget : MlWidget {
+    SynTHBloKMatrix8Widget(LM* m) {
+        face(m, "res/NztMtx8Look.svg", "MTX-8", "JAM GROOVE SYNTH");
+        addChild(songlink::RowBadge::create(box.size, m));
+        left(m);
+        cap(3, 0, LM::LEARN_PARAM, "LEARN", kFsGrey, true);
+        cap(0, 1, LM::RANGE_PARAM, "\xC2\xB1" "5V", kFsGrey, true);
+        cap(1, 1, LM::KEY_PARAM, "KEY", kFsGrey, false)->count = 12;
+        cap(2, 1, LM::SCALE_PARAM, "SCALE", kFsGrey, false)->count = m8seq::kChromatic + 1;
+        title(747.f, 160.4f, "FILTER");
+        knob(777.f, 194.f, LM::F2_CUTOFF_PARAM, "CUTOFF", 224.5f, true, 0.9f);
+        const int F[3] = {LM::F2_RES_PARAM, LM::F2_ENV_PARAM, LM::F2_MODE_PARAM}, E[4] = {LM::ENV_A_PARAM, LM::ENV_D_PARAM, LM::ENV_S_PARAM, LM::ENV_R_PARAM};
+        const char* FN[3] = {"RES", "ENV", "MODE"};
+        const char* EN[4] = {"ATK", "DEC", "SUS", "REL"};
+        const float ev[4] = {0.1f, 0.45f, 0.3f, 0.4f};
+        for (int i = 0; i < 3; i++) knob(823.f + 32.5f * i, 194.f, F[i], FN[i], 216.5f, false, i == 2 ? 0.03f : 0.1f);
+        for (int i = 0; i < 4; i++) knob(764.f + 40.3f * i, 247.f, E[i], EN[i], 269.f, false, ev[i]);
+        knob(770.f, 313.f, LM::DELAY_PARAM, "DELAY", 335.f, false, 0.2f);
+        knob(824.5f, 313.f, LM::KNOB_PARAM, "MASTER", 343.5f, true, 0.8f);
+        knob(879.f, 313.f, LM::SPACE_PARAM, "SPACE", 335.f, false, 0.25f);
+        MlMeter* mt = createWidget<MlMeter>(mp(830.5f + S, 354.f));
+        mt->box.size = mp(68.5f, 22.5f); mt->level = m ? m->outMeter : NULL;
+        fsAddScreen(this, mt);
+        dlPlate(this, mp(829.f + S, 385.f), mp(900.5f + S, 425.f));
+        in(764.f, 371.f, LM::RUN_INPUT, "RUN");
+        in(804.3f, 371.f, LM::RESET_INPUT, "RST");
+        in(764.f, 410.f, LM::CLOCK_INPUT, "CLK");
+        out(804.3f, 410.f, LM::KNOB_OUTPUT, "KNOB");
+        out(844.6f, 410.f, LM::AUDIO_L_OUTPUT, "L");
+        out(884.9f, 410.f, LM::AUDIO_R_OUTPUT, "R");
+        name(864.75f + S, 396.5f, "OUT");
+        oled::redirectRun(this, LM::RUN_PARAM, LM::MM_RUN_PARAM);
     }
 
     void appendContextMenu(Menu* menu) override {

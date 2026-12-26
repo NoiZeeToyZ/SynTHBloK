@@ -8,6 +8,8 @@
 #include "SynTHBloKMix24_fx.hpp"
 #pragma GCC diagnostic pop
 #include "OledUi.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 #include "KnobTicks.hpp"
 #include "JackLed.hpp"
 
@@ -700,6 +702,7 @@ setLvlLed(5, EXT2_LVL_PARAM,   EXT2_L_INPUT,   CH6_LVL_LED_LIGHT);
     outputs[MASTER_R_OUTPUT].setVoltage(R * 5.f);
 }
 
+#include "MixLook.hpp"
 namespace {
 inline void pfFill(NVGcontext* vg, NVGcolor c) { nvgFillColorRaw(vg, c); }
 inline void pfStroke(NVGcontext* vg, NVGcolor c) { nvgStrokeColorRaw(vg, c); }
@@ -797,8 +800,8 @@ struct PFSourceOled : SourceOled {
     static PFSourceOled* createBelow(float xMm, int number, app::PortWidget* l, app::PortWidget* r) {
         PFSourceOled* o = new PFSourceOled;
         o->big = true;
-        o->box.size = mm2px(Vec(12.8f, 6.2f));
-        o->box.pos = mm2px(Vec(xMm, 104.6f)).minus(o->box.size.div(2.f));
+        o->box.size = mm2px(Vec(11.8f, 5.4f));
+        o->box.pos = mm2px(Vec(xMm, 104.1f)).minus(o->box.size.div(2.f));
         o->number = number; o->inL = l; o->inR = r;
         return o;
     }
@@ -808,14 +811,11 @@ struct PFSourceOled : SourceOled {
         std::string l = sourceOf(inL), r = sourceOf(inR);
         std::string name = l.empty() ? r : (r.empty() || r == l) ? l : l + " + " + r;
         bool on = !name.empty();
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
-        pfFill(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
-        nvgFill(args.vg);
+        mixlook::nztGlass(args.vg, W, H);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(args.vg, font->handle);
-        float b[4], room = W - mm2px(2.f);
+        float b[4], room = W - mm2px(1.f);
         std::string s = on ? name : "UNPLUGGED";
         std::string l1 = s, l2;
         size_t plus = s.find(" + ");
@@ -831,7 +831,7 @@ struct PFSourceOled : SourceOled {
             return fs;
         };
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        NVGcolor ink = on ? pfTxt() : pfDim();
+        NVGcolor ink = mixlook::kNztSnow;
         if (l2.empty()) {
             fit(l1, 8.4f, 5.f);
             pfFill(args.vg, ink);
@@ -923,6 +923,7 @@ static float mixEffMaster(SynTHBloKMix24* m, int i) {
 }
 
 struct MixSwitch : app::ParamWidget {
+    mixlook::FsKey soft;
     NVGcolor onCol = nvgRGBA(255, 60, 40, 255);
     const char* label = "MUTE";
     int partner = 1;
@@ -934,10 +935,7 @@ struct MixSwitch : app::ParamWidget {
     }
 
     void draw(const DrawArgs& a) override {
-        nvgSave(a.vg);
-        nvgTranslate(a.vg, 0.5f, 0.5f);
-        nztColourKey(a, Vec(box.size.x - 1.f, box.size.y - 1.f), onCol, isOn(), label, 6.f, false, 0.22f);
-        nvgRestore(a.vg);
+        mixlook::mixKey(a.vg, this, soft, onCol, isOn(), label);
         ParamWidget::draw(a);
     }
     void onButton(const ButtonEvent& e) override {
@@ -999,7 +997,7 @@ struct MixLevelsDisplay : TransparentWidget {
     void drawLayer(const DrawArgs& a, int layer) override {
         if (layer != 1) return;
         const float W = box.size.x, H = box.size.y;
-        oled::box(a, W, H);
+        mixlook::nztGlass(a.vg, W, H);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(a.vg, font->handle);
@@ -1035,7 +1033,7 @@ struct MixLevelsDisplay : TransparentWidget {
 
         const float yh = mm2px(oled::kRow * 0.5f);
         nvgFontSize(a.vg, 6.f);
-        nvgFillColor(a.vg, oled::dim());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgText(a.vg, 4.f, yh, "LEVELS", NULL);
         nvgTextAlign(a.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
@@ -1048,18 +1046,16 @@ struct MixLevelsDisplay : TransparentWidget {
         const float pc = (inner - gap - 2.f * pm) / 6;
 
         nvgBeginPath(a.vg);
-        oled::divider(a, 4.f, mm2px(oled::kRow), W - 4.f, mm2px(oled::kRow));
-        oled::divider(a, 4.f, H - mm2px(oled::kRow), W - 4.f, H - mm2px(oled::kRow));
 
         static const float marks[4] = {0.f, -12.f, -24.f, -36.f};
         for (float db : marks) {
             float y = y1 - (y1 - y0) * (db - DB_LO) / (DB_HI - DB_LO);
             oled::divider(a, x0, y, x0 + inner, y);
         }
-        oled::dividerStroke(a);
+        pfDividerStroke(a);
         nvgFontSize(a.vg, 5.f);
         nvgTextAlign(a.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(a.vg, oled::dim());
+        pfFill(a.vg, mixlook::kNztSnow);
         for (float db : marks) {
             float y = y1 - (y1 - y0) * (db - DB_LO) / (DB_HI - DB_LO);
             char s[8];
@@ -1084,7 +1080,7 @@ struct MixLevelsDisplay : TransparentWidget {
                 peak[2 * c + 1] = 0.f;
             }
             NVGcolor nc = mute[c] ? nvgRGBA(255, 50, 40, 255) : solo[c] ? nvgRGBA(255, 220, 90, 255)
-                        : dead ? oled::amber(70) : oled::amber();
+                        : dead ? nvgRGBA(0xe6, 0xe6, 0xe6, 70) : mixlook::kNztSnow;
             snprintf(buf, sizeof buf, "%d", c + 1);
             nvgFontSize(a.vg, 5.f);
             nvgTextAlign(a.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
@@ -1099,7 +1095,7 @@ struct MixLevelsDisplay : TransparentWidget {
             bar(a, x + mm2px(0.3f), y0, y1, pm - mm2px(0.6f), mxs[k], peak[12 + k]);
             nvgFontSize(a.vg, 5.f);
             nvgTextAlign(a.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            nvgFillColor(a.vg, oled::amber());
+            pfFill(a.vg, mixlook::kNztSnow);
             nvgText(a.vg, x + pm * 0.5f, numY, mn[k], NULL);
         }
 
@@ -1111,20 +1107,20 @@ struct MixLevelsDisplay : TransparentWidget {
         float odb = toDb(mx), pdb = toDb(peakMaster);
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFontSize(a.vg, 6.f);
-        nvgFillColor(a.vg, oled::dim());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgText(a.vg, 4.f, yf, "OUT", NULL);
         if (odb < -60.f) snprintf(buf, sizeof buf, "-inf");
         else snprintf(buf, sizeof buf, "%.1f", odb);
         nvgFontSize(a.vg, 7.5f);
-        nvgFillColor(a.vg, odb > -1.f ? nvgRGBA(255, 50, 40, 255) : oled::amber());
+        nvgFillColor(a.vg, odb > -1.f ? nvgRGBA(255, 50, 40, 255) : mixlook::kNztSnow);
         nvgText(a.vg, mm2px(6.f), yf, buf, NULL);
         if (pdb < -60.f) snprintf(buf, sizeof buf, "PK --");
         else snprintf(buf, sizeof buf, "PK %.1f", pdb);
         nvgFontSize(a.vg, 6.f);
-        nvgFillColor(a.vg, oled::dim());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgText(a.vg, W * 0.42f, yf, buf, NULL);
         nvgTextAlign(a.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(a.vg, clipHold > 0.f ? nvgRGBA(255, 50, 40, (int) (120 + 135 * clipHold)) : oled::amber(60));
+        nvgFillColor(a.vg, clipHold > 0.f ? nvgRGBA(255, 50, 40, (int) (120 + 135 * clipHold)) : nvgRGBA(0xe6, 0xe6, 0xe6, 60));
         nvgText(a.vg, W - 4.f, yf, "CLIP", NULL);
         if (clipHold > 0.f) {
             nvgBeginPath(a.vg);
@@ -1151,7 +1147,7 @@ struct MixFxDisplay : TransparentWidget {
     void drawLayer(const DrawArgs& a, int layer) override {
         if (layer != 1) return;
         const float W = box.size.x, H = box.size.y;
-        pfScreen(a, W, H);
+        mixlook::nztGlass(a.vg, W, H);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(a.vg, font->handle);
@@ -1179,10 +1175,10 @@ struct MixFxDisplay : TransparentWidget {
         snprintf(buf, sizeof buf, "%d", sel);
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFontSize(a.vg, 6.f);
-        pfFill(a.vg, pfDim());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgText(a.vg, 4.f, yh, buf, NULL);
         nvgFontSize(a.vg, 8.f);
-        pfFill(a.vg, off ? pfDim() : pfTxt());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgText(a.vg, 4.f + 2.6f * u, yh, names[sel], NULL);
         for (int i = 0; i < 8; i++) {
             bool lit = !off && (i + 1) / 8.f <= std::sqrt(wet) + 1e-4f;
@@ -1191,19 +1187,15 @@ struct MixFxDisplay : TransparentWidget {
             pfFill(a.vg, lit ? (i > 5 ? nvgRGBA(255, 60, 40, 255) : ORG) : nvgRGBA(46, 29, 10, 255));
             nvgFill(a.vg);
         }
-        nvgBeginPath(a.vg);
-        oled::divider(a, 4.f, mm2px(oled::kRow), W - 4.f, mm2px(oled::kRow));
-        oled::divider(a, 4.f, H - mm2px(7.4f), W - 4.f, H - mm2px(7.4f));
-        pfDividerStroke(a);
 
         for (int i = 0; i < 4; i++) {
             float y = mm2px(oled::kRow + 2.6f + 3.9f * i);
             const char* nm = i < 3 ? pn[sel][i] : "RETURN";
             float v = i < 3 ? p[i] : ret;
-            NVGcolor c = off ? pfDim() : pfTxt();
+            NVGcolor c = mixlook::kNztSnow;
             nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             nvgFontSize(a.vg, 6.f);
-            pfFill(a.vg, pfDim());
+            pfFill(a.vg, mixlook::kNztSnow);
             nvgText(a.vg, 4.f, y, nm, NULL);
             bar(a, 12.5f * u, y - 1.f * u, W - 12.5f * u - 10.f * u, 2.f * u, v, off ? pfAcc(90) : pfAcc());
             if (i == 0 && (sel == 4 || sel == 5)) snprintf(buf, sizeof buf, "%dms", (int) (20.f + 1180.f * v * v));
@@ -1218,7 +1210,7 @@ struct MixFxDisplay : TransparentWidget {
         const float sy1 = H - mm2px(1.4f), sh = mm2px(4.6f), sx0 = 9.f * u, sw = (W - 4.f - sx0) / 6;
         nvgTextAlign(a.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFontSize(a.vg, 6.f);
-        pfFill(a.vg, pfDim());
+        pfFill(a.vg, mixlook::kNztSnow);
         nvgText(a.vg, 4.f, sy1 - sh * 0.5f, "SEND", NULL);
         for (int c = 0; c < 6; c++) {
             float x = sx0 + c * sw + 0.2f * u, w = sw - 0.4f * u;
@@ -1342,7 +1334,7 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
         app::PortWidget* pl = createInputCentered<SmallJack>(mm(x + MXL::JDX, MXL::LJ_Y), module, inL[c]);
         app::PortWidget* pr = createInputCentered<SmallJack>(mm(x + MXL::JDX, MXL::RJ_Y), module, inL[c] + 1);
         addInput(pl); addInput(pr);
-        addChild(PFSourceOled::createBelow(x, c + 1, pl, pr));
+        mixlook::fsAddScreen(this, PFSourceOled::createBelow(x, c + 1, pl, pr));
     }
 
     static const int mp[5] = {SynTHBloKMix24::MASTER_LVL_PARAM, SynTHBloKMix24::MASTER_WIDTH_PARAM, SynTHBloKMix24::MASTER_TILT_PARAM,
@@ -1357,7 +1349,7 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
     d->module = module;
     d->box.pos = mm2px(Vec(MXL::D1[0], MXL::D1[1]));
     d->box.size = mm2px(Vec(MXL::D1[2], MXL::D1[3]));
-    addChild(d);
+    mixlook::fsAddScreen(this, d);
 
     {
         mixFxKnob<NztGK_S>(this, module, MXL::FXC[0], MXL::FXC[1], 11.f, SynTHBloKMix24::OB_FX_SEL_PARAM)->snap = true;
@@ -1369,7 +1361,7 @@ SynTHBloKMix24Widget::SynTHBloKMix24Widget(SynTHBloKMix24* module) {
         fd->module = module;
         fd->box.pos = mm2px(Vec(MXL::D2[0], MXL::D2[1]));
         fd->box.size = mm2px(Vec(MXL::D2[2], MXL::D2[3]));
-        addChild(fd);
+        mixlook::fsAddScreen(this, fd);
     }
 
     pfOutPlate(this, MXL::FXJ_X[0] - 4.275f, 111.3f, MXL::FXJ_X[1] + 4.275f, 121.6f);

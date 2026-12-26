@@ -2,6 +2,9 @@
 #include "OledUi.hpp"
 #include "Pulse_dsp.hpp"
 #include "BoldFont.hpp"
+#include "NztSoftKey.hpp"
+#include <functional>
+#define NZT_SOFT_KEYS
 
 namespace {
 
@@ -388,10 +391,18 @@ inline void dividerStroke(const widget::Widget::DrawArgs& args) {
 }
 
 struct Cell : ::oled::Cell {
+    nztsoft::Key soft;
+    bool raised = false;
     void drawLayer(const DrawArgs& args, int layer) override {
         app::ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
+        if (raised) {
+            const bool jackOn = module && jack >= 0 && module->inputs[jack].isConnected();
+            if (keyTint) nztsoft::face(args.vg, this, soft, keyCol, on, label, fontSize, 0.28f, jackOn);
+            else nztsoft::plain(args.vg, this, soft, acc(), on, label, fontSize, jackOn);
+            return;
+        }
 
         if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize, module && jack >= 0 && module->inputs[jack].isConnected()); return; }
         float W = box.size.x, H = box.size.y;
@@ -433,20 +444,19 @@ struct PulseDisplay : TransparentWidget {
         if (layer != 1) return;
         NVGcontext* vg = args.vg;
         float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, 0.f, 0.f, W, H, 2.f);
+        nvgFillColorRaw(vg, nvgRGB(0x08, 0x08, 0x08));
+        nvgFill(vg);
         pulse::Params P = m ? m->P : pulse::Params();
         float hz = m ? m->shownHz : 38.f;
-        plText(vg, 4.f, 8.5f, 10.f, oled::amber(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, kModeNames[clamp(P.mode, 0, 2)]);
-        plText(vg, W - 4.f, 8.5f, 8.f, oled::amber(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, hzText(hz));
+        plText(vg, 4.f, 8.5f, 10.f, nvgRGB(0xe6, 0xe6, 0xe6), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, kModeNames[clamp(P.mode, 0, 2)]);
+        plText(vg, W - 4.f, 8.5f, 8.f, nvgRGB(0xe6, 0xe6, 0xe6), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, hzText(hz));
         std::string sub = string::f("SWEEP %+.1f st", P.sweepSt);
         if (P.flutter > 0.f) sub += string::f("  FLUTTER %d%%", (int) std::round(P.flutter * 100.f));
         if (m && m->channels > 1) sub += string::f("  %d VOICES", m->channels);
         if (m && m->preset >= 0) sub = std::string(pulse::presetName(m->preset)) + "  " + sub;
-        plText(vg, 4.f, 17.5f, 5.5f, oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, sub);
-        nvgBeginPath(vg);
-        oled::divider(args, 3.f, 22.f, W - 3.f, 22.f);
-        oled::divider(args, W * 0.42f, 25.f, W * 0.42f, H - 3.f);
-        oled::dividerStroke(args);
+        plText(vg, 4.f, 17.5f, 5.5f, nvgRGB(0xe6, 0xe6, 0xe6), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, sub);
 
         float x0 = 5.f, x1 = W * 0.42f - 4.f, top = 26.f, bot = H - 4.f, mid = (top + bot) * 0.5f, amp = (bot - top) * 0.45f;
         nvgBeginPath(vg);
@@ -455,7 +465,7 @@ struct PulseDisplay : TransparentWidget {
             float x = x0 + (x1 - x0) * p;
             if (i == 0) nvgMoveTo(vg, x, y); else nvgLineTo(vg, x, y);
         }
-        nvgStrokeColor(vg, oled::amber()); nvgStrokeWidth(vg, 1.1f); nvgStroke(vg);
+        nvgStrokeColor(vg, nvgRGB(0xe6, 0xe6, 0xe6)); nvgStrokeWidth(vg, 1.1f); nvgStroke(vg);
 
         float ps = pulse::wrap01(P.phaseDeg / 360.f);
         if (m && (P.mode == pulse::FREE || m->voices[0].stage != 0)) ps = pulse::wrap01(m->voices[0].ph);
@@ -476,7 +486,7 @@ struct PulseDisplay : TransparentWidget {
         for (int i = 1; i <= N; i++) nvgLineTo(vg, xa + (xd - xa) * i / N, eBot - eh * (1.f + (P.sus - 1.f) * pulse::curveShape(i / (float) N, P.curve)));
         nvgLineTo(vg, xs, eBot - eh * P.sus);
         for (int i = 1; i <= N; i++) nvgLineTo(vg, xs + (e1 - xs) * i / N, eBot - eh * P.sus * (1.f - pulse::curveShape(i / (float) N, P.curve)));
-        nvgStrokeColor(vg, P.mode == pulse::FREE ? oled::dim() : oled::amber()); nvgStrokeWidth(vg, 1.1f); nvgStroke(vg);
+        nvgStrokeColor(vg, P.mode == pulse::FREE ? oled::dim() : nvgRGB(0xe6, 0xe6, 0xe6)); nvgStrokeWidth(vg, 1.1f); nvgStroke(vg);
         if (m) {
             const pulse::Voice& v = m->voices[0];
             float px = -1.f;
@@ -490,7 +500,7 @@ struct PulseDisplay : TransparentWidget {
                 nvgFillColor(vg, oled::litFill()); nvgFill(vg);
             }
         }
-        if (P.mode == pulse::LOOP) plText(vg, e1, eTop + 2.f, 5.f, oled::dim(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, "LOOP");
+        if (P.mode == pulse::LOOP) plText(vg, e1, eTop + 2.f, 5.f, nvgRGB(0xe6, 0xe6, 0xe6), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, "LOOP");
     }
 };
 
@@ -504,27 +514,73 @@ static const char* KN[4][4] = {{"TUNE", "WAVE", "PHASE", "DRIVE/VCA"},
                                {"CUTOFF", "RES", "LP>BP", ""},
                                {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}};
 
+typedef SmallJack PTJack;
+struct PTRandBtn : app::ParamWidget {};
+template <class M>
+struct PTLoopArrow : app::ParamWidget {
+    float flash = 0.f;
+    int dir = 1;
+};
+#include "NztLook.hpp"
+#include "NztKnobLook.hpp"
+
 struct PulseRing : TransparentWidget {
     Module* module = NULL;
-    int param = 0;
-    float width = 1.8f;
-    void drawLayer(const DrawArgs& args, int layer) override {
-        if (layer != 1) return;
-        float v = module ? module->paramQuantities[param]->getScaledValue() : 0.5f;
-        float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f, rr = box.size.x * 0.5f - width * 0.8f;
-        float a0 = M_PI * 0.75f, a1 = M_PI * 2.25f;
+    int param = 0, ticks = 7;
+    float R = 13.6f, W = 1.6f, D = 22.f, low = 0.f;
+    void arc(NVGcontext* vg, float v, NVGcolor c) {
+        const float a0 = M_PI * 0.75f;
+        nvgBeginPath(vg);
+        nvgArc(vg, box.size.x * 0.5f, box.size.y * 0.5f, R, a0, a0 + float(M_PI) * 1.5f * v, NVG_CW);
+        nvgLineCap(vg, NVG_ROUND);
+        nvgStrokeWidth(vg, W);
+        nvgStrokeColorRaw(vg, c);
+        nvgStroke(vg);
+    }
+    void draw(const DrawArgs& args) override {
+        NztAccentOff none;
+        const float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f;
+        nvgSave(args.vg);
+        if (low > 0.f) nvgIntersectScissor(args.vg, 0.f, 0.f, box.size.x, cy + low);
         nvgBeginPath(args.vg);
-        nvgArc(args.vg, cx, cy, rr, a0, a1, NVG_CW);
-        nvgStrokeColor(args.vg, nvgRGBA(0xb4, 0xb4, 0xb4, 40));
-        nvgStrokeWidth(args.vg, width);
-        nvgStroke(args.vg);
-        if (v > 0.001f) {
+        nvgCircle(args.vg, cx, cy, R);
+        nvgFillColorRaw(args.vg, nvgRGBAf(0.04f, 0.04f, 0.04f, 0.75f));
+        nvgFill(args.vg);
+        dlShade(args.vg, cx + 0.5f, cy + D * 0.05f, D * 0.36f, R, 0.8f);
+        nvgRestore(args.vg);
+        nvgLineCap(args.vg, NVG_BUTT);
+        for (int i = 0; i < ticks; i++) {
+            if (i == ticks / 2) continue;
+            const float an = float(M_PI) * (0.75f + 1.5f * i / (ticks - 1)), r0 = R + W * 0.5f + 0.6f, r1 = r0 + 1.f;
             nvgBeginPath(args.vg);
-            nvgArc(args.vg, cx, cy, rr, a0, a0 + (a1 - a0) * v, NVG_CW);
-            nvgStrokeColor(args.vg, nvgRGB(0xff, 0x7a, 0x00));
-            nvgStrokeWidth(args.vg, width);
+            nvgMoveTo(args.vg, cx + r0 * std::cos(an), cy + r0 * std::sin(an));
+            nvgLineTo(args.vg, cx + r1 * std::cos(an), cy + r1 * std::sin(an));
+            nvgStrokeWidth(args.vg, 0.65f);
+            nvgStrokeColorRaw(args.vg, nvgRGBAf(0.84f, 0.84f, 0.84f, i == 0 || i == ticks - 1 ? 0.9f : 0.45f));
             nvgStroke(args.vg);
         }
+    }
+    void drawLayer(const DrawArgs& args, int layer) override {
+        if (layer != 1) return;
+        NztAccentOff none;
+        const float v = module ? clamp(module->paramQuantities[param]->getScaledValue(), 0.f, 1.f) : 0.5f;
+        arc(args.vg, 1.f, nvgRGB(0x3a, 0x24, 0x10));
+        if (v > 0.004f) arc(args.vg, v, nvgRGB(0xff, 0x7a, 0x00));
+    }
+};
+struct PulseKey : FsCap {
+    void drawLayer(const DrawArgs& args, int layer) override {
+        app::ParamWidget::drawLayer(args, layer);
+        if (layer != 1) return;
+        NztAccentOff none;
+        const bool on = lit();
+        ParamQuantity* pq = getParamQuantity();
+        const NVGcolor bright = keyTint ? nztsoft::hot(keyCol, 0.1f) : nvgRGB(0xff, 0x7a, 0x00);
+        cap.run(this, on ? 1.f : 0.f, !latch && setTo < 0 && pq && pq->getValue() > 0.5f);
+        cap.paint(args.vg, box.size, FsKey::off(keyTint ? keyCol : kFsGrey), bright);
+        const NVGcolor ink = on ? nztsoft::inkOn(keyTint ? keyCol : bright) : keyTint ? nztsoft::hot(keyCol, 0.2f) : nvgRGB(0xd6, 0xd6, 0xd6);
+        if (module && jack >= 0 && module->inputs[jack].isConnected()) nztsoft::dot(args.vg, box.size.x - 2.6f, 2.6f + cap.dip(), ink);
+        nztsoft::text(args.vg, box.size.x * 0.5f, box.size.y * 0.5f + cap.dip(), fontSize, ink, label);
     }
 };
 
@@ -533,7 +589,7 @@ struct PulseRing : TransparentWidget {
 
 struct PulseWidget : ModuleWidget {
     oled::Cell* cell(Pulse* module, int param, float x, float y, float w, const char* label, int setTo, bool latch) {
-        oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(x, y)), module, param);
+        PulseKey* c = createParam<PulseKey>(mm2px(Vec(x, y)), module, param);
         c->box.size = mm2px(Vec(w, oled::kCellH));
         c->module = module; c->label = label; c->setTo = setTo; c->latch = latch; c->fontSize = 6.f;
         addParam(c);
@@ -551,7 +607,7 @@ struct PulseWidget : ModuleWidget {
         d->m = module;
         d->box.pos = mm2px(Vec(5.f, 10.5f));
         d->box.size = mm2px(Vec(PW - 10.f, 18.f));
-        addChild(d);
+        fsAddScreen(this, d);
 
         float cw = (PW - 10.f - 3.f) / 4.f;
 
@@ -568,17 +624,26 @@ struct PulseWidget : ModuleWidget {
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 4; c++) {
                 if (K[r][c] < 0) continue;
-                float d = (r == 0 && c == 0) ? 12.f : 10.f;
-                PulseRing* ring = createWidget<PulseRing>(mm2px(Vec(KX[c] - d * 0.5f, KY[r] - d * 0.5f)));
-                ring->box.size = mm2px(Vec(d, d)); ring->module = module; ring->param = K[r][c];
+                const bool big = r == 0 && c == 0;
+                const Vec at = mm2px(Vec(KX[c], KY[r]));
+                float D;
+                if (big) { NztGK_M probe; D = probe.box.size.x; }
+                else { NztGK_S probe; D = probe.box.size.x; }
+                PulseRing* ring = new PulseRing;
+                ring->D = D; ring->R = big ? 16.2f : 13.6f; ring->W = 1.6f; ring->low = big ? mm2px(4.85f) : 0.f;
+                ring->box.size = Vec(2.f * ring->R + 10.f, 2.f * ring->R + 10.f);
+                ring->box.pos = at.minus(ring->box.size.div(2.f));
+                ring->module = module; ring->param = K[r][c];
                 addChild(ring);
-                if (r == 0 && c == 0) addParam(createParamCentered<NztGK_M>(mm2px(Vec(KX[c], KY[r])), module, K[r][c]));
-                else addParam(createParamCentered<NztGK_S>(mm2px(Vec(KX[c], KY[r])), module, K[r][c]));
+                DLKnob* n = createParamCentered<DLKnob>(at, module, K[r][c]);
+                n->dress(big, D, 0.5f);
+                n->box.pos = at.minus(n->box.size.div(2.f));
+                addParam(n);
             }
 
-        float sw = 14.f, sx = KX[3] - sw * 0.5f;
-        cell(module, Pulse::LFOUNI_PARAM, sx, KY[2] - 5.3f, sw, "LFO UNI", -1, true);
-        cell(module, Pulse::ROLLOFF_PARAM, sx, KY[2] + 0.4f, sw, "30 HZ HP", -1, true);
+        float sw = 9.82f, sx = KX[3] - sw * 0.5f;
+        cell(module, Pulse::LFOUNI_PARAM, sx, KY[2] - 5.3f, sw, "LFO UNI", -1, true)->fontSize = 5.6f;
+        cell(module, Pulse::ROLLOFF_PARAM, sx, KY[2] + 0.4f, sw, "30 HZ HP", -1, true)->fontSize = 5.6f;
 
         float ew = (PW - 10.f - 2.f) / 3.f;
         const char* cn[3] = {"EXP", "LIN", "LOG"};

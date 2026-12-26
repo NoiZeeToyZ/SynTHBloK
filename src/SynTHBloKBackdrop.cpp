@@ -18,6 +18,23 @@
 #include <stb_image_write.h>
 #include "DreamEngine.hpp"
 #include "BoldFont.hpp"
+#include "NztSoftKey.hpp"
+#include "MixLook.hpp"
+#include <regex>
+#include <fstream>
+#include <sstream>
+namespace {
+namespace mixlook {
+#include "NztKnobLook.hpp"
+}
+using mixlook::FsKey;
+using mixlook::FsWell;
+using mixlook::DLRing;
+using mixlook::DLKnob;
+using mixlook::fsHole;
+using mixlook::kFsGrey;
+}
+#define NZT_SOFT_KEYS
 extern Model* modelSynTHBloKDreamLab;
 
 namespace {
@@ -2604,30 +2621,51 @@ struct BackdropOled : widget::OpaqueWidget {
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (font) {
             nvgFontFaceId(vg, font->handle); nvgFontSize(vg, 4.6f); nvgTextLetterSpacing(vg, 0.4f);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP); nvgFillColor(vg, nvgRGBA(0xd6, 0xd6, 0xd6, 200));
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP); nvgFillColor(vg, nvgRGB(0xe6, 0xe6, 0xe6));
             nvgText(vg, x + 2.f, y + 1.5f, "LIVE PREVIEW", NULL);
         }
     }
     void draw(const DrawArgs& args) override {
         NztKeepDark nztKeepDark;
         nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0, 0, box.size.x, box.size.y, 1.5f);
-        nvgFillColor(args.vg, nvgRGB(0x0f, 0x0f, 0x10));
+        nvgRoundedRect(args.vg, 0, 0, box.size.x, box.size.y, 2.f);
+        nvgFillColorRaw(args.vg, nvgRGB(0x08, 0x08, 0x08));
         nvgFill(args.vg);
     }
 
+    static int catTone(int i, int n) {
+        static const int five[5] = {0, 1, 3, 4, 5}, three[3] = {0, 3, 5};
+        return n <= 3 ? three[clamp(i, 0, 2)] : n == 5 ? five[clamp(i, 0, 4)] : clamp(i, 0, 7);
+    }
+    void toneKey(NVGcontext* vg, math::Rect r, const std::string& t, int tone, bool on, bool hot, float size, float radius = 0.f, bool item = false) {
+        NztAccentOff off;
+        const NVGcolor col = nztBankCol(tone), grey = nvgRGB(0x2e, 0x2e, 0x30);
+        if (on && !item) {
+            nvgSave(vg);
+            nvgTranslate(vg, r.pos.x, r.pos.y);
+            nztPadGlow(vg, r.size, col);
+            nvgRestore(vg);
+        }
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, r.pos.x, r.pos.y, r.size.x, r.size.y, 0.f);
+        nvgFillColor(vg, on ? nztsoft::hot(col, 0.18f) : nvgLerpRGBA(grey, col, (item ? 0.14f : 0.28f) + (hot ? 0.08f : 0.f)));
+        nvgFill(vg);
+        keyText(vg, r, t, on, size, on ? nztsoft::inkOn(col) : item ? nvgLerpRGBA(nztBankInk(tone), nvgRGB(0xb0, 0xb0, 0xb0), 0.45f) : nztBankInk(tone));
+    }
     void keyBox(NVGcontext* vg, math::Rect r, bool on, bool hot, float radius = 0.f) {
         nvgBeginPath(vg);
         if (radius > 0.f) nvgRoundedRect(vg, r.pos.x, r.pos.y, r.size.x, r.size.y, radius); else nvgRect(vg, r.pos.x, r.pos.y, r.size.x, r.size.y);
         nvgFillColor(vg, on ? oled::shift(nvgRGB(0xff, 0x7a, 0x00)) : hot ? nvgRGB(0x36, 0x36, 0x3a) : nvgRGB(0x2a, 0x2a, 0x2d)); nvgFill(vg);
     }
-    void keyText(NVGcontext* vg, math::Rect r, const std::string& t, bool on, float size) {
+    void keyText(NVGcontext* vg, math::Rect r, const std::string& t, bool on, float size) { keyText(vg, r, t, on, size, on ? nvgRGB(0x14, 0x0a, 0x02) : nvgRGB(0xd6, 0xd6, 0xd6)); }
+    void keyText(NVGcontext* vg, math::Rect r, const std::string& t, bool on, float size, NVGcolor ink) {
+        (void) on;
         nvgFontSize(vg, size); nvgTextLetterSpacing(vg, 0.15f);
         float bw = nvgTextBounds(vg, 0, 0, t.c_str(), NULL, NULL);
         if (bw > r.size.x - 2.f) { nvgFontSize(vg, size * 0.82f); nvgTextLetterSpacing(vg, 0.f); }
         nvgSave(vg); nvgIntersectScissor(vg, r.pos.x + 0.5f, r.pos.y, r.size.x - 1.f, r.size.y);
         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        nvgFillColor(vg, on ? nvgRGB(0x14, 0x0a, 0x02) : nvgRGB(0xd6, 0xd6, 0xd6));
+        nvgFillColor(vg, ink);
         nvgText(vg, r.pos.x + r.size.x * 0.5f, r.pos.y + r.size.y * 0.5f + 0.3f, t.c_str(), NULL);
         nvgRestore(vg);
     }
@@ -2643,7 +2681,7 @@ struct BackdropOled : widget::OpaqueWidget {
         static const char* const tabs[kPages] = {"LOOK", "CASE", "SIDES"};
         for (int k = 0; k < kPages; k++) {
             math::Rect r = tabRect(k);
-            keyBox(vg, r, k == page, k == hoverTab, kTabR);
+            static const int tabTone[3] = {0, 1, 3};
             if (k == kNamePage) {
                 bool mine = !module || gOwner == owner;
                 float cx = r.pos.x + r.size.x * 0.5f, cy = r.pos.y + r.size.y * 0.3f;
@@ -2653,17 +2691,15 @@ struct BackdropOled : widget::OpaqueWidget {
                 nvgBeginPath(vg); nvgCircle(vg, cx, cy, 1.5f); nvgFillColor(vg, lc); nvgFill(vg);
                 r.pos.y += r.size.y * 0.25f;
             }
-            keyText(vg, r, tabs[k], k == page, 6.6f);
+            toneKey(vg, r, tabs[k], tabTone[k], k == page, k == hoverTab, 6.6f, kTabR);
         }
         {
             math::Rect r = tabRect(kPages);
-            keyBox(vg, r, false, hoverTab == kPages, kTabR);
-            keyText(vg, r, "COLLAPSE", false, 5.6f);
+            toneKey(vg, r, "COLLAPSE", 5, false, hoverTab == kPages, 5.6f, kTabR);
         }
         {
             math::Rect r = dreamRect();
-            keyBox(vg, r, false, hoverDream, kTabR);
-            keyText(vg, r, "DREAM", false, 6.6f);
+            toneKey(vg, r, "DREAM", 7, false, hoverDream, 6.6f, kTabR);
         }
         drawPreview(vg, kPad + kPrevH + kTabGap, tabH() + 3.f, W - 2.f * kPad - kPrevH - kTabGap, kPrevH);
 
@@ -2672,8 +2708,7 @@ struct BackdropOled : widget::OpaqueWidget {
         for (size_t i = 0; i < cs.size(); i++) {
             bool on = catIsAction((int) i) ? (int) i == mc : (int) i == cat[page];
             if (page == 2 && !catIsAction((int) i) && (int) i == cat[page]) on = true;
-            keyBox(vg, cr[i], on, (int) i == hoverCat);
-            keyText(vg, cr[i], cs[i], on, 5.6f);
+            toneKey(vg, cr[i], cs[i], catTone((int) i, (int) cs.size()), on, (int) i == hoverCat, 5.6f);
         }
         if (page == 2 && cat[2] >= (int) cs.size()) cat[2] = (int) cs.size() > 3 ? 3 : 0;
 
@@ -2683,15 +2718,16 @@ struct BackdropOled : widget::OpaqueWidget {
             std::string cur;
             for (const Item& it : g.items) if (it.on && !it.label.empty()) { cur = it.label; break; }
             nvgFontSize(vg, 5.2f); nvgTextLetterSpacing(vg, 0.4f); nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-            nvgFillColor(vg, nvgRGB(0x9a, 0x9a, 0x9a));
+            nvgFillColor(vg, nvgRGB(0xe6, 0xe6, 0xe6));
             nvgText(vg, kPad + 1.f, catY() + kCatH + 4.5f, (std::string("\xe2\x96\xbe ") + what + (cur.empty() ? "" : "  \xc2\xb7  " + cur)).c_str(), NULL);
         }
         if (page == 2 && g.items.empty()) {
-            nvgFontSize(vg, 5.6f); nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE); nvgFillColor(vg, nvgRGB(0x9a, 0x9a, 0x9a));
+            nvgFontSize(vg, 5.6f); nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE); nvgFillColor(vg, nvgRGB(0xe6, 0xe6, 0xe6));
             nvgText(vg, W * 0.5f, gridY() + 20.f, mc == 0 ? "PICK PANELS OR EARS" : "PICK A KEY ABOVE", NULL);
         }
 
         int n = pageCount(g), cp = curPage(g), pp = perPage(g);
+        const int tone = catTone(cat[page], (int) cs.size());
         for (int i = 0; i < pp && cp * pp + i < (int) g.items.size(); i++) {
             const Item& it = g.items[cp * pp + i];
             math::Rect r = keyRect(g, i);
@@ -2720,16 +2756,14 @@ struct BackdropOled : widget::OpaqueWidget {
                 nvgStrokeColor(vg, it.on ? nvgRGB(0xf0, 0xf0, 0xf0) : nvgRGBA(0xb4, 0xb4, 0xb4, hot ? 200 : 60)); nvgStrokeWidth(vg, it.on ? 1.6f : 0.6f); nvgStroke(vg);
                 continue;
             }
-            keyBox(vg, r, it.on, hot);
-            keyText(vg, r, it.label, it.on, 5.4f);
+            toneKey(vg, r, it.label, tone, it.on, hot, 5.4f, 0.f, true);
         }
 
         if (n > 1) {
             std::vector<math::Rect> pr = pagerRects(n);
             for (int i = 0; i < (int) pr.size(); i++) {
                 bool on = i >= 1 && i <= n && i - 1 == cp;
-                keyBox(vg, pr[i], on, i == hoverPg);
-                keyText(vg, pr[i], i == 0 ? "\xe2\x80\xb9" : i == n + 1 ? "\xe2\x80\xba" : string::f("%d", i), on, 6.f);
+                toneKey(vg, pr[i], i == 0 ? "\xe2\x80\xb9" : i == n + 1 ? "\xe2\x80\xba" : string::f("%d", i), tone, on, i == hoverPg, 6.f);
             }
         }
         else if (module && gOwner && gOwner != owner) {
@@ -2942,6 +2976,9 @@ struct SynTHBloKBackdropWidget : ModuleWidget {
         om->box.size = mm2px(Vec(49.76f, 107.8f));
         om->owner = this;
         om->onCollapse = [=]() { setCollapsed(true); };
+        well = new FsWell;
+        well->box = om->box;
+        addChild(well);
         addChild(om);
         oled = om;
 
@@ -2954,7 +2991,7 @@ struct SynTHBloKBackdropWidget : ModuleWidget {
         fold(false);
     }
 
-    BackdropFace* face = NULL; BackdropExpand* expand = NULL; BackdropOled* oled = NULL; NameOled* nameField = NULL;
+    BackdropFace* face = NULL; BackdropExpand* expand = NULL; BackdropOled* oled = NULL; FsWell* well = NULL; NameOled* nameField = NULL;
     P2Title* title = NULL;
     widget::Widget* screws[4] = {};
     widget::Widget* nztFoot = NULL;
@@ -3028,6 +3065,7 @@ struct SynTHBloKBackdropWidget : ModuleWidget {
         }
         if (getPanel()) getPanel()->visible = !c;
         if (oled) oled->visible = !c;
+        if (well) well->visible = !c;
         if (nameField && c) nameField->visible = false;
         if (face) { face->visible = c; face->box.size = box.size; }
         if (title) title->box.size.x = w;
@@ -3404,7 +3442,7 @@ struct SynTHBloKDreamLabWidget : ModuleWidget {
         for (int i = 0; i < M::NUM_IN; i++) {
             app::PortWidget* pw = createInputCentered<SmallJack>(Vec(DreamLab::cvJackX(), DreamLab::cvRowY(i)), module, i);
             addInput(pw); jacksTrims.push_back(pw);
-            if (i >= 2) { app::ParamWidget* tw = createParamCentered<NztGK_T>(Vec(DreamLab::cvTrimX(), DreamLab::cvRowY(i)), module, i - 2); addParam(tw); jacksTrims.push_back(tw); }
+            if (i >= 2) { const Vec at(DreamLab::cvTrimX(), DreamLab::cvRowY(i)); DLRing* tr = DLRing::create(at, module, i - 2, false, 0.71f, 0.5f); addChild(tr); jacksTrims.push_back(tr); DLKnob* tw = createParamCentered<DLKnob>(at, module, i - 2); tw->dress(false, 17.86f * 0.71f, 0.5f); tw->box.pos = at.minus(tw->box.size.div(2.f)); addParam(tw); jacksTrims.push_back(tw); }
         }
 
         for (int k = 0; k < 4; k++) { screws[k] = createWidget<SocketScrew>(Vec(k & 1 ? box.size.x - 2 * RACK_GRID_WIDTH : RACK_GRID_WIDTH, k < 2 ? 0.f : RACK_GRID_HEIGHT - RACK_GRID_WIDTH)); addChild(screws[k]); }

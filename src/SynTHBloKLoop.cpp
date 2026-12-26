@@ -9,6 +9,8 @@
 #include "GridPort.hpp"
 #include "SongPlay.hpp"
 #include "SongLink.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -74,6 +76,8 @@ struct SynTHBloKLoop : Module, songlink::Member {
 
     EchoLooper loop[kTracks];
     bool stereo[kTracks] = {};
+    bool uStereo[kTracks] = {};
+    int swapsSeen[kTracks] = {};
     int prevSt[kTracks] = {};
     float gainSm[kTracks], levelSm[kTracks], muteSm[kTracks], inPk[kTracks] = {}, outPk[kTracks] = {}, playPk[kTracks] = {};
 
@@ -183,7 +187,7 @@ struct SynTHBloKLoop : Module, songlink::Member {
         }
         static const char* const kTrigName[5] = {"Record / replace", "Play / stop", "Play once", "Undo / redo", "Clear"};
         for (int i = 0; i < 5; i++)
-            configInput(REC_INPUT + i, string::f("%s trigger (mono: the selected track; poly: channel n = track n)", kTrigName[i]));
+            configInput(REC_INPUT + i, string::f(i < 2 ? "%s, all 8 tracks (trigger; poly: channel n = track n)" : "%s trigger (mono: the selected track; poly: channel n = track n)", kTrigName[i]));
         for (int id : {SEL_PARAM, COUNTIN_PARAM, TEMPO_PARAM}) getParamQuantity(id)->randomizeEnabled = false;
         for (int t = 0; t < kTracks; t++) {
             getParamQuantity(LEN_PARAM + t)->randomizeEnabled = false;
@@ -427,6 +431,7 @@ struct SynTHBloKLoop : Module, songlink::Member {
 
                 if (starting && !cancel && lp.len > 0 && lp.st != EchoLooper::EMPTY) {
                     replacing[t] = lp.st != EchoLooper::STOP;
+                    lp.resumeOld = replacing[t];
                     lp.st = EchoLooper::STOP;
                 }
 
@@ -444,7 +449,7 @@ struct SynTHBloKLoop : Module, songlink::Member {
             }
             case 1: lp.press(EchoLooper::B_PLAY); break;
             case 2: lp.press(EchoLooper::B_ONCE); break;
-            case 3: lp.undo(); break;
+            case 3: lp.undo(); pend[t] = -1; if (!lp.playing()) lastSlice[t] = -1; chopAnchor(t); break;
             case 4: lp.clear(); stereo[t] = false; pend[t] = -1; break;
         }
     }
@@ -937,11 +942,26 @@ struct SynTHBloKLoop : Module, songlink::Member {
 
         const int s = sel();
         EchoLooper& L = loop[s];
+        auto playAll = [&]() {
+            bool allOn = allPlaying();
+            for (int t = 0; t < kTracks; t++) {
+                const EchoLooper& lp = loop[t];
+                if (lp.len <= 0 || lp.st == EchoLooper::REC || lp.st == EchoLooper::DUB) continue;
+                if (allOn ? lp.playing() && lp.arm != EchoLooper::A_STOP
+                          : lp.st != EchoLooper::PLAY && lp.arm != EchoLooper::A_PLAY) act(t, 1);
+            }
+        };
         for (int b = 0; b < 5; b++) {
             if (edge(b, REC_PARAM + b)) act(s, b);
             Input& in = inputs[REC_INPUT + b];
             int ch = in.getChannels();
-            if (ch == 1) { if (trig[b][s].process(in.getVoltage(), 0.1f, 1.f)) act(s, b); }
+            if (ch == 1 && b < 2) {
+                if (trig[b][0].process(in.getVoltage(), 0.1f, 1.f)) {
+                    if (b == 1) playAll();
+                    else for (int t = 0; t < kTracks; t++) act(t, 0);
+                }
+            }
+            else if (ch == 1) { if (trig[b][s].process(in.getVoltage(), 0.1f, 1.f)) act(s, b); }
             else for (int t = 0; t < std::min(ch, kTracks); t++)
                 if (trig[b][t].process(in.getVoltage(t), 0.1f, 1.f)) act(t, b);
         }
@@ -950,15 +970,7 @@ struct SynTHBloKLoop : Module, songlink::Member {
 
         if (edge(6, CLEAR_ALL_PARAM)) for (int t = 0; t < kTracks; t++) act(t, 4);
 
-        if (edge(7, PLAY_ALL_PARAM)) {
-            bool allOn = allPlaying();
-            for (int t = 0; t < kTracks; t++) {
-                const EchoLooper& lp = loop[t];
-                if (lp.len <= 0 || lp.st == EchoLooper::REC || lp.st == EchoLooper::DUB) continue;
-                if (allOn ? lp.playing() && lp.arm != EchoLooper::A_STOP
-                          : lp.st != EchoLooper::PLAY && lp.arm != EchoLooper::A_PLAY) act(t, 1);
-            }
-        }
+        if (edge(7, PLAY_ALL_PARAM)) playAll();
         int rq = sceneReq.exchange(-1);
         if (rq >= 0 && rq < 8) recallScene(rq);
 
@@ -1002,7 +1014,8 @@ struct SynTHBloKLoop : Module, songlink::Member {
             if (chopped[t]) { int Lc = playLen(t); ghost[t] = Lc > 0 ? (ghost[t] + 1) % Lc : 0; }
             else ghost[t] = lp.pos;
 
-            if (lp.st == EchoLooper::REC && prevSt[t] != EchoLooper::REC) { stereo[t] = ch > 1; replacing[t] = false; }
+            if (lp.st == EchoLooper::REC && prevSt[t] != EchoLooper::REC) { uStereo[t] = stereo[t]; stereo[t] = ch > 1; replacing[t] = false; }
+            if (lp.swaps != swapsSeen[t]) { swapsSeen[t] = lp.swaps; std::swap(stereo[t], uStereo[t]); }
             if ((lp.st == EchoLooper::REC || lp.st == EchoLooper::DUB) && ch > 1) stereo[t] = true;
             if (lp.st == EchoLooper::EMPTY) stereo[t] = false;
 
@@ -1020,6 +1033,7 @@ struct SynTHBloKLoop : Module, songlink::Member {
             if ((wasRec && lp.st != EchoLooper::REC && lp.st != EchoLooper::DUB)
                 || (lp.st == EchoLooper::EMPTY && prevSt[t] != EchoLooper::EMPTY)) takeGen[t]++;
             if (lp.st == EchoLooper::EMPTY && prevSt[t] != EchoLooper::EMPTY) gateOff[t] = accent[t] = 0;
+            if (autoMon && wasRec && lp.st == EchoLooper::EMPTY) takeClosed = true;
             if (wasRec && lp.st != EchoLooper::REC && lp.st != EchoLooper::DUB && lp.len > 0) doneMon[t] = true;
             if ((lp.st == EchoLooper::REC || lp.st == EchoLooper::DUB) && !wasRec) doneMon[t] = false;
             prevSt[t] = lp.st;
@@ -1201,6 +1215,23 @@ struct SynTHBloKLoop : Module, songlink::Member {
 typedef SynTHBloKLoop LP;
 
 #include "PolishTheme.hpp"
+#include "NztLook.hpp"
+#include "NztWordKey.hpp"
+#include "NztKnobLook.hpp"
+static void lpKey(NVGcontext* vg, widget::Widget* w, FsKey& k, NVGcolor off, NVGcolor lit, bool on, NVGcolor ink, const char* label, float size, bool down, bool jackOn = false) {
+    NztAccentOff none;
+    k.run(w, on ? 1.f : 0.f, down);
+    k.paint(vg, w->box.size, off, lit);
+    if (jackOn) nztsoft::dot(vg, w->box.size.x - 2.6f, 2.6f + k.dip(), ink);
+    nztsoft::text(vg, w->box.size.x * 0.5f, w->box.size.y * 0.5f + k.dip(), size, ink, label);
+}
+static void lpPlain(NVGcontext* vg, widget::Widget* w, FsKey& k, bool on, const char* label, float size, bool down) {
+    const NVGcolor org = nvgRGB(0xff, 0x7a, 0x00);
+    lpKey(vg, w, k, FsKey::off(kFsGrey), org, on, on ? nztsoft::inkOn(org) : nvgRGB(0xd6, 0xd6, 0xd6), label, size, down);
+}
+static void lpTint(NVGcontext* vg, widget::Widget* w, FsKey& k, NVGcolor col, bool on, const char* label, float size, bool down, bool jackOn = false) {
+    lpKey(vg, w, k, FsKey::off(col), nztsoft::hot(col, 0.1f), on, on ? nztsoft::inkOn(col) : nztsoft::hot(col, 0.15f), label, size, down, jackOn);
+}
 static const NVGcolor kPlLab = nvgRGB(0xbb, 0xbb, 0xbb);
 static const NVGcolor kPlDark = nvgRGB(0x10, 0x10, 0x10);
 static const NVGcolor kPlMini = nvgRGB(0x45, 0x45, 0x4a);
@@ -1214,12 +1245,14 @@ float previewPeak(int t, int c) {
 }
 
 struct LTrackBtn : app::ParamWidget {
+    FsKey soft;
     LP* mod = NULL;
     int t = 0;
     void draw(const DrawArgs& args) override {
         NztFireMode fireMode;
         char lab[2] = {(char)('1' + t), 0};
-        nztBankButton(args, box.size, t, mod ? mod->sel() == t : t == 0, lab, 11.f);
+        ParamQuantity* pq = getParamQuantity();
+        fsBankKey(args.vg, this, soft, t, mod ? mod->sel() == t : t == 0, lab, 11.f, pq && pq->getValue() > 0.5f);
         ParamWidget::draw(args);
     }
     void onButton(const ButtonEvent& e) override {
@@ -1234,8 +1267,10 @@ struct LTrackBtn : app::ParamWidget {
 };
 
 struct LPad : app::ParamWidget {
+    FsKey soft;
     LP* mod = NULL;
     int r = 0, c = 0;
+    NVGcolor shown = kRecRed;
     void draw(const DrawArgs& args) override {
         NztAccentOff fireOff; const int fireP = clamp(r, 0, 7);
         const NVGcolor kIdle = nvgLerpRGBA(oled::idle(), nztBankCol(fireP), 0.16f);
@@ -1264,15 +1299,16 @@ struct LPad : app::ParamWidget {
         else if (has && off) fill = head ? oled::tRGB(0x44, 0x44, 0x44) : kIdle;
         else if (head) fill = nvgLerpRGBA(onCol, nvgRGB(0xff, 0xff, 0xff), 0.35f);
         else if (has) fill = nvgLerpRGBA(kIdle, onCol, 0.45f);
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
-        nvgFillColor(args.vg, fill);
-        nvgFill(args.vg);
+        const bool strong = rec || head;
+        ParamQuantity* pq = getParamQuantity();
+        soft.run(this, strong ? 1.f : 0.f, pq && pq->getValue() > 0.5f);
+        if (strong) shown = fill;
+        soft.paint(args.vg, box.size, strong ? (has ? nvgLerpRGBA(kIdle, onCol, 0.45f) : kIdle) : fill, shown);
         (void) sel;
         if (has && acc && !rec) {
             float m = box.size.x * 0.3f;
             nvgBeginPath(args.vg);
-            nvgRoundedRect(args.vg, m, m, box.size.x - 2.f * m, box.size.y - 2.f * m, 0.8f);
+            nvgRoundedRect(args.vg, m, m + soft.dip(), box.size.x - 2.f * m, box.size.y - 2.f * m, 0.8f);
             nvgFillColor(args.vg, nvgLerpRGBA(onCol, nvgRGB(0xff, 0xf4, 0xd0), 0.75f));
             nvgFill(args.vg);
         }
@@ -1313,21 +1349,13 @@ void randMenu(LP* m, int s) {
 }
 
 struct LRandBtn : app::ParamWidget {
+    FsKey soft;
     LP* mod = NULL;
     void draw(const DrawArgs& args) override {
         NztFireMode fireMode;
         bool on = mod ? mod->randAll : false;
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.4f);
-        nvgFillColor(args.vg, on ? oled::acc() : oled::idle());
-        nvgFill(args.vg);
-        std::shared_ptr<window::Font> font = APP->window->uiFont;
-        if (!font) return;
-        nvgFontFaceId(args.vg, font->handle);
-        nvgFontSize(args.vg, 7.f);
-        nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, on ? kPlDark : kPlLab);
-        nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, "RAND", NULL);
+        ParamQuantity* pq = getParamQuantity();
+        lpPlain(args.vg, this, soft, on, "RAND", 7.f, pq && pq->getValue() > 0.5f);
         ParamWidget::draw(args);
     }
     void onButton(const ButtonEvent& e) override {
@@ -1350,16 +1378,16 @@ void chopSet(LP* m, int n) { if (m) m->params[LP::CHOP_PARAM].setValue((float)cl
 void stepChop(LP* m, int d) { chopSet(m, chopGet(m) + d); }
 
 struct LArrowBtn : app::ParamWidget {
+    FsKey soft;
     LP* mod = NULL;
     bool up = true;
     void draw(const DrawArgs& args) override {
         NztFireMode fireMode;
         float W = box.size.x, H = box.size.y;
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.4f);
-        nvgFillColor(args.vg, oled::offFill());
-        nvgFill(args.vg);
-        float cx = W * 0.5f, cy = H * 0.5f, s = std::min(W, H) * 0.28f;
+        ParamQuantity* pq = getParamQuantity();
+        soft.run(this, 0.f, pq && pq->getValue() > 0.5f);
+        soft.paint(args.vg, box.size, FsKey::off(kFsGrey), oled::litFill());
+        float cx = W * 0.5f, cy = H * 0.5f + soft.dip(), s = std::min(W, H) * 0.28f;
         nvgBeginPath(args.vg);
         if (up) { nvgMoveTo(args.vg, cx - s, cy + s * 0.7f); nvgLineTo(args.vg, cx + s, cy + s * 0.7f); nvgLineTo(args.vg, cx, cy - s * 0.8f); }
         else { nvgMoveTo(args.vg, cx - s, cy - s * 0.7f); nvgLineTo(args.vg, cx + s, cy - s * 0.7f); nvgLineTo(args.vg, cx, cy + s * 0.8f); }
@@ -1387,7 +1415,7 @@ struct LChopDisplay : OpaqueWidget {
         NztFireMode fireMode;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
+        nztGlass(args.vg, W, H);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(args.vg, font->handle);
@@ -1397,7 +1425,7 @@ struct LChopDisplay : OpaqueWidget {
         else snprintf(txt, sizeof txt, "%d/8", n);
         nvgFontSize(args.vg, 5.f);
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
-        nvgFillColor(args.vg, oled::dim());
+        nvgFillColorRaw(args.vg, kNztSnow);
         nvgText(args.vg, W * 0.5f, 2.f, "CHOP", NULL);
         nvgFontSize(args.vg, n >= 8 ? 7.f : 9.f);
         nvgFillColor(args.vg, n >= 8 ? oled::amber() : oled::litFill());
@@ -1432,23 +1460,15 @@ struct LChopDisplay : OpaqueWidget {
 };
 
 struct LInBtn : app::ParamWidget {
+    FsKey soft;
     LP* mod = NULL;
     int param = 0;
     bool mute = false;
     void draw(const DrawArgs& args) override {
         NztFireMode fireMode;
         bool on = mod ? (mod->params[param].getValue() > 0.5f) != mute : mute;
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.4f);
-        nvgFillColor(args.vg, on ? oled::acc() : oled::idle());
-        nvgFill(args.vg);
-        std::shared_ptr<window::Font> font = APP->window->uiFont;
-        if (!font) return;
-        nvgFontFaceId(args.vg, font->handle);
-        nvgFontSize(args.vg, 6.f);
-        nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, on ? kPlDark : kPlLab);
-        nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, mute ? "MON" : "LVL", NULL);
+        ParamQuantity* pq = getParamQuantity();
+        lpPlain(args.vg, this, soft, on, mute ? "MON" : "LVL", 6.f, pq && pq->getValue() > 0.5f);
         ParamWidget::draw(args);
     }
     void onButton(const ButtonEvent& e) override {
@@ -1490,13 +1510,14 @@ struct LMonLed : TransparentWidget {
 };
 
 struct LMuteBtn : app::ParamWidget {
+    FsKey soft;
     LP* mod = NULL;
     int t = 0;
     void draw(const DrawArgs& args) override {
         NztFireMode fireMode;
         bool on = mod ? mod->params[LP::MUTE_PARAM + t].getValue() > 0.5f : false;
 
-        nztColourKey(args, box.size, nvgRGB(0xd8, 0x2a, 0x1e), on, "MUTE", 5.5f, false, 0.22f);
+        lpTint(args.vg, this, soft, nvgRGB(0xd8, 0x2a, 0x1e), on, "MUTE", 5.5f, false);
         ParamWidget::draw(args);
     }
     void onButton(const ButtonEvent& e) override {
@@ -1537,14 +1558,11 @@ struct LGainStrip : app::ParamWidget {
     NVGcolor colour() { return oled::acc(); }
     void draw(const DrawArgs& args) override {
         NztFireMode fireMode;
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.6f);
-        nvgFillColorRaw(args.vg, oled::tRGB(0x14, 0x14, 0x14));
-        nvgFill(args.vg);
+        fsStrip(args, box.size, 0.f);
         NVGcolor col = colour();
-        float h = (box.size.y - 3.f) * get();
+        float h = (box.size.y - 4.f) * get();
         nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 1.5f, box.size.y - 1.5f - h, box.size.x - 3.f, h, 1.f);
+        nvgRoundedRect(args.vg, 2.f, box.size.y - 2.f - h, box.size.x - 4.f, h, 0.9f);
         nztFireAlong(args.vg, box.size.y - 1.5f, 1.5f, true, 1.5f, box.size.x - 1.5f, 240, 0.05f, 0.75f); (void) col;
     }
     void drawLayer(const DrawArgs& args, int layer) override {
@@ -1552,7 +1570,7 @@ struct LGainStrip : app::ParamWidget {
         ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
 
-        levelWash(args, 1.5f, 1.5f, box.size.x - 3.f, box.size.y - 3.f, lmodule ? lmodule->stripPk(t) : 0.2f + 0.08f * t, colour());
+        levelWash(args, 2.f, 2.f, box.size.x - 4.f, box.size.y - 4.f, lmodule ? lmodule->stripPk(t) : 0.2f + 0.08f * t, colour());
     }
     void onButton(const ButtonEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT && e.action == GLFW_PRESS) {
@@ -1629,16 +1647,15 @@ namespace ls {
 const float kPad = 2.f, kCG = 1.f, kGap = 0.9f;
 const float kHeadH = 7.f;
 const float yInfo = kHeadH;
-const float yLanes = yInfo + oled::kRow + 0.4f;
-const float kLaneH = 5.2f + (oled::kCellH + kGap) / kTracks;
-const float yScene = yLanes + kTracks * kLaneH + 0.6f;
-
-const float kInfoCellH = 3.8f, xCount = 26.5f, kCountW = 12.f, kLenW = 10.8f;
-const float yTiles = yScene + oled::kCellH + 1.2f;
-const float kTileH = 8.f;
-const float yTrans = yTiles + 2.f * kTileH + 2.f * kGap;
-const float kTransH = 2.f * oled::kCellH + kGap;
-const float kH = yTrans + kTransH + 0.6f;
+const float kInfoCellH = 4.4f, kCountW = 14.f;
+const float yLen = yInfo + oled::kRow + 0.9f;
+const float yLanes = yLen + kInfoCellH + 0.8f;
+const float kH = 111.6f, kTransH = 2.f * oled::kCellH + kGap;
+const float yTrans = kH - kPad - kTransH;
+const float kTileH = 9.f;
+const float yTiles = yTrans - 2.f * kTileH - 2.f * kGap;
+const float yScene = yTiles - 1.2f - oled::kCellH;
+const float kLaneH = (yScene - 0.6f - yLanes) / kTracks;
 }
 
 NVGcolor trackCol(int t, int a = 255) { return nztBankCol(t, a); }
@@ -1648,6 +1665,40 @@ NVGcolor stateColor(int st) {
          : st == EchoLooper::PLAY || st == EchoLooper::ONCE ? oled::green() : oled::dim();
 }
 
+static void lSquareKey(const widget::Widget::DrawArgs& args, Vec size, NVGcolor col, bool on, const char* label, float fontSize) {
+    NztAccentOff off;
+    if (on) nztPadGlow(args.vg, size, col);
+    nvgBeginPath(args.vg);
+    nvgRect(args.vg, 0.f, 0.f, size.x, size.y);
+    nvgFillColor(args.vg, on ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.15f) : nvgLerpRGBA(nvgRGB(0x2e, 0x2e, 0x30), col, 0.28f));
+    nvgFill(args.vg);
+    std::shared_ptr<window::Font> font = APP->window->uiFont;
+    if (!font) return;
+    const float lum = 0.3f * col.r + 0.59f * col.g + 0.11f * col.b;
+    nvgFontFaceId(args.vg, font->handle);
+    nvgFontSize(args.vg, fontSize);
+    nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    nvgFillColor(args.vg, on ? (lum > 0.4f ? nvgRGB(0x10, 0x10, 0x10) : nvgRGB(0xff, 0xf4, 0xe8)) : nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.2f));
+    nvgText(args.vg, size.x * 0.5f, size.y * 0.5f, label, NULL);
+}
+struct LSqCell : oled::Cell {
+    void drawLayer(const DrawArgs& args, int layer) override {
+        ParamWidget::drawLayer(args, layer);
+        if (layer != 1) return;
+        const bool on = lit();
+        nvgBeginPath(args.vg);
+        nvgRect(args.vg, 0.f, 0.f, box.size.x, box.size.y);
+        nvgFillColor(args.vg, on ? (green ? oled::green() : oled::litFill()) : oled::offFill());
+        nvgFill(args.vg);
+        std::shared_ptr<window::Font> font = APP->window->uiFont;
+        if (!font) return;
+        nvgFontFaceId(args.vg, font->handle);
+        nvgFontSize(args.vg, fontSize);
+        nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        nvgFillColor(args.vg, on ? oled::ink() : oled::amber());
+        nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, label, NULL);
+    }
+};
 struct LScreen : TransparentWidget {
     LP* module = NULL;
 
@@ -1742,13 +1793,7 @@ struct LScreen : TransparentWidget {
         if (module && view == 1) updateStatic();
         if (module && (view == 1 || view == 2)) updateLive();
         float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
-        nvgBeginPath(args.vg);
-        oled::divider(args, 4.f, mm2px(ls::yInfo), W - 4.f, mm2px(ls::yInfo));
-        oled::divider(args, 4.f, mm2px(ls::yLanes - 0.2f), W - 4.f, mm2px(ls::yLanes - 0.2f));
-        oled::divider(args, 4.f, mm2px(ls::yScene - 0.3f), W - 4.f, mm2px(ls::yScene - 0.3f));
-        oled::divider(args, 4.f, mm2px(ls::yTiles - 0.6f), W - 4.f, mm2px(ls::yTiles - 0.6f));
-        oled::dividerStroke(args);
+        nztGlass(args.vg, W, H);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         nvgFontFaceId(args.vg, font->handle);
@@ -1763,7 +1808,7 @@ struct LScreen : TransparentWidget {
             nvgFontSize(args.vg, 5.5f);
             float b[4], zw = nvgTextBounds(args.vg, 0.f, 0.f, z, NULL, b) + 3.f, zy = mm2px(ls::yLanes) + 0.6f;
             nvgBeginPath(args.vg);
-            nvgRoundedRect(args.vg, W - 4.f - zw, zy, zw, 6.5f, 1.f);
+            nvgRoundedRect(args.vg, W - 4.f - zw, zy, zw, 6.5f, 0.f);
             nvgFillColor(args.vg, oled::tRGBA(0, 0, 0, 210));
             nvgFill(args.vg);
             nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
@@ -1787,18 +1832,18 @@ struct LScreen : TransparentWidget {
         nvgText(args.vg, mm2px(5.5f), yc, "LOOP", NULL);
         bool full = lp ? lp->len > 0 : previewHas(s);
         nvgFontSize(args.vg, 7.f);
-        nvgFillColor(args.vg, full ? oled::green() : oled::dim());
+        nvgFillColor(args.vg, full ? oled::green() : kNztSnow);
         nvgText(args.vg, x, yc + 0.3f, full ? "FULL" : "EMPTY", NULL);
         x += nvgTextBounds(args.vg, 0.f, 0.f, "EMPTY", NULL, b) + mm2px(2.f);
         bool st2 = module ? module->stereo[s] : true;
         nvgFontSize(args.vg, 6.f);
-        nvgFillColor(args.vg, oled::dim());
+        nvgFillColorRaw(args.vg, kNztSnow);
         nvgText(args.vg, x, yc + 0.5f, lp && lp->len <= 0 && lp->st != EchoLooper::REC ? "" : st2 ? "STEREO" : "MONO", NULL);
 
         auto pair = [&](float xmm, const char* n, const char* v) {
             nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             nvgFontSize(args.vg, 6.f);
-            nvgFillColor(args.vg, oled::dim());
+            nvgFillColorRaw(args.vg, kNztSnow);
             nvgText(args.vg, mm2px(xmm), yc + 0.5f, n, NULL);
             float w = nvgTextBounds(args.vg, 0.f, 0.f, n, NULL, b);
             nvgFontSize(args.vg, 7.5f);
@@ -1817,11 +1862,11 @@ struct LScreen : TransparentWidget {
             else if (pk < 0.004f) snprintf(lvl, sizeof lvl, "-48 dB");
             else snprintf(lvl, sizeof lvl, "%.0f dB", 20.f * std::log10(pk));
         }
-        pair(36.f, "LEN", len);
-        pair(54.f, "COUNT", cnt);
-        pair(67.f, "IN", lvl);
+        pair(34.5f, "LEN", len);
+        pair(50.f, "COUNT", cnt);
+        pair(65.5f, "IN", lvl);
 
-        float xr = W - 4.f - drawHearTag(args, W - 4.f, yc) - mm2px(3.f);
+        drawHearTag(args, W - 4.f, yc);
         char arm[16] = "";
         if (lp && lp->counting()) snprintf(arm, sizeof arm, "COUNT %d", lp->counting());
         else if (lp && lp->arm != EchoLooper::A_NONE && module->blink < 0.125f) {
@@ -1829,10 +1874,10 @@ struct LScreen : TransparentWidget {
             snprintf(arm, sizeof arm, "%s", kArm[clamp(lp->arm, 0, 7)]);
         }
         if (arm[0]) {
-            nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgFontSize(args.vg, 7.f);
             nvgFillColor(args.vg, oled::litFill());
-            nvgText(args.vg, xr, yc + 0.3f, arm, NULL);
+            nvgText(args.vg, W * 0.5f, mm2px(ls::yInfo + oled::kRow * 0.5f), arm, NULL);
         }
     }
 
@@ -1840,7 +1885,7 @@ struct LScreen : TransparentWidget {
         const float a = 1.f - (float)(system::getTime() - t0) / 0.18f;
         if (a <= 0.f) return;
         nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, x, y, w, h, 1.f);
+        nvgRoundedRect(args.vg, x, y, w, h, 0.f);
         nvgFillColor(args.vg, nvgTransRGBA(col, (unsigned char)(70.f * a)));
         nvgFill(args.vg);
     }
@@ -1856,17 +1901,17 @@ struct LScreen : TransparentWidget {
         const float w = pad + tw + mm2px(0.9f) + 4.f * cw + 3.f * 0.8f + pad;
         randX0 = x; randX1 = x + w;
         nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, x, y, w, h, 1.f);
+        nvgRoundedRect(args.vg, x, y, w, h, 0.f);
         nvgFillColor(args.vg, hoverTag == 2 ? nvgRGB(0x34, 0x34, 0x38) : oled::idle());
         nvgFill(args.vg);
         pressGlow(args, randPressT, x, y, w, h, g);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, all || hoverPad >= 0 ? g : oled::dim());
+        nvgFillColor(args.vg, all || hoverPad >= 0 ? g : kNztSnow);
         nvgText(args.vg, x + pad, yc + 0.2f, hoverPad >= 0 ? kRandLabel[clamp(hoverPad, 0, LP::RM_LEN - 1)] : "RAND", NULL);
         padX0 = x + w - pad - 4.f * cw - 3.f * 0.8f; padY0 = y + pad; padW = cw + 0.8f; padH = ch + 0.8f;
         for (int i = 0; i < LP::RM_LEN; i++) {
             nvgBeginPath(args.vg);
-            nvgRoundedRect(args.vg, padX0 + (i % 4) * padW, padY0 + (i / 4) * padH, cw, ch, 0.4f);
+            nvgRoundedRect(args.vg, padX0 + (i % 4) * padW, padY0 + (i / 4) * padH, cw, ch, 0.f);
             nvgFillColor(args.vg, i == shared ? (all ? g : nvgTransRGBA(g, 150)) : i == hoverPad ? nvgRGB(0x6a, 0x6a, 0x6e) : kPlMini);
             nvgFill(args.vg);
         }
@@ -1903,10 +1948,10 @@ struct LScreen : TransparentWidget {
             bool on = (i == 1) == mon;
             float xi = x + (1 - i) * (w + gap);
             nvgBeginPath(args.vg);
-            nvgRoundedRect(args.vg, xi, y, w, h, 1.f);
+            nvgRoundedRect(args.vg, xi, y, w, h, 0.f);
             nvgFillColor(args.vg, on ? oled::acc() : oled::idle());
             nvgFill(args.vg);
-            nvgFillColor(args.vg, on ? kPlDark : oled::dim());
+            nvgFillColor(args.vg, on ? kPlDark : kNztSnow);
             nvgText(args.vg, xi + w * 0.5f, y + h * 0.5f, i == 1 ? "MON" : "LVL", NULL);
         }
         return 2.f * w + gap;
@@ -1920,20 +1965,20 @@ struct LScreen : TransparentWidget {
         float tw = nvgTextBounds(args.vg, 0.f, 0.f, "VIEW", NULL, b);
         const float w = pad + tw + mm2px(0.9f) + 2.f * cw + 0.8f + pad;
         nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, x, y, w, h, 1.f);
+        nvgRoundedRect(args.vg, x, y, w, h, 0.f);
         nvgFillColor(args.vg, hoverTag == 1 ? nvgRGB(0x34, 0x34, 0x38) : oled::idle());
         nvgFill(args.vg);
         pressGlow(args, viewPressT, x, y, w, h, oled::acc());
 
         static const char* const vn[4] = {"WAVE", "SPEC", "LIVE", "SCOP"};
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, oled::amber());
+        nvgFillColorRaw(args.vg, kNztSnow);
         nvgText(args.vg, x + pad, yc + 0.2f, hoverView >= 0 ? vn[hoverView] : "VIEW", NULL);
         const float gx = x + w - pad - 2.f * cw - 0.8f, gy = y + pad;
         vgX0 = gx; vgY0 = gy; vgW = cw + 0.8f; vgH = ch + 0.8f;
         for (int i = 0; i < 4; i++) {
             nvgBeginPath(args.vg);
-            nvgRoundedRect(args.vg, gx + (i % 2) * vgW, gy + (i / 2) * vgH, cw, ch, 0.4f);
+            nvgRoundedRect(args.vg, gx + (i % 2) * vgW, gy + (i / 2) * vgH, cw, ch, 0.f);
             nvgFillColor(args.vg, i == view ? oled::acc() : i == hoverView ? nvgRGB(0x6a, 0x6a, 0x6e) : kPlMini);
             nvgFill(args.vg);
         }
@@ -1960,7 +2005,7 @@ struct LScreen : TransparentWidget {
         float b[4];
         float w = tmp[0] ? nvgTextBounds(args.vg, 0.f, 0.f, tmp, NULL, b) + 4.f : 0.f;
         nvgFontSize(args.vg, 6.f);
-        nvgFillColor(args.vg, oled::dim());
+        nvgFillColorRaw(args.vg, kNztSnow);
         nvgText(args.vg, W - 4.f - w, yc, src, NULL);
     }
 
@@ -1970,7 +2015,7 @@ struct LScreen : TransparentWidget {
         const float x = mm2px(kLaneBoxX), w = mm2px(kLaneBoxW), h = mm2px(kLaneBoxH), y = yc - h * 0.5f;
         NVGcolor g = oled::acc();
         nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, x, y, w, h, 0.8f);
+        nvgRoundedRect(args.vg, x, y, w, h, 0.f);
         const bool live = on && module->randAll;
         nvgFillColor(args.vg, live ? g : oled::idle());
         nvgFill(args.vg);
@@ -1987,7 +2032,7 @@ struct LScreen : TransparentWidget {
         float x0 = mm2px(kLaneBoxX + kLaneBoxW + 1.f), x1 = W - 4.f, hh = (yB - yT) * 0.5f - 1.2f;
         if (sel) {
             nvgBeginPath(args.vg);
-            nvgRoundedRect(args.vg, 2.f, yT + 0.3f, W - 4.f, yB - yT - 0.6f, 1.2f);
+            nvgRoundedRect(args.vg, 2.f, yT + 0.3f, W - 4.f, yB - yT - 0.6f, 0.f);
             nvgFillColor(args.vg, oled::amber(16));
             nvgFill(args.vg);
         }
@@ -2294,12 +2339,12 @@ struct LTile : app::ParamWidget {
         bool rec = st == EchoLooper::REC || st == EchoLooper::DUB;
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.5f);
+        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 0.f);
         bool has = lp ? lp->len > 0 : previewHas(t);
 
         NztAccentOff tileOff;
         NVGcolor tc = nztBankCol(t);
-        if (sel && !rec) { nztPadGlow(args.vg, box.size, tc); nvgBeginPath(args.vg); nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.5f); }
+        if (sel && !rec) { nztPadGlow(args.vg, box.size, tc); nvgBeginPath(args.vg); nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 0.f); }
         nvgFillColor(args.vg, rec ? nvgLerpRGBA(oled::offFill(), kRecRed, sel ? 0.85f : 0.55f) : sel ? nvgLerpRGBA(tc, nvgRGB(0xff, 0xff, 0xff), 0.15f)
                               : nvgLerpRGBA(oled::offFill(), tc, has ? 0.28f : 0.14f));
         nvgFill(args.vg);
@@ -2315,7 +2360,7 @@ struct LTile : app::ParamWidget {
         nvgText(args.vg, 3.f, 2.5f, num, NULL);
         nvgFontSize(args.vg, 7.f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BOTTOM);
-        nvgFillColor(args.vg, sel ? oled::ink() : rec ? oled::amber() : stateColor(st));
+        nvgFillColor(args.vg, sel ? oled::ink() : rec ? oled::amber() : st == EchoLooper::PLAY || st == EchoLooper::ONCE ? oled::green() : kNztSnow);
         nvgText(args.vg, 3.f, H - 2.5f, kStateName[st], NULL);
         char len[16] = "";
         if (lp && lp->len > 0 && lp->st != EchoLooper::REC) {
@@ -2323,7 +2368,7 @@ struct LTile : app::ParamWidget {
             else snprintf(len, sizeof len, "%.2f s", mod->playLen(t) / lp->sr);
         } else if (!lp && previewHas(t)) snprintf(len, sizeof len, "%d BT", 4 << (t % 2));
         nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_BOTTOM);
-        nvgFillColor(args.vg, sel ? oled::ink() : oled::dim());
+        nvgFillColor(args.vg, sel ? oled::ink() : kNztSnow);
         nvgText(args.vg, W - 3.f, H - 2.5f, len, NULL);
         bool mon = mod ? mod->params[LP::MON_PARAM + t].getValue() > 0.5f || mod->hearIn() : true;
         bool connected = mod && mod->inputs[LP::IN_INPUT + t].isConnected();
@@ -2331,7 +2376,7 @@ struct LTile : app::ParamWidget {
         if (muted || (mon && connected)) {
             nvgFontSize(args.vg, 6.f);
             nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_TOP);
-            nvgFillColor(args.vg, sel ? oled::ink() : muted ? kRecRed : oled::dim());
+            nvgFillColor(args.vg, sel ? oled::ink() : muted ? kRecRed : kNztSnow);
             nvgText(args.vg, W - 3.f, 3.f, muted ? "MUTE" : "MON", NULL);
         }
         bool playing = lp ? lp->playing() : t < 3;
@@ -2373,7 +2418,7 @@ struct LSceneCell : app::ParamWidget {
         bool on = store ? armed && slow : confirm ? fast : armed ? (sel ? fast : slow) : sel;
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
+        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 0.f);
         nvgFillColor(args.vg, on ? oled::litFill() : oled::offFill());
         nvgFill(args.vg);
         std::shared_ptr<window::Font> font = APP->window->uiFont;
@@ -2434,11 +2479,27 @@ struct LTintCell : oled::Cell {
         ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
-        if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize); return; }
-        if (nztTransportKey(args, box.size, label, on, fontSize)) return;
+        if (keyTint) { lSquareKey(args, box.size, keyCol, on, label, fontSize); return; }
+        if (const int kind = nztTransportKind(label)) {
+            NztAccentOff off;
+            const NVGcolor col = kind == 1 ? nvgRGB(0x40, 0xd9, 0x66) : nvgRGB(0xff, 0x33, 0x26), white = nvgRGB(0xff, 0xff, 0xff);
+            if (on) nztPadGlow(args.vg, box.size, col);
+            nvgBeginPath(args.vg);
+            nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 0.f);
+            nvgFillColorRaw(args.vg, on ? nvgLerpRGBA(col, white, 0.15f) : nvgLerpRGBA(nvgRGB(0x2e, 0x2e, 0x30), col, 0.3f));
+            nvgFill(args.vg);
+            std::shared_ptr<window::Font> keyFont = APP->window->uiFont;
+            if (!keyFont) return;
+            nvgFontFaceId(args.vg, keyFont->handle);
+            nvgFontSize(args.vg, fontSize);
+            nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgFillColorRaw(args.vg, on ? nvgRGB(0x10, 0x10, 0x10) : nvgLerpRGBA(col, white, 0.2f));
+            nvgText(args.vg, box.size.x * 0.5f, box.size.y * labelY, label, NULL);
+            return;
+        }
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.2f);
+        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 0.f);
 
         nvgFillColor(args.vg, on ? oled::acc() : inset ? kPlMini : oled::offFill());
         nvgFill(args.vg);
@@ -2452,7 +2513,7 @@ struct LTintCell : oled::Cell {
     }
 };
 
-struct LCountCell : oled::Cell {
+struct LCountCell : LSqCell {
     char text[12] = "COUNT OFF";
     LCountCell() { label = text; latch = true; }
     void set(int v) { if (ParamQuantity* pq = getParamQuantity()) pq->setValue((float)((v % 5 + 5) % 5)); }
@@ -2474,47 +2535,24 @@ struct LCountCell : oled::Cell {
     }
 };
 
-namespace lm {
-const float kPort = 5.5f;
-const float kH = 2.f * kPort + 1.f;
-const float kSq = oled::kCellH + 2.f;
-const float xCell = 1.5f, yCell = (kH - kSq) * 0.5f;
-const float xText = xCell + kSq + 1.5f;
-}
-struct LMidiDisplay : TransparentWidget {
+struct LInfo : OpaqueWidget {
     LP* module = NULL;
-    void port(const DrawArgs& args, midi::Port* p, const char* title, float y0) {
-        std::string dev = "(no device)";
-        if (p) { if (p->getDeviceId() >= 0) dev = p->getDeviceName(p->getDeviceId()); }
-        else dev = "Maschine Jam - 1";
-        const float x = mm2px(lm::xText);
-        nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFontSize(args.vg, 5.f);
-        nvgFillColor(args.vg, oled::dim());
-        nvgText(args.vg, x, mm2px(y0 + 1.9f), title, NULL);
-        nvgFontSize(args.vg, 5.5f);
-        nvgFillColor(args.vg, oled::amber());
-        nvgText(args.vg, x, mm2px(y0 + 4.2f), dev.c_str(), NULL);
-    }
     void drawLayer(const DrawArgs& args, int layer) override {
-        NztFireMode fireMode;
         if (layer != 1) return;
-        float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
-        nvgBeginPath(args.vg);
-        oled::divider(args, mm2px(lm::xText), mm2px(0.5f + lm::kPort), W - 3.f, mm2px(0.5f + lm::kPort));
-        oled::dividerStroke(args);
-        std::shared_ptr<window::Font> font = APP->window->uiFont;
-        if (!font) return;
-        nvgFontFaceId(args.vg, font->handle);
-        nvgScissor(args.vg, 0, 0, W - 2.f, H);
-        port(args, module ? &module->midiIn : NULL, "MIDI IN", 0.5f);
-        port(args, module ? &module->midiOut : NULL, "MIDI OUT", 0.5f + lm::kPort);
-        nvgResetScissor(args.vg);
+        std::string bpm = "120 BPM", src = "INT CLOCK", st = "PLAY";
+        int s = 0;
+        if (module) {
+            s = module->sel();
+            bpm = module->source == 0 || module->beatNow <= 0.f ? "--- BPM" : string::f("%.1f BPM", 60.f / module->beatNow);
+            src = module->source == 0 ? "FREE" : module->source == 2 ? "EXT CLOCK" : "INT CLOCK";
+            const int k = (int) module->loop[s].st;
+            st = k == EchoLooper::EMPTY ? "EMPTY" : k == EchoLooper::REC ? "REC" : k == EchoLooper::DUB ? "REPLACE" : k == EchoLooper::PLAY ? "PLAY" : k == EchoLooper::ONCE ? "ONCE" : "STOP";
+        }
+        fsInfo(args, box.size, module ? &module->midiIn : NULL, module ? &module->midiOut : NULL, bpm, !module || module->running, "", src, string::f("TRACK %d", s + 1), "", st);
     }
     void onButton(const ButtonEvent& e) override {
-        if (e.button != GLFW_MOUSE_BUTTON_LEFT || e.action != GLFW_PRESS || !module || e.pos.x < mm2px(lm::xText)) return;
-        if (e.pos.y < mm2px(0.5f + lm::kPort)) oled::midiMenu(&module->midiIn, "MIDI IN port (the JAM)");
+        if (!module || e.button != GLFW_MOUSE_BUTTON_LEFT || e.action != GLFW_PRESS || e.pos.y >= mm2px(2.f * kFsRow)) return;
+        if (e.pos.y < mm2px(kFsRow)) oled::midiMenu(&module->midiIn, "MIDI IN port (the JAM)");
         else oled::midiMenu(&module->midiOut, "MIDI OUT port (the JAM's lights)");
         e.consume(this);
     }
@@ -2554,10 +2592,10 @@ struct SynTHBloKLoopWidget : ModuleWidget {
         for (int t = 0; t < kTracks; t++) {
             float y = 22.8f + 7.4f * t;
             addInput(createInputCentered<SmallJack>(mm2px(Vec(xJ, y)), module, LP::IN_INPUT + t));
-            LRing* r = createWidget<LRing>(mm2px(Vec(xK - 3.6f, y - 3.6f)));
-            r->box.size = mm2px(Vec(7.2f, 7.2f)); r->module = module; r->param = LP::GAIN_PARAM + t; r->width = 1.3f; r->color = t;
-            addChild(r);
-            addParam(createParamCentered<NztGK_T>(mm2px(Vec(xK, y)), module, LP::GAIN_PARAM + t));
+            dlTurn(this, module, mm2px(Vec(xK, y)), LP::GAIN_PARAM + t, false, 0.71f, 0.5f);
+            FsText* n = createWidget<FsText>(mm2px(Vec(12.45f - 3.f, y - 2.f)));
+            n->box.size = mm2px(Vec(6.f, 4.f)); n->text = string::f("%d", t + 1); n->size = 5.f;
+            addChild(n);
         }
 
         for (int i = 0; i < 2; i++) {
@@ -2584,7 +2622,7 @@ struct SynTHBloKLoopWidget : ModuleWidget {
             }
 
         for (int i = 0; i < 2; i++) {
-            oled::Cell* mc = createParam<oled::Cell>(mm2px(Vec(colX(2 * i), 80.15f)), module, LP::PAD_MODE_PARAM);
+            FsWord* mc = createParam<FsWord>(mm2px(Vec(colX(2 * i), 80.15f)), module, LP::PAD_MODE_PARAM);
             mc->box.size = mm2px(Vec(colX(1) - colX(0) + 6.6f, oled::kCellH)); mc->module = module;
             mc->setTo = i; mc->label = i == 0 ? "JUMP" : "GATE";
             addParam(mc);
@@ -2594,8 +2632,8 @@ struct SynTHBloKLoopWidget : ModuleWidget {
         rb->box.size = mm2px(Vec(7.6f, 6.6f)); rb->mod = module;
                 rb->module = module; rb->paramId = LP::MM_RAND_PARAM; rb->initParamQuantity();
         addParam(rb);
-        ptOutPlate(this, DX + 69.6f - 4.475f, 17.3f, DX + 69.6f + 4.475f, 79.1f);
-        label(DX + 69.6f, 18.5f, "OUT");
+        ptOutPlate(this, DX + 69.6f - 4.475f, 18.3f, DX + 69.6f + 4.475f, 82.7f);
+        label(DX + 69.6f, 80.3f, "OUT");
         for (int r = 0; r < kTracks; r++)
             addOutput(createOutputCentered<SmallJack>(mm2px(Vec(DX + 69.6f, 22.8f + 7.4f * r)), module, LP::OUT_OUTPUT + r));
         for (int i = 0; i < 2; i++) {
@@ -2605,39 +2643,39 @@ struct SynTHBloKLoopWidget : ModuleWidget {
             addParam(a);
         }
         LChopDisplay* ld = createWidget<LChopDisplay>(mm2px(Vec(DX + 65.8f, 93.5f)));
-        ld->box.size = mm2px(Vec(7.6f, 20.4f)); ld->module = module;
-        addChild(ld);
+        ld->box.size = mm2px(Vec(7.6f, 19.7f)); ld->module = module;
+        fsAddScreen(this, ld);
         for (int t = 0; t < kTracks; t++) {
             LMuteBtn* m = createWidget<LMuteBtn>(mm2px(Vec(colX(t), 85.5f)));
             m->box.size = mm2px(Vec(6.6f, 6.6f)); m->mod = module;
                 m->module = module; m->paramId = LP::MM_MUTE_PARAM + t; m->initParamQuantity(); m->t = t;
             addParam(m);
-            LGainStrip* g = createParam<LGainStrip>(mm2px(Vec(colX(t) + 0.9f, 93.5f)), module, LP::GAIN_PARAM + t);
-            g->box.size = mm2px(Vec(4.8f, 27.6f)); g->lmodule = module; g->t = t;
+            LGainStrip* g = createParam<LGainStrip>(mm2px(Vec(colX(t), 93.5f)), module, LP::GAIN_PARAM + t);
+            g->box.size = mm2px(Vec(6.6f, 27.6f)); g->lmodule = module; g->t = t;
             addParam(g);
         }
 
-        const float OX = DX + 79.5f, OY = 9.5f, OW = PW - OX - 3.5f;
+        const float OX = DX + 79.5f, OY = 9.5f, OW = 98.8f;
         const float CG = ls::kCG, CH = oled::kCellH, inner = OW - 2.f * ls::kPad;
         LScreen* scr = createWidget<LScreen>(mm2px(Vec(OX, OY)));
         scr->box.size = mm2px(Vec(OW, ls::kH)); scr->module = module;
-        addChild(scr);
+        fsAddScreen(this, scr);
         auto cell = [&](float x, float y, float w, int param, const char* lab) -> oled::Cell* {
-            oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(OX + x, OY + y)), module, param);
+            oled::Cell* c = createParam<LSqCell>(mm2px(Vec(OX + x, OY + y)), module, param);
             c->box.size = mm2px(Vec(w, CH)); c->module = module; c->label = lab;
             addParam(c);
             return c;
         };
 
         const float u9 = (inner - 8.f * CG) / 9.f;
-        const float yIc = ls::yInfo + (oled::kRow - ls::kInfoCellH) * 0.5f;
-        LCountCell* cc = createParam<LCountCell>(mm2px(Vec(OX + ls::xCount, OY + yIc)), module, LP::COUNTIN_PARAM);
+        LCountCell* cc = createParam<LCountCell>(mm2px(Vec(OX + ls::kPad, OY + ls::yLen)), module, LP::COUNTIN_PARAM);
         cc->box.size = mm2px(Vec(ls::kCountW, ls::kInfoCellH)); cc->module = module; cc->fontSize = 6.f;
         addParam(cc);
+        const float wl = (inner - ls::kCountW - kLenN * CG) / kLenN;
         for (int i = 0; i < kLenN; i++) {
-            LTintCell* c = createParam<LTintCell>(mm2px(Vec(OX + ls::xCount + ls::kCountW + CG + i * (ls::kLenW + CG), OY + yIc)),
+            LTintCell* c = createParam<LTintCell>(mm2px(Vec(OX + ls::kPad + ls::kCountW + CG + i * (wl + CG), OY + ls::yLen)),
                                                   module, LP::LEN_PARAM);
-            c->box.size = mm2px(Vec(ls::kLenW, ls::kInfoCellH)); c->module = module;
+            c->box.size = mm2px(Vec(wl, ls::kInfoCellH)); c->module = module;
             c->label = kLenName[i]; c->setTo = kLenBeats[i]; c->fontSize = 6.f;
             c->tint = oled::tRGB(0xf0, 0x50, 0x3c);
             c->keyTint = true; c->keyCol = nztRampCol(i / float(kLenN - 1));
@@ -2706,60 +2744,46 @@ struct SynTHBloKLoopWidget : ModuleWidget {
             addParam(a);
         }
 
-        const float Y = 115.4f, YL = 108.4f;
-        auto plateKnob = [&](float x, int param, const char* name) {
-            addChild(PTTicks::create(Vec(x, Y)));
-            LRing* r = createWidget<LRing>(mm2px(Vec(x - 5.5f, Y - 5.5f)));
-            r->box.size = mm2px(Vec(11.f, 11.f)); r->module = module; r->param = param;
-            addChild(r);
-            addParam(createParamCentered<NztGK_S>(mm2px(Vec(x, Y)), module, param));
-            label(x, YL, name);
+        const float BX = 202.f, IX = BX + 2.1f, SX = BX + 25.f;
+        auto jackIn = [&](float x, float y, int id, const char* t) {
+            label(x, y - 5.5f, t);
+            addInput(createInputCentered<SmallJack>(mm2px(Vec(x, y)), module, id));
         };
-        plateKnob(DX + 88.f, LP::TEMPO_PARAM, "TEMPO");
-        label(DX + 101.f, YL, "CLOCK");
-        addInput(createInputCentered<SmallJack>(mm2px(Vec(DX + 101.f, Y)), module, LP::CLOCK_INPUT));
-
-        struct RB { const char* label; int param, jack; bool latch; };
-        const RB rbs[2] = {{"RUN", LP::RUN_PARAM, LP::RUN_INPUT, true}, {"RESET", LP::RESET_PARAM, LP::RESET_INPUT, false}};
+        LInfo* info = createWidget<LInfo>(mm2px(Vec(IX, 10.16f)));
+        info->box.size = Vec(mp(159.f, 0.f).x, mm2px(4.f * kFsRow)); info->module = module;
+        fsAddScreen(this, info);
+        auto cap = [&](int col, int param, const char* t, NVGcolor c, bool latch) -> FsCap* {
+            const Vec at = mm2px(Vec(IX, 0.f)).plus(mp(2.f + 40.3f * col, 91.5f));
+            FsCap* k = createParam<FsCap>(at, module, param);
+            k->box.size = mp(34.f, 13.5f); k->module = module; k->label = t; k->keyCol = c; k->latch = latch; k->green = latch;
+            addParam(k);
+            FsText* l = createWidget<FsText>(at.plus(mp(17.f - 30.f, 13.5f + 8.4f - 9.3f)));
+            l->box.size = mp(60.f, 14.f); l->text = t; l->size = 6.2f;
+            addChild(l);
+            return k;
+        };
+        cap(0, LP::RUN_PARAM, "RUN", nvgRGB(0x4f, 0xdd, 0x74), true)->jack = LP::RUN_INPUT;
+        FsCap* rs = cap(1, LP::RESET_PARAM, "RESET", nvgRGB(0xd6, 0x36, 0x2c), false);
+        rs->jack = LP::RESET_INPUT;
+        if (module) rs->flash = &module->resetFlash;
+        cap(3, LP::MIDI_ON_PARAM, "MIDI", nztBankCol(2), true);
+        dlTurn(this, module, mm2px(Vec(BX + 13.f, 48.5f)), LP::TEMPO_PARAM, false, 1.f, 0.5f);
+        label(BX + 13.f, 54.4f, "TEMPO");
+        dlTurn(this, module, mm2px(Vec(BX + 33.f, 48.5f)), LP::MASTER_PARAM, true, 1.f, 0.5f);
+        label(BX + 33.f, 56.7f, "MASTER");
+        FsTitle* tt = createWidget<FsTitle>(mm2px(Vec(IX, 69.5f)));
+        tt->box.size = mm2px(Vec(30.f, 4.f)); tt->text = "CV INPUTS";
+        addChild(tt);
+        static const char* const jn[8] = {"CLOCK", "RUN", "RESET", "CLEAR", "REC ALL", "PLAY ALL", "ONCE", "UNDO"};
+        static const int ji[8] = {LP::CLOCK_INPUT, LP::RUN_INPUT, LP::RESET_INPUT, LP::REC_INPUT + 4, LP::REC_INPUT, LP::REC_INPUT + 1, LP::REC_INPUT + 2, LP::REC_INPUT + 3};
+        for (int i = 0; i < 8; i++) jackIn(SX + 11.64f * (i % 4 - 1.5f), i < 4 ? 84.5f : 101.f, ji[i], jn[i]);
+        const float oc = BX + 38.27f;
+        dlPlate(this, mm2px(Vec(oc - 9.475f, 109.3f)), mm2px(Vec(oc + 9.475f, 121.5f)));
+        label(oc, 111.5f, "OUT");
         for (int i = 0; i < 2; i++) {
-            float x = DX + 113.f + 12.f * i;
-            PTAmberBtn<LP>* b = createParam<PTAmberBtn<LP>>(mm2px(Vec(x - 5.f, 105.6f)), module, rbs[i].param);
-            b->box.size = mm2px(Vec(10.f, 5.f));
-            b->jam = module; b->label = rbs[i].label; b->latch = rbs[i].latch;
-            b->green = i == 0; b->jack = rbs[i].jack; b->fontSize = 6.5f;
-            addParam(b);
-            addInput(createInputCentered<SmallJack>(mm2px(Vec(x, Y)), module, rbs[i].jack));
-        }
-
-        static const char* const kJackName[5] = {"REC", "PLAY", "ONCE", "UNDO", "CLEAR"};
-        for (int i = 0; i < 5; i++) {
-            float x = DX + 139.f + 9.5f * i;
-            label(x, YL, kJackName[i]);
-            addInput(createInputCentered<SmallJack>(mm2px(Vec(x, Y)), module, LP::REC_INPUT + i));
-        }
-
-        const float MX = 2.5f, MW = 21.f, MY = 122.f - lm::kH;
-        LMidiDisplay* md = createWidget<LMidiDisplay>(mm2px(Vec(MX, MY)));
-        md->box.size = mm2px(Vec(MW, lm::kH)); md->module = module;
-        addChild(md);
-        oled::Cell* jc = createParam<oled::Cell>(mm2px(Vec(MX + lm::xCell, MY + lm::yCell)), module, LP::MIDI_ON_PARAM);
-        jc->box.size = mm2px(Vec(lm::kSq, lm::kSq)); jc->module = module; jc->label = "MIDI";
-        jc->latch = true; jc->green = true;
-        addParam(jc);
-        plateKnob(DX + 196.f, LP::MASTER_PARAM, "MASTER");
-        const float xo[2] = {DX + 211.5f, DX + 221.5f};
-        const char* const on[2] = {"L", "R"};
-        label(DX + 216.5f, YL, "OUT");
-        {
-            PTOutPlate* op = createWidget<PTOutPlate>(mm2px(Vec(DX + 206.725f, 106.3f)));
-            op->lift = 22;
-            op->box.size = mm2px(Vec(226.275f - 206.725f, 119.9f - 106.3f));
-            addChild(op);
-        }
-        for (int i = 0; i < 2; i++) {
-            label(xo[i], YL, on[i]);
-            addOutput(createOutputCentered<SmallJack>(mm2px(Vec(xo[i], Y)), module, LP::MIX_L_OUTPUT + i));
-            addChild(PTJackLed::make(Vec(xo[i] + 3.9f, Y - 3.9f), module, LP::MIX_L_OUTPUT + i, true));
+            const float x = oc + (i ? 5.f : -5.f);
+            label(x, 111.5f, i ? "R" : "L");
+            addOutput(createOutputCentered<SmallJack>(mm2px(Vec(x, 117.f)), module, LP::MIX_L_OUTPUT + i));
         }
         oled::redirectRun(this, LP::RUN_PARAM, LP::MM_RUN_PARAM);
     }

@@ -59,10 +59,23 @@ inline void midiLine(const widget::Widget::DrawArgs& args, midi::Port* port, con
 }
 
 struct Cell : ::oled::Cell {
+#ifdef NZT_SOFT_KEYS
+    nztsoft::Key key;
+    bool raised = false;
+#endif
     void drawLayer(const DrawArgs& args, int layer) override {
         app::ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = lit();
+#ifdef NZT_SOFT_KEYS
+        if (raised) {
+            const bool jackOn = module && jack >= 0 && module->inputs[jack].isConnected();
+            if (keyTint) nztsoft::face(args.vg, this, key, keyCol, on, label, fontSize, 0.28f, jackOn);
+            else if (const int kind = nztTransportKind(label)) nztsoft::face(args.vg, this, key, kind == 1 ? nvgRGB(0x40, 0xd9, 0x66) : nvgRGB(0xff, 0x33, 0x26), on, label, fontSize, 0.3f, jackOn);
+            else nztsoft::plain(args.vg, this, key, acc(), on, label, fontSize, jackOn);
+            return;
+        }
+#endif
 
         if (keyTint) { nztColourKey(args, box.size, keyCol, on, label, fontSize, module && jack >= 0 && module->inputs[jack].isConnected()); return; }
 
@@ -189,24 +202,43 @@ struct PTJackLed : JackLed {
 };
 
 struct PTRandBtn : JRandBtn {
+#ifdef NZT_SOFT_KEYS
+    nztsoft::Key key;
+#endif
     void drawLayer(const DrawArgs& args, int layer) override {
         app::ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         ParamQuantity* pq = getParamQuantity();
+#ifdef NZT_SOFT_KEYS
+        const bool on = pq && pq->getValue() > 0.5f;
+        nztsoft::plain(args.vg, this, key, oled::acc(), on, "RAND", 6.f, false, on);
+#else
         ptColorButton(args, box.size, pq && pq->getValue() > 0.5f, "RAND", 6.f);
+#endif
     }
 };
 
 template <class M>
 struct PTLoopArrow : JLoopArrow<M> {
+#ifdef NZT_SOFT_KEYS
+    nztsoft::Key key;
+#endif
     void draw(const widget::Widget::DrawArgs& args) override {
         float W = this->box.size.x, H = this->box.size.y;
         bool on = this->flash > 0.f;
+#ifdef NZT_SOFT_KEYS
+        ParamQuantity* pq = this->getParamQuantity();
+        key.run(this, on ? 1.f : 0.f, pq && pq->getValue() > 0.5f);
+        key.paint(args.vg, this->box.size, oled::offFill(), oled::litFill());
+        const float dy = key.dip();
+#else
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.4f);
         nvgFillColor(args.vg, on ? oled::litFill() : oled::offFill());
         nvgFill(args.vg);
-        float cx = W * 0.5f, cy = H * 0.5f, s = std::min(W, H) * 0.22f;
+        const float dy = 0.f;
+#endif
+        float cx = W * 0.5f, cy = H * 0.5f + dy, s = std::min(W, H) * 0.22f;
         nvgBeginPath(args.vg);
         nvgMoveTo(args.vg, cx, cy - this->dir * s);
         nvgLineTo(args.vg, cx + s * 1.2f, cy + this->dir * s);
@@ -277,9 +309,19 @@ struct PTKnobRing : TransparentWidget {
 
 template <class M>
 struct PTAmberBtn : JAmberBtn<M> {
+#ifdef NZT_SOFT_KEYS
+    nztsoft::Key key;
+#endif
     void draw(const widget::Widget::DrawArgs& args) override {
         float W = this->box.size.x, H = this->box.size.y;
         bool on = this->lit();
+#ifdef NZT_SOFT_KEYS
+        (void) W; (void) H;
+        const int kind = nztTransportKind(this->label);
+        if (kind) nztsoft::face(args.vg, this, key, kind == 1 ? nvgRGB(0x40, 0xd9, 0x66) : nvgRGB(0xff, 0x33, 0x26), on, this->label, this->fontSize, 0.3f, this->jackPatched());
+        else nztsoft::plain(args.vg, this, key, oled::acc(), on, this->label, this->fontSize, this->jackPatched());
+        return;
+#endif
         if (nztTransportKey(args, this->box.size, this->label, on, this->fontSize, this->jackPatched())) return;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.4f);
@@ -402,10 +444,16 @@ struct PTFXThrowCell : oled::Cell {
 };
 
 struct PTFXThrowRoll : GFThrowRoll {
+#ifdef NZT_SOFT_KEYS
+    nztsoft::Key key;
+#endif
     const char* lab = "RND";
     void draw(const DrawArgs& args) override {}
     void drawLayer(const DrawArgs& args, int layer) override {
         if (layer != 1) return;
+#ifdef NZT_SOFT_KEYS
+        nztsoft::plain(args.vg, this, key, oled::acc(), flash > 0.5f, lab, 5.5f);
+#else
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 1.f);
         nvgFillColor(args.vg, flash > 0.f ? oled::acc((int)(235 * flash)) : oled::offFill());
@@ -418,6 +466,7 @@ struct PTFXThrowRoll : GFThrowRoll {
             nvgFillColor(args.vg, flash > 0.5f ? oled::ink() : oled::amber());
             nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, lab, NULL);
         }
+#endif
         flash = std::max(0.f, flash - 0.08f);
     }
 };

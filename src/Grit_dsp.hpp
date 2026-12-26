@@ -270,7 +270,7 @@ struct Engine {
             float dS = std::max(1.f, ms * 0.001f * sr);
             if (sWobBase < 1e-4f && sWob < 1e-4f) dS = std::floor(dS + 0.5f);
             float rp = (float) wpos - dS;
-            while (rp < 0.f) rp += n;
+            while (rp < 0.f) rp += n; if (rp >= n) rp -= n;
             int i0 = (int) rp; float fr = rp - i0;
             int im = (i0 - 1 + n) % n, i1 = (i0 + 1) % n, i2 = (i0 + 2) % n;
             float ym = buf[ch][im], y0 = buf[ch][i0], y1 = buf[ch][i1], y2 = buf[ch][i2];

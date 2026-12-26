@@ -5,6 +5,8 @@
 #include "Matrix8_ui.hpp"
 #include "JackLed.hpp"
 #include "BoldFont.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 
 namespace {
 
@@ -16,7 +18,7 @@ static const int kQual[8][4] = {{0, 3, 7, -1}, {0, 4, 7, -1}, {0, 3, 7, 10}, {0,
 struct Symphonics : Module, songlink::Member {
     enum ParamId { STYLE_PARAM, SPREAD_PARAM, MOTION_PARAM, CHAOS_PARAM, NUM_PARAMS };
     enum InputId { CLOCK_INPUT, RESET_INPUT, ROOT_INPUT, CHORD_INPUT, STYLE_INPUT, NUM_INPUTS };
-    enum OutputId { PITCH_OUTPUT, GATE_OUTPUT, EXPR_OUTPUT, BASS_PITCH_OUTPUT, BASS_GATE_OUTPUT, NUM_OUTPUTS };
+    enum OutputId { PITCH_OUTPUT, GATE_OUTPUT, EXPR_OUTPUT, BASS_PITCH_OUTPUT, BASS_GATE_OUTPUT, VIOLIN_GATE_OUTPUT, CELLO_GATE_OUTPUT, VIOLIN_PITCH_OUTPUT, CELLO_PITCH_OUTPUT, VIOLIN_EXPR_OUTPUT, VIOLA_PITCH_OUTPUT, VIOLA_GATE_OUTPUT, VIOLA_EXPR_OUTPUT, CELLO_EXPR_OUTPUT, BASS_EXPR_OUTPUT, NUM_OUTPUTS };
 
     symph::Engine eng;
     std::vector<int> chords[4];
@@ -51,6 +53,16 @@ struct Symphonics : Module, songlink::Member {
         configOutput(EXPR_OUTPUT, "Expression (4 channels, 0-10 V: bow / breath swell)");
         configOutput(BASS_PITCH_OUTPUT, "Contrabass pitch (1V/oct)");
         configOutput(BASS_GATE_OUTPUT, "Contrabass gate");
+        configOutput(VIOLIN_GATE_OUTPUT, "Violin gate");
+        configOutput(CELLO_GATE_OUTPUT, "Cello gate");
+        configOutput(VIOLIN_PITCH_OUTPUT, "Violin pitch (1V/oct)");
+        configOutput(CELLO_PITCH_OUTPUT, "Cello pitch (1V/oct)");
+        configOutput(VIOLIN_EXPR_OUTPUT, "Violin expression (0-10 V)");
+        configOutput(VIOLA_PITCH_OUTPUT, "Viola pitch (1V/oct)");
+        configOutput(VIOLA_GATE_OUTPUT, "Viola gate");
+        configOutput(VIOLA_EXPR_OUTPUT, "Viola expression (0-10 V)");
+        configOutput(CELLO_EXPR_OUTPUT, "Cello expression (0-10 V)");
+        configOutput(BASS_EXPR_OUTPUT, "Contrabass expression (0-10 V)");
         chords[0] = {2, 5, 9}; chords[1] = {10, 2, 5}; chords[2] = {5, 9, 0}; chords[3] = {0, 4, 7};
     }
     ~Symphonics() { songlink::leave(this); }
@@ -138,6 +150,16 @@ struct Symphonics : Module, songlink::Member {
         }
         outputs[BASS_PITCH_OUTPUT].setVoltage((eng.note[0] - 60) / 12.f);
         outputs[BASS_GATE_OUTPUT].setVoltage(!rest && gateLeft[0] > 0.f && retrig <= 0.f ? 10.f : 0.f);
+        outputs[VIOLIN_GATE_OUTPUT].setVoltage(!rest && gateLeft[3] > 0.f && retrig <= 0.f ? 10.f : 0.f);
+        outputs[CELLO_GATE_OUTPUT].setVoltage(!rest && gateLeft[1] > 0.f && retrig <= 0.f ? 10.f : 0.f);
+        outputs[VIOLIN_PITCH_OUTPUT].setVoltage((eng.note[3] - 60) / 12.f);
+        outputs[CELLO_PITCH_OUTPUT].setVoltage((eng.note[1] - 60) / 12.f);
+        outputs[VIOLIN_EXPR_OUTPUT].setVoltage(expr[3]);
+        outputs[VIOLA_PITCH_OUTPUT].setVoltage((eng.note[2] - 60) / 12.f);
+        outputs[VIOLA_GATE_OUTPUT].setVoltage(!rest && gateLeft[2] > 0.f && retrig <= 0.f ? 10.f : 0.f);
+        outputs[VIOLA_EXPR_OUTPUT].setVoltage(expr[2]);
+        outputs[CELLO_EXPR_OUTPUT].setVoltage(expr[1]);
+        outputs[BASS_EXPR_OUTPUT].setVoltage(expr[0]);
     }
 
     json_t* dataToJson() override {
@@ -188,6 +210,8 @@ inline void syText(NVGcontext* vg, float x, float y, float size, NVGcolor c, int
 }
 
 #include "PolishTheme.hpp"
+#include "NztLook.hpp"
+#include "NztWordKey.hpp"
 
 struct SyDisplay : TransparentWidget {
     Symphonics* m = NULL;
@@ -201,10 +225,10 @@ struct SyDisplay : TransparentWidget {
         if (layer != 1) return;
         NVGcontext* vg = args.vg;
         float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
+        nztGlass(vg, W, H);
         std::string ch = m ? (m->resting() ? std::string("REST") : chordName(m->chordNow())) : std::string("Dm9");
-        syText(vg, 4.f, 11.f, 13.f, oled::amber(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, ch);
-        syText(vg, W - 4.f, 11.f, 6.f, oled::amber(190), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, kStyleName[m ? m->style() : 0]);
+        syText(vg, 4.f, 11.f, 13.f, kNztSnow, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, ch);
+        syText(vg, W - 4.f, 11.f, 6.f, kNztSnow, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, kStyleName[m ? m->style() : 0]);
 
         double now = system::getTime();
         if (m && now - lastT >= 1.0 / 24.0) {
@@ -222,8 +246,8 @@ struct SyDisplay : TransparentWidget {
             char t[8];
             snprintf(t, sizeof t, "%s%d", kNote[n % 12], n / 12 - 1);
             bool on = m ? m->gateLeft[i] > 0.f : i != 2;
-            syText(vg, x, 23.f, 5.f, oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, VN[i]);
-            syText(vg, x + 9.f, 23.f, 7.f, on ? oled::amber() : oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, t);
+            syText(vg, x, 23.f, 5.f, kNztSnow, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, VN[i]);
+            syText(vg, x + 9.f, 23.f, 7.f, on ? kNztSnow : kNztSnow, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, t);
         }
 
         float y0 = 30.f, y1 = H - 4.f, lh = (y1 - y0) / 4.f, cw = (W - 8.f) / kN;
@@ -279,6 +303,26 @@ static void syPlate(NVGcontext* vg, float x, float y, float w, float h) {
 
 static const float PW = 60.96f;
 
+static const float kSyJX[4] = {10.5f, 25.98f, 38.18f, 50.38f}, kSyJY = 70.6f, kSyJD = 11.4f;
+static const int kSyIn[5] = {Symphonics::CLOCK_INPUT, Symphonics::RESET_INPUT, Symphonics::ROOT_INPUT, Symphonics::CHORD_INPUT, Symphonics::STYLE_INPUT};
+static const int kSyOut[3][5] = {{Symphonics::PITCH_OUTPUT, Symphonics::BASS_PITCH_OUTPUT, Symphonics::CELLO_PITCH_OUTPUT, Symphonics::VIOLA_PITCH_OUTPUT, Symphonics::VIOLIN_PITCH_OUTPUT},
+                                 {Symphonics::GATE_OUTPUT, Symphonics::BASS_GATE_OUTPUT, Symphonics::CELLO_GATE_OUTPUT, Symphonics::VIOLA_GATE_OUTPUT, Symphonics::VIOLIN_GATE_OUTPUT},
+                                 {Symphonics::EXPR_OUTPUT, Symphonics::BASS_EXPR_OUTPUT, Symphonics::CELLO_EXPR_OUTPUT, Symphonics::VIOLA_EXPR_OUTPUT, Symphonics::VIOLIN_EXPR_OUTPUT}};
+
+struct SyRows : TransparentWidget {
+    void draw(const DrawArgs& args) override {
+        NztAccentOff none;
+        for (int i = 0; i < 5; i++) {
+            NVGcolor c = nztRampCol(i / 4.f);
+            c.a = 0.26f;
+            nvgBeginPath(args.vg);
+            nvgRoundedRect(args.vg, 0.f, mm2px(i * kSyJD), box.size.x, mm2px(10.5f), mm2px(0.8f));
+            nvgFillColorRaw(args.vg, c);
+            nvgFill(args.vg);
+        }
+    }
+};
+
 struct SymphonicsWidget : ModuleWidget {
     SymphonicsWidget(Symphonics* module) {
         setModule(module);
@@ -295,9 +339,9 @@ struct SymphonicsWidget : ModuleWidget {
         d->m = module;
         d->box.pos = mm2px(Vec(4.f, 10.5f));
         d->box.size = mm2px(Vec(PW - 8.f, 24.f));
-        addChild(d);
+        fsAddScreen(this, d);
         for (int i = 0; i < 3; i++) {
-            oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(4.f + i * 17.9f, 36.4f)), module, Symphonics::STYLE_PARAM);
+            FsWord* c = createParam<FsWord>(mm2px(Vec(4.f + i * 17.9f, 36.4f)), module, Symphonics::STYLE_PARAM);
             c->box.size = mm2px(Vec(16.9f, oled::kCellH));
             c->module = module; c->setTo = i; c->label = kStyleName[i]; c->fontSize = 6.f;
             c->keyTint = true; c->keyCol = nztRampCol(i / 2.f);
@@ -311,17 +355,18 @@ struct SymphonicsWidget : ModuleWidget {
             addChild(r);
             addParam(createParamCentered<NztGK_S>(mm2px(Vec(KX[i], 52.f)), module, KP[i]));
         }
-        const float JX[3] = {11.5f, PW * 0.5f, PW - 11.5f};
-        addInput(createInputCentered<SmallJack>(mm2px(Vec(JX[0], 68.f)), module, Symphonics::CLOCK_INPUT));
-        addInput(createInputCentered<SmallJack>(mm2px(Vec(JX[1], 68.f)), module, Symphonics::RESET_INPUT));
-        addInput(createInputCentered<SmallJack>(mm2px(Vec(JX[2], 68.f)), module, Symphonics::STYLE_INPUT));
-        addInput(createInputCentered<SmallJack>(mm2px(Vec(JX[0], 82.f)), module, Symphonics::ROOT_INPUT));
-        addInput(createInputCentered<SmallJack>(mm2px(Vec(JX[1], 82.f)), module, Symphonics::CHORD_INPUT));
-        addOutput(createOutputCentered<SmallJack>(mm2px(Vec(JX[0], 101.f)), module, Symphonics::PITCH_OUTPUT));
-        addOutput(createOutputCentered<SmallJack>(mm2px(Vec(JX[1], 101.f)), module, Symphonics::GATE_OUTPUT));
-        addOutput(createOutputCentered<SmallJack>(mm2px(Vec(JX[2], 101.f)), module, Symphonics::EXPR_OUTPUT));
-        addOutput(createOutputCentered<SmallJack>(mm2px(Vec(JX[0], 115.f)), module, Symphonics::BASS_PITCH_OUTPUT));
-        addOutput(createOutputCentered<SmallJack>(mm2px(Vec(JX[1], 115.f)), module, Symphonics::BASS_GATE_OUTPUT));
+        PTOutPlate* op = createWidget<PTOutPlate>(mm2px(Vec(19.f, 59.4f)));
+        op->lift = 0x21 - 0x16;
+        op->box.size = mm2px(Vec(38.36f, 61.2f));
+        addChild(op);
+        SyRows* rows = createWidget<SyRows>(mm2px(Vec(20.f, kSyJY - 6.65f)));
+        rows->box.size = mm2px(Vec(36.36f, 57.f));
+        addChild(rows);
+        for (int i = 0; i < 5; i++) {
+            SmallJack* in = createInputCentered<SmallJack>(mm2px(Vec(kSyJX[0], kSyJY + i * kSyJD)), module, kSyIn[i]);
+            for (int c = 0; c < 3; c++) addOutput(createOutputCentered<SmallJack>(mm2px(Vec(kSyJX[1 + c], kSyJY + i * kSyJD)), module, kSyOut[c][i]));
+            addInput(in);
+        }
         if (module) addChild(songlink::RowBadge::create(box.size, module));
     }
     void draw(const DrawArgs& args) override {
@@ -338,23 +383,17 @@ struct SymphonicsWidget : ModuleWidget {
 
         const NVGcolor org = nvgRGB(0xff, 0xff, 0xff);
         syPlate(vg, mm2px(3.6f), mm2px(43.2f), w - mm2px(7.2f), mm2px(15.f));
-        syPlate(vg, mm2px(3.6f), mm2px(59.4f), w - mm2px(7.2f), mm2px(28.2f));
-        syPlate(vg, mm2px(3.6f), mm2px(90.f), w - mm2px(7.2f), mm2px(30.6f));
+        syPlate(vg, mm2px(3.6f), mm2px(59.4f), mm2px(13.8f), mm2px(61.2f));
         const char* KN[3] = {"SPREAD", "MOTION", "CHAOS"};
         const float KX[3] = {11.5f, PW * 0.5f, PW - 11.5f};
-        for (int i = 0; i < 3; i++) syText(vg, mm2px(KX[i]), mm2px(45.6f), 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, KN[i]);
-        const float JX[3] = {11.5f, PW * 0.5f, PW - 11.5f};
-        const char* L1[3] = {"CLOCK", "RESET", "STYLE"};
-        const char* L2[2] = {"ROOT", "CHORD"};
-        const char* L3[3] = {"PITCH", "GATE", "EXPR"};
-        const char* L4[2] = {"BASS", "B.GATE"};
-        for (int i = 0; i < 3; i++) syText(vg, mm2px(JX[i]), mm2px(62.5f), 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, L1[i]);
-        for (int i = 0; i < 2; i++) syText(vg, mm2px(JX[i]), mm2px(76.5f), 5.5f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, L2[i]);
-        for (int i = 0; i < 3; i++) syText(vg, mm2px(JX[i]), mm2px(95.5f), 5.5f, org, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, L3[i]);
-        for (int i = 0; i < 2; i++) syText(vg, mm2px(JX[i]), mm2px(109.5f), 5.5f, org, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, L4[i]);
-        syText(vg, mm2px(JX[2]), mm2px(79.f), 5.f, dim, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "IN");
-        syText(vg, mm2px(JX[2]), mm2px(112.f), 5.f, org, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "OUT");
+        for (int i = 0; i < 3; i++) syText(vg, mm2px(KX[i]), mm2px(45.3f), 7.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, KN[i]);
+        static const char* const IN[5] = {"CLOCK", "RESET", "ROOT", "CHORD", "STYLE"};
+        static const char* const OUT[3][5] = {{"PITCH", "BASS", "CELLO", "VIOLA", "VIOLIN"}, {"GATE", "B.GATE", "C.GATE", "VA.GATE", "V.GATE"}, {"EXPR", "B.EXPR", "C.EXPR", "VA.EXPR", "V.EXPR"}};
+        syText(vg, mm2px(kSyJX[0]), mm2px(61.8f), 9.f, dim, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "IN");
+        for (int i = 0; i < 5; i++) syText(vg, mm2px(kSyJX[0]), mm2px(kSyJY + i * kSyJD - 5.1f), 7.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, IN[i]);
         ModuleWidget::draw(args);
+        syText(vg, mm2px(kSyJX[2]), mm2px(61.8f), 9.f, org, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "OUT");
+        for (int c = 0; c < 3; c++) for (int i = 0; i < 5; i++) syText(vg, mm2px(kSyJX[1 + c]), mm2px(kSyJY + i * kSyJD - 5.1f), 7.f, org, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, OUT[c][i]);
     }
     void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }
 };

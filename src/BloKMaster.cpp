@@ -2,6 +2,8 @@
 #include "BoldFont.hpp"
 #include "BloKMaster_layout.hpp"
 #include "OledUi.hpp"
+#include "NztSoftKey.hpp"
+#include "JackRings.hpp"
 #include "ModulePictures.hpp"
 #include <cmath>
 #include <algorithm>
@@ -740,8 +742,8 @@ struct MasterDisplayBase : TransparentWidget {
     std::shared_ptr<window::Font> font;
     void bg(const DrawArgs& a) {
         nvgBeginPath(a.vg);
-        nvgRoundedRect(a.vg, 0, 0, box.size.x, box.size.y, 3.f);
-        nvgFillColorRaw(a.vg, nvgRGB(0x0f, 0x0f, 0x10));
+        nvgRoundedRect(a.vg, 0, 0, box.size.x, box.size.y, 2.f);
+        nvgFillColorRaw(a.vg, nvgRGB(0x08, 0x08, 0x08));
         nvgFill(a.vg);
     }
     void frame(const DrawArgs& a) {}
@@ -753,7 +755,7 @@ struct MasterDisplayBase : TransparentWidget {
         if (!loadFont()) return;
         nvgFontFaceId(a.vg, font->handle);
         nvgFontSize(a.vg, size);
-        nvgFillColorRaw(a.vg, c);
+        nvgFillColorRaw(a.vg, c.r == c.g && c.g == c.b ? nvgRGB(0xe6, 0xe6, 0xe6) : c);
         nvgTextAlign(a.vg, align);
         nvgText(a.vg, x, y, s, nullptr);
     }
@@ -784,6 +786,19 @@ struct PanelText : TransparentWidget {
 
 #undef nvgFillColor
 #undef nvgStrokeColor
+namespace oled {
+using namespace ::oled;
+inline NVGcolor acc(int a = 255) { return bmAcc(a); }
+}
+typedef BlackJack PTJack;
+struct PTRandBtn : app::ParamWidget {};
+template <class M>
+struct PTLoopArrow : app::ParamWidget {
+    float flash = 0.f;
+    int dir = 1;
+};
+#include "NztLook.hpp"
+#include "NztWordKey.hpp"
 
 struct SpectrumDisplay : MasterDisplayBase {
     float hold[NSPEC] = {};
@@ -1291,12 +1306,12 @@ struct BlokMasterWidget : ModuleWidget {
         knob(6, 3, BlokMaster::TILT_PARAM);
 
         const int btnParam[4] = {BlokMaster::BYPASS_PARAM, BlokMaster::AUTO_PARAM, BlokMaster::MONO_PARAM, BlokMaster::SIDESOLO_PARAM};
-        const int btnLight[4] = {BlokMaster::BYPASS_LIGHT, BlokMaster::AUTO_LIGHT, BlokMaster::MONO_LIGHT, BlokMaster::SIDESOLO_LIGHT};
         for (int i = 0; i < 4; i++) {
-            Vec p = mm2px(Vec(BML::BTN_X[i], BML::BTN_Y));
-            addChild(createLightCentered<SmallLight<BMOrangeLight>>(p, module, btnLight[i]));
-            auto* b = createParamCentered<TL1105>(p, module, btnParam[i]);
-            b->momentary = false;
+            FsWord* b = createParam<FsWord>(mm2px(Vec(BML::BTN_X[i] - 5.f, BML::BTN_Y - 2.5f)), module, btnParam[i]);
+            b->box.size = mm2px(Vec(10.f, 5.f));
+            b->module = module;
+            b->latch = true;
+            b->label = "";
             addParam(b);
         }
 
@@ -1319,32 +1334,32 @@ struct BlokMasterWidget : ModuleWidget {
         sp->module = module;
         sp->box.pos = mm2px(Vec(BML::D1[0], BML::D1[1]));
         sp->box.size = mm2px(Vec(BML::D1[2], BML::D1[3]));
-        addChild(sp);
+        fsAddScreen(this, sp);
 
         auto* md = new MeterDisplay();
         md->module = module;
         md->box.pos = mm2px(Vec(BML::D2[0], BML::D2[1]));
         md->box.size = mm2px(Vec(BML::D2[2], BML::D2[3]));
-        addChild(md);
+        fsAddScreen(this, md);
 
         auto* dt = new DynamicsTracker();
         dt->module = module;
         dt->box.pos = mm2px(Vec(BML::D3[0], BML::D3[1]));
         dt->box.size = mm2px(Vec(BML::D3[2], BML::D3[3]));
-        addChild(dt);
+        fsAddScreen(this, dt);
 
         auto* td = new ToneDisplay();
         td->module = module;
         td->box.pos = mm2px(Vec(BML::D4[0], BML::D4[1]));
         td->box.size = mm2px(Vec(BML::D4[2], BML::D4[3]));
-        addChild(td);
+        fsAddScreen(this, td);
 
         static const char* const viewName[NUM_VIEWS] = {"LIM", "COMP", "MULTI", "LOUD"};
         const float CG = 1.f, CW = (BML::D3[2] - 4.f - CG * (NUM_VIEWS - 1)) / NUM_VIEWS;
         for (int i = 0; i < NUM_VIEWS; i++) {
             BMCell* c = createParam<BMCell>(mm2px(Vec(BML::D3[0] + 2.f + i * (CW + CG), BML::D3[1] + kCellTop)), module,
                                                     BlokMaster::VIEW_LIM_PARAM + i);
-            c->box.size = mm2px(Vec(CW, oled::kCellH));
+            c->box.size = mm2px(Vec(CW, ::oled::kCellH));
             c->module = module; c->label = viewName[i]; c->previewLit = i == 0;
             c->keyTint = true; c->keyCol = nztRampCol(i / 3.f);
             if (module) c->flash = &module->viewOn[i];

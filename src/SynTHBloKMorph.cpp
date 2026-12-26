@@ -7,6 +7,8 @@
 #include "JackLed.hpp"
 #include "BoldFont.hpp"
 #include "Matrix8_ui.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 #include <atomic>
 #include <mutex>
 #include <set>
@@ -154,7 +156,7 @@ struct Morph : Module, songlink::Member {
         return ok ? q->getValue() : 0.f;
     }
 
-    void writeKnob(int64_t mid, int par, float v) { if (userhold::held(mid)) return; if (ParamQuantity* q = pq(mid, par)) q->setValue(v); }
+    void writeKnob(int64_t mid, int par, float v) { if (userhold::held(mid)) return; if (ParamQuantity* q = pq(mid, par)) q->setImmediateValue(v); }
 
     void capture(int slot) {
         mph::Snap& s = slots[slot];
@@ -321,6 +323,8 @@ inline void mText(NVGcontext* vg, float x, float y, float size, NVGcolor c, int 
 }
 
 #include "PolishTheme.hpp"
+#include "NztLook.hpp"
+#include "NztWordKey.hpp"
 
 static std::string slotNum(int i) { return string::f("%d", i + 1); }
 
@@ -335,7 +339,7 @@ struct MorphDisplay : TransparentWidget {
         if (layer != 1) return;
         NVGcontext* vg = args.vg;
         float W = box.size.x, H = box.size.y, px = mm2px(2.8f);
-        oled::box(args, W, H);
+        nztGlass(vg, W, H);
         std::string st, pct;
         float bar = 0.f;
         int from = 0, to = 1;
@@ -367,8 +371,8 @@ struct MorphDisplay : TransparentWidget {
             v[6] = string::f("%d", m->held());
             v[7] = string::f("%d", (int) m->lockedMods.size());
         }
-        mText(vg, px, mm2px(4.1f), 8.f, oled::amber(), NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, st);
-        mText(vg, W - px, mm2px(4.1f), 8.f, oled::amber(), NVG_ALIGN_RIGHT | NVG_ALIGN_BASELINE, pct);
+        mText(vg, px, mm2px(4.1f), 8.f, kNztSnow, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, st);
+        mText(vg, W - px, mm2px(4.1f), 8.f, kNztSnow, NVG_ALIGN_RIGHT | NVG_ALIGN_BASELINE, pct);
         float bx = px, bw = W - 2.f * px, by = mm2px(5.7f), bh = mm2px(1.3f);
 
         nvgBeginPath(vg); nvgRect(vg, bx, by, bw, bh); nvgFillColor(vg, oled::offFill()); nvgFill(vg);
@@ -377,18 +381,19 @@ struct MorphDisplay : TransparentWidget {
             nvgFillColor(vg, oled::acc()); nvgFill(vg);
         }
         (void) from; (void) to;
-        nvgBeginPath(vg); oled::divider(args, px, mm2px(8.8f), W - px, mm2px(8.8f)); oled::dividerStroke(args);
         static const char* const kName[8] = {"TIME", "TEMPO", "KNOBS", "MODULES", "SAVED", "CLOCK", "HELD", "LOCKED"};
         for (int i = 0; i < 8; i++) {
             float x = px + (i % 4) * (W - 2.f * px) / 4.f, y = mm2px(11.1f + (i / 4) * 4.7f);
-            mText(vg, x, y, 5.5f, oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, kName[i]);
-            mText(vg, x, y + mm2px(2.6f), 7.f, oled::amber(), NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, v[i]);
+            mText(vg, x, y, 5.5f, kNztSnow, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, kName[i]);
+            mText(vg, x, y + mm2px(2.6f), 7.f, kNztSnow, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, v[i]);
         }
     }
 };
 
 struct SnapRow : OpaqueWidget {
     Morph* m = NULL;
+    FsKey caps[mph::kSlots];
+    int down = -1;
     float gap() { return mm2px(1.9f); }
     float cellW() { return (box.size.x - 7.f * gap()) / mph::kSlots; }
     int at(float x) { int i = (int) (x / (cellW() + gap())); return (i >= 0 && i < mph::kSlots && x - i * (cellW() + gap()) <= cellW()) ? i : -1; }
@@ -420,10 +425,12 @@ struct SnapRow : OpaqueWidget {
 
                 NztAccentOff bankOff;
                 NVGcolor col = nztBankCol(i);
-                if (sel) { nvgSave(vg); nvgTranslate(vg, x, cy); nztPadGlow(vg, Vec(cw, ch), col); nvgRestore(vg); }
-                nvgBeginPath(vg); nvgRoundedRect(vg, x, cy, cw, ch, 1.5f);
-                nvgFillColorRaw(vg, sel ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.18f) : nvgLerpRGBA(oled::offFill(), col, used[i] ? 0.28f : 0.12f)); nvgFill(vg);
-                mText(vg, x + cw * 0.5f, cy + ch * 0.5f, 8.f, sel ? (i < 5 ? nvgRGB(0x10, 0x10, 0x10) : nvgRGB(0xff, 0xf4, 0xe8)) : used[i] ? nztBankInk(i) : nvgTransRGBA(nztBankInk(i), 120), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, slotNum(i));
+                caps[i].run(NULL, sel ? 1.f : 0.f, i == down && nztsoft::Key::held(this));
+                nvgSave(vg);
+                nvgTranslate(vg, x, cy);
+                caps[i].paint(vg, Vec(cw, ch), used[i] ? FsKey::off(col) : nvgLerpRGBA(nvgRGB(0x1c, 0x1c, 0x1e), col, 0.16f), nztsoft::hot(col, 0.1f));
+                nvgRestore(vg);
+                mText(vg, x + cw * 0.5f, cy + ch * 0.5f + caps[i].dip(), 8.f, sel ? (i < 5 ? nvgRGB(0x10, 0x10, 0x10) : nvgRGB(0xff, 0xf4, 0xe8)) : used[i] ? nztBankInk(i) : nvgTransRGBA(nztBankInk(i), 120), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, slotNum(i));
             }
         }
     }
@@ -432,6 +439,7 @@ struct SnapRow : OpaqueWidget {
         int i = e.pos.y >= mm2px(2.4f) ? at(e.pos.x) : -1;
         if (i < 0) { OpaqueWidget::onButton(e); return; }
         if (e.button == GLFW_MOUSE_BUTTON_LEFT) {
+            down = i;
             if ((e.mods & RACK_MOD_MASK) == GLFW_MOD_SHIFT) m->saveHere(i);
             else m->reqRecall.store(i);
             e.consume(this);
@@ -457,9 +465,9 @@ struct TimeDisplay : TransparentWidget {
     void drawLayer(const DrawArgs& args, int layer) override {
         NztKeepDark nztKeepDark;
         if (layer != 1) return;
-        oled::box(args, box.size.x, box.size.y);
+        nztGlass(args.vg, box.size.x, box.size.y);
         int t = m ? clamp((int) std::round(m->params[Morph::TIME_PARAM].getValue()), 0, mph::kTimes - 1) : 5;
-        mText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, 7.f, oled::amber(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, mph::kTimeName[t]);
+        mText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, 7.f, kNztSnow, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, mph::kTimeName[t]);
     }
 };
 
@@ -525,7 +533,7 @@ struct MorphWidget : ModuleWidget {
     void cells(float x0, float w, float y, const int* par, const char* const* lab, const int* jack) {
         float g = 1.f, bw = (w - 2.f * g) / 3.f;
         for (int i = 0; i < 3; i++) {
-            oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(x0 + i * (bw + g), y)), module, par[i]);
+            FsWord* c = createParam<FsWord>(mm2px(Vec(x0 + i * (bw + g), y)), module, par[i]);
             c->box.size = mm2px(Vec(bw, oled::kCellH));
             c->module = module; c->label = lab[i]; c->fontSize = 5.5f; c->jack = jack[i];
             addParam(c);
@@ -542,7 +550,7 @@ struct MorphWidget : ModuleWidget {
         ptLiftPlate(this, PW - 23.2f, 98.4f, PW - 3.f, 121.5f, 13);
         MorphDisplay* d = createWidget<MorphDisplay>(mm2px(Vec(6.f, 10.5f)));
         d->box.size = mm2px(Vec(PW - 12.f, 20.f)); d->m = module;
-        addChild(d);
+        fsAddScreen(this, d);
         SnapRow* sr = createWidget<SnapRow>(mm2px(Vec(6.f, 37.4f)));
         sr->box.size = mm2px(Vec(PW - 12.f, 8.2f)); sr->m = module;
         addChild(sr);
@@ -558,7 +566,7 @@ struct MorphWidget : ModuleWidget {
         addParam(createParamCentered<NztGK_M>(mm2px(Vec(GX, KY - 1.5f)), module, Morph::TIME_PARAM));
         TimeDisplay* td = createWidget<TimeDisplay>(mm2px(Vec(PW - 16.6f, 53.3f)));
         td->box.size = mm2px(Vec(10.6f, 4.7f)); td->m = module;
-        addChild(td);
+        fsAddScreen(this, td);
         static const int P1[3] = {Morph::SNAPA_PARAM, Morph::SNAPB_PARAM, Morph::RANDB_PARAM}, J1[3] = {-1, -1, -1};
         static const char* const L1[3] = {"SAVE START", "SAVE END", "MUTATE"};
         cells(6.f, 34.f, 86.2f, P1, L1, J1);

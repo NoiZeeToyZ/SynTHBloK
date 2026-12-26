@@ -7,6 +7,8 @@
 #include "GlitchEcho_dsp.hpp"
 #include "JackLed.hpp"
 #include "BoldFont.hpp"
+#include "NztSoftKey.hpp"
+#define NZT_SOFT_KEYS
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -282,6 +284,14 @@ inline void geText(NVGcontext* vg, float x, float y, float size, NVGcolor c, int
 }
 
 #include "PolishTheme.hpp"
+#include "NztLook.hpp"
+static const NVGcolor kGeSnow = nvgRGB(0xe6, 0xe6, 0xe6);
+static void geGlass(NVGcontext* vg, float w, float h) {
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, 0.f, 0.f, w, h, 2.f);
+    nvgFillColorRaw(vg, nvgRGB(0x08, 0x08, 0x08));
+    nvgFill(vg);
+}
 
 struct GeDisplay : TransparentWidget {
     GlitchEcho* m = NULL;
@@ -292,12 +302,12 @@ struct GeDisplay : TransparentWidget {
         if (layer != 1) return;
         NVGcontext* vg = args.vg;
         float W = box.size.x, H = box.size.y;
-        oled::box(args, W, H);
+        geGlass(vg, W, H);
         if (liveH > 0.f) H = liveH;
         int mv = m ? m->moveNow.load() : ge::MV_ROLL16;
         bool fz = m && m->P.freeze;
         std::string big = mv != ge::MV_NONE ? ge::kMoveName[mv] : fz ? std::string("FREEZE") : std::string("READY");
-        geText(vg, 4.f, 11.f, 13.f, mv != ge::MV_NONE || fz ? oled::amber() : oled::amber(120), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, big);
+        geText(vg, 4.f, 11.f, 13.f, kGeSnow, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, big);
 
         int st = m ? m->step : 36, phrase = m ? std::max(1, m->phrase) : 8;
         int bar = st >= 0 ? (st / 16) % phrase : -1;
@@ -305,7 +315,7 @@ struct GeDisplay : TransparentWidget {
         float bpm = m ? (ext && m->period > 0.f ? 15.f / m->period : m->params[GlitchEcho::BPM_PARAM].getValue()) : 141.f;
         std::string pos = (bar >= 0 ? string::f("BAR %d/%d", bar + 1, phrase) : std::string("BAR -/") + std::to_string(phrase))
                         + string::f("   %d BPM   %s", (int) std::round(bpm), ext ? "CLOCK IN" : "OWN CLOCK");
-        geText(vg, 4.f, 24.f, 5.5f, oled::grey(0xb8), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, pos);
+        geText(vg, 4.f, 24.f, 5.5f, kGeSnow, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, pos);
 
         static const char* const SH[8] = {"R16", "R32", "REV", "PIT", "STOP", "GATE", "CRSH", "SWP"};
         float px = W * 0.36f, pw = W * 0.068f, ph = 9.5f, py = 5.f;
@@ -333,7 +343,7 @@ struct GeDisplay : TransparentWidget {
             for (int i = 0; i < 6; i++) {
                 float v = m ? m->paramQuantities[GP[i]]->getScaledValue() : 0.3f + 0.1f * i;
                 float x = gx + i * gw;
-                geText(vg, x, gy, 4.8f, oled::dim(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, GN[i]);
+                geText(vg, x, gy, 4.8f, kGeSnow, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, GN[i]);
                 float bx = x + 19.f, bw2 = gw - 25.f;
                 nvgBeginPath(vg); nvgRect(vg, bx, gy - 1.2f, bw2, 2.4f); nvgFillColor(vg, oled::offFill()); nvgFill(vg);
                 nvgBeginPath(vg); nvgRect(vg, bx, gy - 1.2f, bw2 * clamp(v, 0.f, 1.f), 2.4f); nvgFillColor(vg, oled::acc(mv != ge::MV_NONE ? 255 : 170)); nvgFill(vg);
@@ -349,12 +359,12 @@ struct GeDisplay : TransparentWidget {
             e2 = string::f("FDBK %d  MIX %d  TONE %d", pc(GlitchEcho::FDBK_PARAM), pc(GlitchEcho::EMIX_PARAM), pc(GlitchEcho::TONE_PARAM));
         }
         else { e1 = "ECHO 1/8D PING-PONG"; e2 = "FDBK 40  MIX 30  TONE 50"; }
-        geText(vg, W - 4.f, 7.f, 5.5f, oled::amber(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, e1);
-        geText(vg, W - 4.f, 15.f, 5.5f, oled::dim(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, e2);
+        geText(vg, W - 4.f, 7.f, 5.5f, kGeSnow, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, e1);
+        geText(vg, W - 4.f, 15.f, 5.5f, kGeSnow, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, e2);
         bool autoOn = m ? m->params[GlitchEcho::AUTO_PARAM].getValue() > 0.5f : true;
         std::string au = autoOn ? string::f("AUTO %d%%%s", (int) std::round((m ? m->params[GlitchEcho::CHANCE_PARAM].getValue() : 0.06f) * 100.f),
                                             m && m->fillsOnly ? " FILLS" : "") : std::string("AUTO OFF");
-        geText(vg, W - 4.f, 23.f, 5.5f, autoOn ? oled::green() : oled::dim(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, au);
+        geText(vg, W - 4.f, 23.f, 5.5f, autoOn ? oled::green() : kGeSnow, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, au);
 
         {
             const int N = GlitchEcho::kFeed;
@@ -482,7 +492,7 @@ static void step(GlitchEcho* m, const Row& r, int dir) {
 struct GeMenu : OpaqueWidget {
     GlitchEcho* m = NULL;
     int page = 0, sel[3] = {1, 1, 1};
-    static constexpr float kTabH = 3.8f, kTop = 5.4f, kRowH = 3.8f, kPadsX0 = 36.f, kPadsDX = 4.f;
+    static constexpr float kBody = 4.4f, kTop = 5.1f, kRowH = 3.8f, kPadsX0 = 36.f, kPadsDX = 4.f;
     void draw(const DrawArgs& args) override {}
     void drawLayer(const DrawArgs& args, int layer) override {
         OpaqueWidget::drawLayer(args, layer);
@@ -490,23 +500,37 @@ struct GeMenu : OpaqueWidget {
         NztKeepDark nztKeepDark;
         NVGcontext* vg = args.vg;
         float W = box.size.x;
-        nvgBeginPath(vg); nvgRect(vg, mm2px(1.f), 0.f, W - mm2px(2.f), 0.6f); nvgFillColor(vg, oled::grey(0xb4, 40)); nvgFill(vg);
         static const char* const TN[3] = {"GLITCH", "AUTO", "ECHO"};
         float tw = (W - mm2px(4.f)) / 3.f;
         for (int i = 0; i < 3; i++) {
             float x = mm2px(2.f) + i * tw;
             bool on = i == page;
-            NVGcolor col = i == 1 ? oled::green() : oled::acc();
-            nvgBeginPath(vg); nvgRoundedRect(vg, x + 1.f, mm2px(1.f), tw - 2.f, mm2px(kTabH - 0.6f), 1.5f);
-            nvgFillColorRaw(vg, on ? col : oled::offFill()); nvgFill(vg);
-            geText(vg, x + tw * 0.5f, mm2px(1.f + (kTabH - 0.6f) * 0.5f), 6.f, on ? oled::ink() : oled::grey(0x9a), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, TN[i]);
+            const NVGcolor org = nvgRGB(0xff, 0x7a, 0x00);
+            const float y0 = mm2px(on ? 0.7f : 1.2f), y1 = mm2px(kBody), xa = x + 0.4f, xb = x + tw - 0.4f, sl = 2.4f, dn = on ? 0.5f : 0.f;
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, xa, y1 + dn);
+            nvgLineTo(vg, xa + sl, y0);
+            nvgLineTo(vg, xb - sl, y0);
+            nvgLineTo(vg, xb, y1 + dn);
+            nvgClosePath(vg);
+            nvgFillColorRaw(vg, on ? nvgRGB(0x22, 0x22, 0x25) : nvgRGB(0x13, 0x13, 0x15));
+            nvgFill(vg);
+            nvgBeginPath(vg);
+            nvgRect(vg, xa + sl, y0, xb - xa - 2.f * sl, on ? 1.1f : 0.6f);
+            nvgFillColorRaw(vg, on ? org : nvgRGB(0x6a, 0x36, 0x0c));
+            nvgFill(vg);
+            geText(vg, x + tw * 0.5f, 0.5f * (y0 + y1) + 0.4f, 6.f, on ? org : kGeSnow, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, TN[i]);
         }
+        nvgBeginPath(vg);
+        nvgRect(vg, mm2px(2.f), mm2px(kBody), W - mm2px(4.f), box.size.y - mm2px(kBody + 0.4f));
+        nvgFillColorRaw(vg, nvgRGB(0x22, 0x22, 0x25));
+        nvgFill(vg);
         const std::vector<gem::Row>& rows = gem::page(page);
         for (int i = 0; i < (int) rows.size(); i++) {
             float y = mm2px(kTop + i * kRowH), h = mm2px(kRowH), yc = y + h * 0.5f;
             bool s = i == sel[page];
-            if (s) { nvgBeginPath(vg); nvgRoundedRect(vg, mm2px(1.f), y + 0.5f, W - mm2px(2.f), h - 1.f, 1.5f); nvgFillColorRaw(vg, nvgRGB(0x2a, 0x1c, 0x0e)); nvgFill(vg); }
-            geText(vg, mm2px(3.f), yc, 6.f, s ? oled::grey(0xe6) : oled::grey(0x96), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, rows[i].name);
+            if (s) { nvgBeginPath(vg); nvgRect(vg, mm2px(2.f), y + 0.5f, W - mm2px(4.f), h - 1.f); nvgFillColorRaw(vg, nvgRGB(0x3a, 0x28, 0x16)); nvgFill(vg); }
+            geText(vg, mm2px(3.f), yc, 6.f, kGeSnow, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, rows[i].name);
             if (rows[i].kind == gem::PADS) {
                 for (int k = 0; k < 8; k++) {
                     bool am = m ? (m->autoMoves >> k & 1) != 0 : (k != 3 && k != 6);
@@ -515,7 +539,6 @@ struct GeMenu : OpaqueWidget {
                     nvgFillColorRaw(vg, am ? nztBankCol(k) : nztBankCol(k, 50)); nvgFill(vg);
                     geText(vg, bx + mm2px(kPadsDX - 0.5f) * 0.5f, yc, 5.5f, am ? nvgRGB(0x14, 0x14, 0x14) : oled::grey(0x70), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, string::f("%d", k + 1).c_str());
                 }
-                nvgBeginPath(vg); nvgRect(vg, mm2px(2.f), y + h - 0.5f, W - mm2px(4.f), 0.5f); nvgFillColor(vg, oled::grey(0xb4, 18)); nvgFill(vg);
                 continue;
             }
             std::string v = gem::show(m, rows[i]);
@@ -524,11 +547,10 @@ struct GeMenu : OpaqueWidget {
                                                {"1/8 DOTTED", "PING-PONG", "48 %", "50 %", "30 %", "128 BPM"}};
                 v = pv[page][i];
             }
-            geText(vg, W - mm2px(13.f), yc, 6.5f, oled::amber(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, v);
+            geText(vg, W - mm2px(13.f), yc, 6.5f, kGeSnow, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, v);
             NVGcolor ar = s ? oled::acc() : oled::grey(0x5a);
             geText(vg, W - mm2px(31.f), yc, 6.f, ar, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "\xe2\x97\x80");
             geText(vg, W - mm2px(8.5f), yc, 6.f, ar, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "\xe2\x96\xb6");
-            nvgBeginPath(vg); nvgRect(vg, mm2px(2.f), y + h - 0.5f, W - mm2px(4.f), 0.5f); nvgFillColor(vg, oled::grey(0xb4, 18)); nvgFill(vg);
         }
     }
     int rowAt(Vec p) {
@@ -575,6 +597,7 @@ struct GeMenu : OpaqueWidget {
 };
 
 struct GePad : app::ParamWidget {
+    FsKey soft;
     GlitchEcho* m = NULL;
     int idx = 0;
     void drawLayer(const DrawArgs& args, int layer) override {
@@ -582,16 +605,9 @@ struct GePad : app::ParamWidget {
         ParamWidget::drawLayer(args, layer);
         if (layer != 1) return;
         bool on = m ? m->padHeld(idx) : idx == 0;
-        float W = box.size.x, H = box.size.y;
 
         NztAccentOff bankOff;
-        NVGcolor col = nztBankCol(idx);
-        if (on) nztPadGlow(args.vg, box.size, col);
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 1.6f);
-        nvgFillColorRaw(args.vg, on ? nvgLerpRGBA(col, nvgRGB(0xff, 0xff, 0xff), 0.18f) : nvgLerpRGBA(oled::idle(), col, 0.28f));
-        nvgFill(args.vg);
-        geText(args.vg, W * 0.5f, H * 0.5f, 7.f, on ? (idx < 5 ? nvgRGB(0x10, 0x10, 0x10) : nvgRGB(0xff, 0xf4, 0xe8)) : nztBankInk(idx), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, kPadName[idx]);
+        fsBankKey(args.vg, this, soft, idx, on, kPadName[idx], 7.f, on);
     }
 
     void onButton(const ButtonEvent& e) override {
@@ -606,6 +622,21 @@ struct GePad : app::ParamWidget {
     void onDragStart(const DragStartEvent& e) override {}
     void onDragEnd(const DragEndEvent& e) override {
         if (e.button == GLFW_MOUSE_BUTTON_LEFT) if (ParamQuantity* pq = getParamQuantity()) pq->setValue(0.f);
+    }
+};
+
+struct GeKey : FsCap {
+    void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark dark;
+        app::ParamWidget::drawLayer(args, layer);
+        if (layer != 1) return;
+        NztAccentOff none;
+        const bool on = lit();
+        const NVGcolor org = nvgRGB(0xff, 0x7a, 0x00), ink = on ? nztsoft::inkOn(org) : nvgRGB(0xd6, 0xd6, 0xd6);
+        cap.run(this, on ? 1.f : 0.f, false);
+        cap.paint(args.vg, box.size, FsKey::off(kFsGrey), org);
+        if (module && jack >= 0 && module->inputs[jack].isConnected()) nztsoft::dot(args.vg, box.size.x - 2.6f, 2.6f + cap.dip(), ink);
+        nztsoft::text(args.vg, box.size.x * 0.5f, box.size.y * 0.5f + cap.dip(), fontSize, ink, label);
     }
 };
 
@@ -667,7 +698,7 @@ struct GlitchEchoWidget : ModuleWidget {
         d->box.pos = mm2px(Vec(5.f, 10.5f));
         d->box.size = mm2px(Vec(PW - 10.f, kGeScreenH));
         d->liveH = mm2px(24.f);
-        addChild(d);
+        fsAddScreen(this, d);
         GeMenu* gm = createWidget<GeMenu>(mm2px(Vec(5.f, 10.5f + 24.f)));
         gm->box.size = mm2px(Vec(PW - 10.f, kGeScreenH - 24.f));
         gm->m = module;
@@ -685,9 +716,9 @@ struct GlitchEchoWidget : ModuleWidget {
         const char* LN[3] = {"FREEZE", "AUTO", "JAM"};
         const float lw = (PW - 10.f - 2.f * 2.f) / 3.f;
         for (int i = 0; i < 3; i++) {
-            oled::Cell* c = createParam<oled::Cell>(mm2px(Vec(5.f + i * (lw + 2.f), kGePadY + 14.4f)), module, LP[i]);
+            GeKey* c = createParam<GeKey>(mm2px(Vec(5.f + i * (lw + 2.f), kGePadY + 14.4f)), module, LP[i]);
             c->box.size = mm2px(Vec(lw, oled::kCellH));
-            c->module = module; c->latch = true; c->label = LN[i]; c->fontSize = 6.5f;
+            c->module = module; c->latch = true; c->label = LN[i]; c->fontSize = 6.5f; c->raised = true;
             if (i == 0) c->jack = GlitchEcho::FREEZE_INPUT;
             addParam(c);
         }

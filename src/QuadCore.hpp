@@ -141,8 +141,7 @@ VOICE_BUTTON_LIGHT,
     float lfoPhase = 0.f;
     float lfo2Phase = 0.f;
     float lastReset = 0.f;
-    float lastResetTime = 0.f;
-    float resetPeriod = 0.5f;
+    bool resetLfo = true;
     float lfoFade = 0.f;
     bool lfoRetrig = false;
     float lfoDC = 0.f;
@@ -267,6 +266,7 @@ configInput(KEYTRACK_INPUT, "Keytrack CV");
         configInput(VOCT_INPUT, "1V/oct");
         configInput(PWM_CV_INPUT, "PWM CV");
         configInput(RESET_INPUT, "Reset");
+        getInputInfo(RESET_INPUT)->description = "A trigger restarts the LFO from the top";
         configInput(FM_CV_INPUT, "FM CV");
         configInput(CLOCK_IN_INPUT, "Clock");
         configInput(CUT_CV_INPUT, "Cutoff CV");
@@ -467,17 +467,6 @@ float accentKnob = params[ACCENT_PARAM].getValue();
         bool resetTrig = (resetNow > 1.f && lastReset <= 1.f);
         lastReset = resetNow;
 
-        if (resetTrig) {
-            resetPeriod = lastResetTime;
-            lastResetTime = 0.f;
-        }
-        else {
-            lastResetTime += dt;
-        }
-
-        if (params[LFO_SYNC_PARAM].getValue() > 0.5f && resetPeriod > 0.f)
-            lfoFreq = 1.f / resetPeriod;
-
         if (params[LFO_SYNC_PARAM].getValue() > 0.5f) {
             float k = params[LFO_RATE_PARAM].getValue();
             float div = 1.f;
@@ -497,6 +486,7 @@ float accentKnob = params[ACCENT_PARAM].getValue();
             lfoRetrig = false;
             if (params[LFO_RETRIG_PARAM].getValue() > 0.5f) { lfoPhase = 0.f; lfoFade = 0.f; }
         }
+        if (resetTrig && resetLfo) lfoPhase = lfo2Phase = 0.f;
         lfoPhase += lfoFreq * dt;
         if (lfoPhase >= 1.f)
             lfoPhase -= 1.f;
