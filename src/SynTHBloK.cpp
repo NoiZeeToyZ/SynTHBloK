@@ -144,6 +144,7 @@ namespace {
 struct PLClockDisplay : TransparentWidget {
     SynTHBloK* module = NULL;
     void draw(const DrawArgs& args) override {
+        NztKeepDark keepDark;
         NVGcontext* vg = args.vg;
         float w = box.size.x, h = box.size.y;
         nvgBeginPath(vg);
@@ -173,6 +174,7 @@ struct PLClockDisplay : TransparentWidget {
 struct PLVoiceDisplay : TransparentWidget {
     SynTHBloK* module = NULL;
     void draw(const DrawArgs& args) override {
+        NztKeepDark keepDark;
         if (!module) return;
         NVGcontext* vg = args.vg;
         mixlook::fsHole(vg, 0.f, 0.f, box.size.x, box.size.y, 2.f);

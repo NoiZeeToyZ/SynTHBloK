@@ -89,6 +89,7 @@ struct MlMeter : TransparentWidget {
     const float* level = NULL;
     int cells = 14;
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
@@ -125,6 +126,7 @@ struct MlInfo : OpaqueWidget {
     }
     std::string stepText() const { return module ? string::f("%d/%d", module->step + 1, clamp((int) module->params[LM::LEN_PARAM].getValue(), 1, 8)) : "1/8"; }
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         std::string r2, l3, r3;
         mlLines(module, r2, l3, r3);
@@ -165,7 +167,7 @@ struct MlName : TransparentWidget {
         nvgFontSize(args.vg, 7.f);
         nvgTextLetterSpacing(args.vg, gap);
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        nvgFillColorRaw(args.vg, nvgRGB(0xe2, 0xe2, 0xe2));
+        nztFillColorMapped(args.vg, nvgRGB(0xe2, 0xe2, 0xe2));
         nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, text.c_str(), NULL);
         nvgTextLetterSpacing(args.vg, 0.f);
     }

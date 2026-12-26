@@ -87,7 +87,8 @@ struct FsTitle : TransparentWidget {
         nvgFontSize(args.vg, kTitleSize);
         nvgTextLetterSpacing(args.vg, 0.f);
         nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, nvgRGB(0xff, 0x7a, 0x00));
+        if (nztLightNow()) { NztAccentOff none; nvgFillColorRaw(args.vg, nvgRGB(0xe0, 0x6a, 0x00)); }
+        else nvgFillColor(args.vg, nvgRGB(0xff, 0x7a, 0x00));
         nvgText(args.vg, 0.f, box.size.y * 0.5f, text.c_str(), NULL);
     }
 };
@@ -105,7 +106,7 @@ struct FsText : TransparentWidget {
         nvgFontSize(args.vg, size);
         nvgTextLetterSpacing(args.vg, 0.25f);
         nvgTextAlign(args.vg, align | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, col);
+        nztFillColorMapped(args.vg, col);
         if (maxW > 0.f) {
             const float w = nvgTextBounds(args.vg, 0.f, 0.f, t.c_str(), NULL, NULL);
             if (w > maxW) nvgFontSize(args.vg, size * maxW / w);
@@ -171,7 +172,7 @@ struct FsLight : OpaqueWidget {
         nvgFontSize(args.vg, size);
         nvgTextLetterSpacing(args.vg, 0.1f);
         nvgTextAlign(args.vg, (side ? NVG_ALIGN_LEFT : NVG_ALIGN_CENTER) | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, on() ? nvgRGB(0xf2, 0xef, 0xe8) : nvgRGB(0xa0, 0x9d, 0x98));
+        nztFillColorMapped(args.vg, nztLightNow() ? (on() ? nvgRGB(0xff, 0xff, 0xff) : nvgRGB(0xa0, 0xa0, 0xa0)) : on() ? nvgRGB(0xf2, 0xef, 0xe8) : nvgRGB(0xa0, 0x9d, 0x98));
         if (side) nvgText(args.vg, c.x + 4.8f, c.y + 0.1f, label, NULL);
         else nvgText(args.vg, c.x, c.y + 6.4f, label, NULL);
         nvgTextLetterSpacing(args.vg, 0.f);

@@ -693,6 +693,7 @@ struct GFStageDisplay : app::ParamWidget {
     const char* title = "";
     std::function<std::string()> status;
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
         bool lit = !mod || mod->on(onParam);
@@ -1094,6 +1095,7 @@ struct GFSeqScreen : TransparentWidget {
         module->seqOn[i] = true;
     }
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y, x0 = barX0();
         nvgBeginPath(args.vg);

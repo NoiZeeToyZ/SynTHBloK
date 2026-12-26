@@ -10,8 +10,6 @@ struct Entry { const char* slug; std::vector<int> in, out; };
 inline const std::vector<Entry>& table() {
     static const std::vector<Entry> t = {
         {"MatrixForge", {0,1}, {0,1}},
-        {"ForgeSynth", {}, {0,1,2,3,4,5,6,7}},
-        {"DuoFx", {3,4}, {0,1,2,3}},
         {"Duo", {3,4}, {0,1,2,3}},
         {"Drum", {3,4}, {0,1,10,11,12,13,14,15,16,17,28,29}},
         {"MtxQuad", {9,11}, {0,1,2,3,5,6,7,8,9}},

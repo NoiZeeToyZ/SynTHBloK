@@ -149,14 +149,7 @@ struct PTJack : SmallJack {};
 struct PTOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nvgSave(a.vg);
-        if (light) nvgGlobalCompositeBlendFuncSeparate(a.vg, NVG_ZERO, NVG_ONE_MINUS_SRC_COLOR, NVG_ZERO, NVG_ONE);
-        else nvgGlobalCompositeOperation(a.vg, NVG_LIGHTER);
-        nvgBeginPath(a.vg);
-        nvgRoundedRect(a.vg, 0.f, 0.f, box.size.x, box.size.y, r);
-        nztFillColorMapped(a.vg, nvgRGB(lift, lift, lift));
-        nvgFill(a.vg);
-        nvgRestore(a.vg);
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -196,7 +189,7 @@ struct PTJackLed : JackLed {
         float R = box.size.x * 0.5f;
         nvgBeginPath(args.vg);
         nvgCircle(args.vg, R, R, R);
-        nvgFillColor(args.vg, nvgRGB(0x1c, 0x1c, 0x1c));
+        nvgFillColor(args.vg, nztLightNow() ? nvgRGB(0xcf, 0xca, 0xc1) : nvgRGB(0x1c, 0x1c, 0x1c));
         nvgFill(args.vg);
     }
 };
@@ -253,6 +246,7 @@ struct PTLoopArrow : JLoopArrow<M> {
 template <class M>
 struct PTLoopDisplay : JLoopDisplay<M> {
     void draw(const widget::Widget::DrawArgs& args) override {
+        NztKeepDark keepDark;
         float W = this->box.size.x, H = this->box.size.y;
         oled::box(args, W, H);
         int n = this->len();
@@ -394,6 +388,7 @@ struct PTFXDisplay : FXDisplay {
         }
     }
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         FXG* m = module;
         float W = box.size.x, H = box.size.y;

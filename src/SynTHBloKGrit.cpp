@@ -156,6 +156,7 @@ inline void gText(NVGcontext* vg, float x, float y, float size, NVGcolor c, int 
 struct GritDisplay : TransparentWidget {
     Grit* m = NULL;
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         NVGcontext* vg = args.vg;
         float W = box.size.x, H = box.size.y;

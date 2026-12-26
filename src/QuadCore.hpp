@@ -1081,6 +1081,7 @@ struct ClockDisplay : TransparentWidget {
     }
 
     void draw(const DrawArgs& args) override {
+        NztKeepDark keepDark;
         NVGcontext* vg = args.vg;
         float w = box.size.x, h = box.size.y;
 
@@ -1136,6 +1137,7 @@ struct MainVoiceCountDisplay : TransparentWidget {
     }
 
     void draw(const DrawArgs& args) override {
+        NztKeepDark keepDark;
         if (!module) return;
 
         int voices = module->voiceSetting + 1;

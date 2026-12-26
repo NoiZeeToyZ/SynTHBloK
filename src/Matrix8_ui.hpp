@@ -139,6 +139,7 @@ struct JMidiDisplay : TransparentWidget {
     midi::Port* in = NULL;
     midi::Port* out = NULL;
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
@@ -337,6 +338,7 @@ struct JLoopDisplay : OpaqueWidget {
     int len() { return module ? clamp((int)module->params[M::LEN_PARAM].getValue(), 1, maxLen) : 6; }
     int half() { return (maxLen > 8 && module && module->step >= 8) ? 8 : 0; }
     void draw(const DrawArgs& args) override {
+        NztKeepDark keepDark;
         float W = box.size.x, H = box.size.y;
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, 0.f, 0.f, W, H, 2.f);

@@ -938,6 +938,7 @@ struct EchoScreen : TransparentWidget {
     }
 
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         const float W = box.size.x, H = box.size.y;
         nztGlass(args.vg, W, H);
@@ -1527,7 +1528,7 @@ struct SynTHBloKEchoWidget : ModuleWidget {
         label(717.f, 637.f, "MASTER");
         knob(717.f, 683.f, EC::MASTER_PARAM, 1.f, true);
         PTOutPlate* op = createWidget<PTOutPlate>(uv(780.f, 636.f));
-        op->lift = 22;
+        op->lift = 22; op->darkCard = true;
         op->box.size = uv(116.f, 79.f);
         addChild(op);
         label(808.f, yL, "L"); label(838.f, yL, "OUT"); label(868.f, yL, "R");

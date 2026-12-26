@@ -69,7 +69,7 @@ QUAD stays silent until something is patched into **1V/O IN**, **EG IN**, **FLT 
 | Jack | What it does |
 |---|---|
 | **IN**, **OUT** (top) | Clock in and clock out. A cable in IN takes over from the CLOCK knob. |
-| **RESET** | Has no effect in version 2.4.1 |
+| **RESET** | A trigger restarts the LFO |
 | **1V/O IN** | Notes, 1 volt per octave |
 | **PWM CV IN**, **FM CV IN**, **CUT CV IN**, **MOD CV IN**, **VCA CV IN** | CV for pulse width, pitch, cutoff, wave shape and level |
 | **EG IN** | Gate for the envelope |
@@ -85,7 +85,7 @@ QUAD stays silent until something is patched into **1V/O IN**, **EG IN**, **FLT 
 
 ## In the plugin
 
-Part of **SynTHBloK 2.4.1**, the free NoiZee ToyZ plugin for VCV Rack 2 (GPL-3.0). In Rack: **Library**, search **SynTHBloK**, **Add**. Builds for Windows, Mac and Linux are on the [Releases](https://github.com/NoiZeeToyZ/SynTHBloK/releases) page.
+Part of **SynTHBloK 2.4.3**, the free NoiZee ToyZ plugin for VCV Rack 2 (GPL-3.0). In Rack: **Library**, search **SynTHBloK**, **Add**. Builds for Windows, Mac and Linux are on the [Releases](https://github.com/NoiZeeToyZ/SynTHBloK/releases) page.
 
 ## Code
 

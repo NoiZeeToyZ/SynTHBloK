@@ -757,14 +757,7 @@ struct PFTicks : TransparentWidget {
 struct PFOutPlate : NztOutPlate {
     void draw(const DrawArgs& a) override {
         const float r = mm2px(1.f);
-        nvgSave(a.vg);
-        if (light) nvgGlobalCompositeBlendFuncSeparate(a.vg, NVG_ZERO, NVG_ONE_MINUS_SRC_COLOR, NVG_ZERO, NVG_ONE);
-        else nvgGlobalCompositeOperation(a.vg, NVG_LIGHTER);
-        nvgBeginPath(a.vg);
-        nvgRoundedRect(a.vg, 0.f, 0.f, box.size.x, box.size.y, r);
-        nztFillColorMapped(a.vg, nvgRGB(lift, lift, lift));
-        nvgFill(a.vg);
-        nvgRestore(a.vg);
+        nztPlateFill(a.vg, box.size, r, lift, light && !darkCard);
         nvgBeginPath(a.vg);
         const float sw = mm2px(0.3f);
         nvgRoundedRect(a.vg, sw * 0.5f, sw * 0.5f, box.size.x - sw, box.size.y - sw, r);
@@ -995,6 +988,7 @@ struct MixLevelsDisplay : TransparentWidget {
         }
     }
     void drawLayer(const DrawArgs& a, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         const float W = box.size.x, H = box.size.y;
         mixlook::nztGlass(a.vg, W, H);
@@ -1145,6 +1139,7 @@ struct MixFxDisplay : TransparentWidget {
         nvgFill(a.vg);
     }
     void drawLayer(const DrawArgs& a, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         const float W = box.size.x, H = box.size.y;
         mixlook::nztGlass(a.vg, W, H);

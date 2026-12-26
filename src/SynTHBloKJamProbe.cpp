@@ -482,6 +482,7 @@ struct ProbeGlass : TransparentWidget {
 struct ProbeLogDisplay : TransparentWidget {
     SynTHBloKJamProbe* module = NULL;
     void draw(const DrawArgs& args) override {
+        NztKeepDark keepDark;
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         std::vector<std::string> lines;
@@ -546,6 +547,7 @@ struct TinyBtn : app::ParamWidget {
 struct ProbePortDisplay : TransparentWidget {
     midi::Port* port = NULL;
     void draw(const DrawArgs& args) override {
+        NztKeepDark keepDark;
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         std::string drv = "Driver", dev = "(no device)";
@@ -576,6 +578,7 @@ struct ProbePortDisplay : TransparentWidget {
 struct ProbeLastDisplay : TransparentWidget {
     SynTHBloKJamProbe* module = NULL;
     void draw(const DrawArgs& args) override {
+        NztKeepDark keepDark;
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         if (!font) return;
         std::string t = "N+ ch1  #36  v127";
@@ -596,6 +599,7 @@ struct ProbeLastDisplay : TransparentWidget {
 struct ProbeAutoDisplay : TransparentWidget {
     SynTHBloKJamProbe* module = NULL;
     void draw(const DrawArgs& args) override {
+        NztKeepDark keepDark;
         std::shared_ptr<window::Font> font = APP->window->uiFont;
         bool on = module && module->params[SynTHBloKJamProbe::AUTO_PARAM].getValue() > 0.5f;
         int ph = module ? module->autoPhase : 0, idx = module ? module->autoIdx : 0;

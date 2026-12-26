@@ -34,9 +34,9 @@ struct DLRing : TransparentWidget {
         const float cx = box.size.x * 0.5f, cy = box.size.y * 0.5f, R = ringR(), W = ringW(), D = knobR() * 2.f;
         nvgBeginPath(args.vg);
         nvgCircle(args.vg, cx, cy, R);
-        nvgFillColorRaw(args.vg, nvgRGBAf(0.04f, 0.04f, 0.04f, 0.75f));
+        nvgFillColorRaw(args.vg, nztLightNow() ? nvgRGB(0xcf, 0xca, 0xc1) : nvgRGBAf(0.04f, 0.04f, 0.04f, 0.75f));
         nvgFill(args.vg);
-        dlShade(args.vg, cx + 0.8f * k, cy + D * 0.12f + 0.8f * k, D * 0.36f, D * 0.51f + (large ? 5.f : 2.6f) * k, 0.8f);
+        dlShade(args.vg, cx + 0.8f * k, cy + D * 0.12f + 0.8f * k, D * 0.36f, D * 0.51f + (large ? 5.f : 2.6f) * k, nztLightNow() ? 0.4f : 0.8f);
         const int n = large ? 11 : 7;
         nvgLineCap(args.vg, NVG_BUTT);
         for (int i = 0; i < n; i++) {
@@ -45,7 +45,7 @@ struct DLRing : TransparentWidget {
             nvgMoveTo(args.vg, cx + r0 * std::cos(an), cy + r0 * std::sin(an));
             nvgLineTo(args.vg, cx + r1 * std::cos(an), cy + r1 * std::sin(an));
             nvgStrokeWidth(args.vg, 0.65f);
-            nvgStrokeColorRaw(args.vg, nvgRGBAf(0.84f, 0.84f, 0.84f, i == 0 || i == n - 1 || i == n / 2 ? 0.9f : 0.45f));
+            nvgStrokeColorRaw(args.vg, nztLightNow() ? nvgRGBAf(0.25f, 0.24f, 0.22f, i == 0 || i == n - 1 || i == n / 2 ? 0.9f : 0.55f) : nvgRGBAf(0.84f, 0.84f, 0.84f, i == 0 || i == n - 1 || i == n / 2 ? 0.9f : 0.45f));
             nvgStroke(args.vg);
         }
     }
@@ -54,7 +54,7 @@ struct DLRing : TransparentWidget {
         const NVGcolor org = oled::acc();
         NztAccentOff none;
         const float v = module ? module->paramQuantities[param]->getScaledValue() : shown, W = ringW();
-        arc(args.vg, 1.f, W, nvgRGB(0x3a, 0x24, 0x10));
+        arc(args.vg, 1.f, W, nztLightNow() ? nvgRGB(0xbd, 0xb7, 0xad) : nvgRGB(0x3a, 0x24, 0x10));
         if (v <= 0.004f) return;
         arc(args.vg, v, W, org);
     }
@@ -109,7 +109,7 @@ struct DLKnob : NztGK_T {
         }
     }
 };
-struct DLPlate : TransparentWidget {
+struct DLPlate : NztOutPlate {
     void draw(const DrawArgs& args) override {
         NztAccentOff none;
         nvgBeginPath(args.vg);

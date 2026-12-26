@@ -142,6 +142,7 @@ struct FesScreen : OpaqueWidget {
     }
     void draw(const DrawArgs& args) override {}
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         OpaqueWidget::drawLayer(args, layer);
         if (layer != 1) return;
         NVGcontext* vg = args.vg;

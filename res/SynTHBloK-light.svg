@@ -73,7 +73,7 @@
 <!-- Panel background -->
 <path
    id="rect1"
-   style="fill:#cdc8bf;fill-opacity:1;stroke:none"
+   style="fill:#dedad3;fill-opacity:1;stroke:none"
    d="M 0.22858187,0.0751462 H 142.4686 V 128.57515 H 0.22858187 Z" /><defs><linearGradient id="fxg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.035"/><stop offset="1" stop-color="#000000" stop-opacity="0.16"/></linearGradient></defs><rect x="0" y="0" width="142.240" height="128.5" fill="url(#fxg)"/><defs><linearGradient id="fxc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2efea" stop-opacity="0.9"/><stop offset="1" stop-color="#e7e3dc" stop-opacity="0.9"/></linearGradient></defs><rect x="2" y="8.4" width="138.24" height="114.50" rx="1.3" fill="url(#fxc)"/><path d="M21.898,36.102 L21.403,36.597" stroke="#7a766f" stroke-width="0.28" stroke-linecap="round" fill="none"/>
 <path d="M20.483,33.794 L20.103,33.917" stroke="#b5b0a8" stroke-width="0.28" stroke-linecap="round" fill="none"/>
 <path d="M20.271,31.094 L19.875,31.031" stroke="#b5b0a8" stroke-width="0.28" stroke-linecap="round" fill="none"/>

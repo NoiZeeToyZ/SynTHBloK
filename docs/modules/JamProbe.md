@@ -21,7 +21,7 @@ This sends every number in turn, so you can watch which lights come on.
 | **AUTO** | Starts and stops it |
 | **SPEED** | Time between messages |
 | **+ CC** | Sends control changes after the notes |
-| Button labelled **LOOP** | Press it when something lights up. The log notes the number that was just sent. |
+| **MARK** | Press it when something lights up. The log notes the number that was just sent. |
 
 ## Test messages
 
@@ -29,15 +29,13 @@ This sends every number in turn, so you can watch which lights come on.
 |---|---|
 | **NUM** | Note or CC number |
 | **VAL** | Velocity or value. On many controllers, this picks the colour. |
-| Knob labelled **NOTE/CC** | MIDI channel, 1 to 16 |
-| Button labelled **SWEEP** | Switches between notes and control changes |
+| **CH** | MIDI channel, 1 to 16 |
+| **NOTE/CC** | Switches between notes and control changes |
 | **SEND** | Sends the message |
 | **ALL OFF** | Turns every note off |
 | **CLEAR** | Empties the log |
 | **SAVE** | Saves a summary to a text file in Rack's user folder |
 | **COPY** | Copies the summary |
-
-Three labels on the 2.4.1 panel don't match their controls. The table above says what each one really does. Hover over a control in Rack to see its real name.
 
 ## Teaching it a new grid
 
@@ -53,7 +51,7 @@ Any 8x8 grid can work with MTX-1, MTX-8, MTX-LOOP and GLITCH-ECHO.
 
 ## In the plugin
 
-Part of **SynTHBloK 2.4.1**, the free NoiZee ToyZ plugin for VCV Rack 2 (GPL-3.0). In Rack: **Library**, search **SynTHBloK**, **Add**. Builds for Windows, Mac and Linux are on the [Releases](https://github.com/NoiZeeToyZ/SynTHBloK/releases) page.
+Part of **SynTHBloK 2.4.3**, the free NoiZee ToyZ plugin for VCV Rack 2 (GPL-3.0). In Rack: **Library**, search **SynTHBloK**, **Add**. Builds for Windows, Mac and Linux are on the [Releases](https://github.com/NoiZeeToyZ/SynTHBloK/releases) page.
 
 ## Code
 

@@ -1412,6 +1412,7 @@ struct LChopDisplay : OpaqueWidget {
     const float y0 = 19.f;
     float segH() { return (box.size.y - 3.f - y0) / 8.f; }
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         NztFireMode fireMode;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
@@ -1622,7 +1623,7 @@ struct LLabel : TransparentWidget {
         nvgFontSize(args.vg, 7.f);
         nvgTextLetterSpacing(args.vg, 0.6f);
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        nvgFillColor(args.vg, oled::tRGB(0xbb, 0xbb, 0xbb));
+        nztFillColorMapped(args.vg, nvgRGB(0xbb, 0xbb, 0xbb));
         nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f, text.c_str(), NULL);
     }
 };
@@ -1787,6 +1788,7 @@ struct LScreen : TransparentWidget {
     }
 
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         NztAccentOff screenOff;
         if (layer != 1) return;
         int view = module ? module->laneView() : 0;
@@ -2538,6 +2540,7 @@ struct LCountCell : LSqCell {
 struct LInfo : OpaqueWidget {
     LP* module = NULL;
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         std::string bpm = "120 BPM", src = "INT CLOCK", st = "PLAY";
         int s = 0;
@@ -2584,6 +2587,7 @@ struct SynTHBloKLoopWidget : ModuleWidget {
         };
 
         const float xJ = 7.5f, xK = 18.f;
+        addDarkCard(this, 2.5f, 10.5f, 21.f, 111.5f);
         label(xJ, 14.f, "IN");
         label(xK, 14.f, "GAIN");
         LMonLed* led = createWidget<LMonLed>(mm2px(Vec(0.5f * (xJ + xK) - 0.8f, 14.f - 0.8f)));

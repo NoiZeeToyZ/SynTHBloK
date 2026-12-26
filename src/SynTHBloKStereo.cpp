@@ -2,6 +2,9 @@
 #include "BoldFont.hpp"
 #include "SynTHBloK.hpp"
 #include "SynTHBloKStereo.hpp"
+#include <atomic>
+#include "OledUi.hpp"
+#include "NztSoftKey.hpp"
 #include "SynTHBloKMix24.hpp"
 
 struct SynTHBloKStereo : Module {
@@ -15,6 +18,14 @@ struct SynTHBloKStereo : Module {
     float specBins[SPEC_BINS] = {};
 
     float modPhase = 0.f;
+
+    static constexpr int FIELD = 256;
+    float fieldL[FIELD] = {}, fieldR[FIELD] = {};
+    std::atomic<int> fieldPos{0};
+    int fieldSkip = 0;
+    float fieldStep = 0.f;
+    float viewLL = 0.f, viewRR = 0.f, viewLR = 0.f;
+    std::atomic<float> viewWidth{1.f}, viewTilt{0.f}, viewGlue{1.f}, viewPhase{1.f}, viewL{0.f}, viewR{0.f};
 
     float sLow = 0.f;
     float envM = 0.f;
@@ -129,7 +140,7 @@ struct SynTHBloKStereo : Module {
 
     SynTHBloKStereo() {
         config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
-        configInput(MAIN_IN_INPUT, "Main");
+        configInput(MAIN_IN_INPUT, "Input");
         configInput(WIDTH_CV_INPUT, "Width CV");
         configInput(TILT_CV_INPUT, "Tilt CV");
         configInput(AIR_CV_INPUT, "Air CV");
@@ -489,265 +500,30 @@ struct SynTHBloKStereo : Module {
 
         localBusStereo.L[0] = L;
         localBusStereo.R[0] = R;
+
+        const float fall = dt / 0.3f, avg = std::min(1.f, dt / 0.08f);
+        viewL.store(std::max(fabsf(L), viewL.load(std::memory_order_relaxed) * (1.f - std::min(1.f, fall))), std::memory_order_relaxed);
+        viewR.store(std::max(fabsf(R), viewR.load(std::memory_order_relaxed) * (1.f - std::min(1.f, fall))), std::memory_order_relaxed);
+        viewLL += avg * (L * L - viewLL);
+        viewRR += avg * (R * R - viewRR);
+        viewLR += avg * (L * R - viewLR);
+        viewWidth.store(width, std::memory_order_relaxed);
+        viewTilt.store(tilt, std::memory_order_relaxed);
+        viewGlue.store(glueGain, std::memory_order_relaxed);
+        if (++fieldSkip >= std::max(1, (int) ((0.0001f + 0.0003f * fieldStep) / dt))) {
+            fieldSkip = 0;
+            fieldStep += 0.618034f;
+            if (fieldStep >= 1.f)
+                fieldStep -= 1.f;
+            const float e = sqrtf(viewLL * viewRR);
+            viewPhase.store(e > 1e-8f ? clamp(viewLR / e, -1.f, 1.f) : 1.f, std::memory_order_relaxed);
+            const int w = fieldPos.load(std::memory_order_relaxed);
+            fieldL[w] = L;
+            fieldR[w] = R;
+            fieldPos.store((w + 1) % FIELD, std::memory_order_release);
+        }
     }
 
-};
-
-struct HybridStereoAnalyzer : TransparentWidget {
-    SynTHBloKStereo* module = nullptr;
-
-    static const int SCOPE_SIZE = 256;
-    float scopeL[SCOPE_SIZE] = {};
-    float scopeR[SCOPE_SIZE] = {};
-    int scopeIndex = 0;
-
-    HybridStereoAnalyzer(SynTHBloKStereo* m) {
-        module = m;
-    }
-
-    inline void stepScope(float L, float R) {
-        scopeL[scopeIndex] = L;
-        scopeR[scopeIndex] = R;
-        scopeIndex = (scopeIndex + 1) & (SCOPE_SIZE - 1);
-    }
-
-    inline NVGcolor bg() const {
-        return nvgRGBA(0, 0, 0, 140);
-    }
-
-    void drawVectorscope(const DrawArgs& args) {
-        NVGcontext* vg = args.vg;
-
-        float w = box.size.x;
-        float h = box.size.y * 0.50f;
-        float pad = 3.f;
-        float innerW = w - pad * 2.f;
-
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, pad, 0, innerW, h, 3.f);
-        nvgFillColor(vg, bg());
-        nvgFill(vg);
-
-        float L = module->localBusStereo.L[0];
-        float R = module->localBusStereo.R[0];
-
-        float maxLR = std::max(fabsf(L), fabsf(R));
-        if (maxLR < 1e-6f) maxLR = 1.f;
-        L /= maxLR;
-        R /= maxLR;
-
-        float S = 0.5f * (L - R);
-
-        float balY = h * 0.08f;
-        float balH = h * 0.45f;
-
-        nvgBeginPath(vg);
-        nvgMoveTo(vg, pad + innerW * 0.5f, balY);
-        nvgLineTo(vg, pad + innerW * 0.5f, balY + balH);
-        nvgStrokeColor(vg, nvgRGBA(255, 255, 255, 50));
-        nvgStrokeWidth(vg, 1.2f);
-        nvgStroke(vg);
-
-        float bal = clamp((L - R) * 0.5f, -1.f, 1.f);
-        float balX = pad + (bal * 0.5f + 0.5f) * innerW;
-
-        nvgBeginPath(vg);
-        nvgRect(vg, balX - 4, balY, 8, balH);
-        nvgFillColor(vg, nvgRGBA(255, 180, 80, 230));
-        nvgFill(vg);
-
-        float widY = h * 0.60f;
-        float widH = h * 0.30f;
-
-        float width = clamp(fabsf(S), 0.f, 1.f);
-        float widW = width * innerW;
-
-        NVGcolor widColor =
-            (width < 0.3f) ? nvgRGBA(120, 180, 255, 200) :
-            (width < 0.7f) ? nvgRGBA(255, 200, 120, 200) :
-                             nvgRGBA(255, 120, 120, 200);
-
-        nvgBeginPath(vg);
-        nvgRect(vg, pad, widY, widW, widH);
-        nvgFillColor(vg, widColor);
-        nvgFill(vg);
-    }
-
-    void drawCorrelation(const DrawArgs& args, float corr) {
-        NVGcontext* vg = args.vg;
-
-        float w = box.size.x;
-        float pad = 3.f;
-        float innerW = w - pad * 2.f;
-
-        float y0 = box.size.y * 0.50f;
-        float h  = box.size.y * 0.15f;
-
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, pad, y0, innerW, h, 3.f);
-        nvgFillColor(vg, bg());
-        nvgFill(vg);
-
-        float norm = (corr + 1.f) * 0.5f;
-        float barW = norm * innerW;
-
-        NVGcolor c =
-            (corr > 0.3f)  ? nvgRGBA(80, 255, 120, 200) :
-            (corr > -0.3f) ? nvgRGBA(255, 200, 120, 200) :
-                             nvgRGBA(255, 120, 120, 200);
-
-        nvgBeginPath(vg);
-        nvgRect(vg, pad, y0, barW, h);
-        nvgFillColor(vg, c);
-        nvgFill(vg);
-    }
-
-    void drawMidSide(const DrawArgs& args, float M, float S) {
-        NVGcontext* vg = args.vg;
-
-        float w = box.size.x;
-        float pad = 3.f;
-        float innerW = w - pad * 2.f;
-
-        float y0 = box.size.y * 0.65f;
-        float h  = box.size.y * 0.20f;
-
-        float half = innerW * 0.5f;
-
-        float mH = clamp(fabsf(M), 0.f, 1.f) * h;
-        float sH = clamp(fabsf(S), 0.f, 1.f) * h;
-
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, pad, y0, half - 2, h, 3.f);
-        nvgFillColor(vg, bg());
-        nvgFill(vg);
-
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, pad + half + 2, y0, half - 2, h, 3.f);
-        nvgFillColor(vg, bg());
-        nvgFill(vg);
-
-        nvgBeginPath(vg);
-        nvgRect(vg, pad, y0 + (h - mH), half - 2, mH);
-        nvgFillColor(vg, nvgRGBA(120, 180, 255, 200));
-        nvgFill(vg);
-
-        nvgBeginPath(vg);
-        nvgRect(vg, pad + half + 2, y0 + (h - sH), half - 2, sH);
-        nvgFillColor(vg, nvgRGBA(255, 150, 80, 200));
-        nvgFill(vg);
-    }
-
-void drawTilt(const DrawArgs& args, float tilt) {
-    NVGcontext* vg = args.vg;
-
-    float w = box.size.x;
-    float pad = 3.f;
-    float innerW = w - pad * 2.f;
-
-    float y0 = box.size.y * 0.80f;
-    float h  = box.size.y * 0.10f;
-
-    nvgBeginPath(vg);
-    nvgRoundedRect(vg, pad, y0, innerW, h, 3.f);
-    nvgFillColor(vg, bg());
-    nvgFill(vg);
-
-float t = clamp(tilt, -1.f, 1.f);
-
-float cx = pad + innerW * 0.5f;
-float cy = y0 + h * 0.78f;
-
-float maxLen = innerW * 0.45f;
-
-float len = maxLen * fabsf(t);
-
-float x1, x2;
-
-if (t >= 0.f) {
-
-    x1 = cx;
-    x2 = cx + len;
-} else {
-
-    x1 = cx - len;
-    x2 = cx;
-}
-
-    nvgBeginPath(vg);
-    nvgMoveTo(vg, pad, cy);
-    nvgLineTo(vg, pad + innerW, cy);
-    nvgStrokeColor(vg, nvgRGBA(255, 255, 255, 30));
-    nvgStrokeWidth(vg, 1.0f);
-    nvgLineCap(vg, NVG_ROUND);
-    nvgStroke(vg);
-
-    nvgBeginPath(vg);
-    nvgMoveTo(vg, x1, cy);
-    nvgLineTo(vg, x2, cy);
-    nvgStrokeColor(vg, nvgRGBA(255, 200, 120, 220));
-    nvgStrokeWidth(vg, 3.0f);
-    nvgLineCap(vg, NVG_ROUND);
-    nvgStroke(vg);
-}
-
-   void draw(const DrawArgs& args) override {
-    if (!module)
-        return;
-
-    NVGcontext* vg = args.vg;
-    float w = box.size.x;
-    float h = box.size.y;
-
-    nvgBeginPath(vg);
-    nvgRoundedRect(vg, 0.f, 0.f, w, h, 6.f);
-    nvgFillColor(vg, nvgRGBA(0, 0, 0, 140));
-    nvgFill(vg);
-
-    nvgBeginPath(vg);
-    nvgRoundedRect(vg, 0.5f, 0.5f, w - 1.f, h - 1.f, 6.f);
-    nvgStrokeColor(vg, nvgRGBA(255, 180, 90, 140));
-    nvgStrokeWidth(vg, 1.2f);
-    nvgStroke(vg);
-
-    nvgBeginPath(vg);
-    nvgRoundedRect(vg, 2.f, 2.f, w - 4.f, h - 4.f, 5.f);
-    nvgStrokeColor(vg, nvgRGBA(255, 200, 120, 60));
-    nvgStrokeWidth(vg, 0.8f);
-    nvgStroke(vg);
-
-    nvgSave(vg);
-    nvgIntersectScissor(vg, 2.f, 2.f, w - 4.f, h - 4.f);
-
-    float scaleX = 1.0f;
-    float scaleY = 0.80f;
-
-    float offsetX = (1.f - scaleX) * 0.5f * w;
-    float offsetY = (1.f - scaleY) * 0.5f * h;
-
-    nvgSave(vg);
-    nvgTranslate(vg, offsetX, offsetY);
-    nvgScale(vg, scaleX, scaleY);
-
-    float L = module->localBusStereo.L[0];
-    float R = module->localBusStereo.R[0];
-
-    stepScope(L, R);
-
-    float M = 0.5f * (L + R);
-    float S = 0.5f * (L - R);
-
-    float denom = (fabsf(L) + fabsf(R)) * 0.5f + 1e-6f;
-    float corr = clamp((L * R) / (denom * denom), -1.f, 1.f);
-
-    drawVectorscope(args);
-    drawCorrelation(args, corr);
-    drawMidSide(args, M, S);
-    drawTilt(args, module->params[SynTHBloKStereo::TILT_PARAM].getValue());
-
-    nvgRestore(vg);
-    nvgRestore(vg);
-}
 };
 
 struct HaloLight : app::ModuleLightWidget {
@@ -919,6 +695,151 @@ struct PolTitleN : TransparentWidget {
 };
 }
 
+namespace oled {
+static inline NVGcolor acc(int a = 255) { return shift(nvgRGBA(0xff, 0x7a, 0x00, a)); }
+}
+typedef BlackJack PTJack;
+struct PTRandBtn : app::ParamWidget {};
+template <class M>
+struct PTLoopArrow : app::ParamWidget {
+    float flash = 0.f;
+    int dir = 1;
+};
+#include "NztLook.hpp"
+#include "NztWordKey.hpp"
+
+struct StereoFieldDisplay : TransparentWidget {
+    SynTHBloKStereo* module = nullptr;
+
+    void draw(const DrawArgs& args) override {
+        NztKeepDark keepDark;
+        NztAccentOff none;
+        fsHole(args.vg, 0.f, 0.f, box.size.x, box.size.y, 2.f);
+        nztGlass(args.vg, box.size.x, box.size.y);
+    }
+    static void bar(NVGcontext* vg, float x, float y, float w, float h, NVGcolor c) {
+        nvgBeginPath(vg);
+        nvgRect(vg, x, y, w, h);
+        nvgFillColorRaw(vg, c);
+        nvgFill(vg);
+    }
+    void field(NVGcontext* vg, float cx, float cy, float rad) {
+        const NVGcolor line = nvgRGB(0x3a, 0x3a, 0x3a);
+        nvgStrokeWidth(vg, 0.6f);
+        nvgStrokeColorRaw(vg, line);
+        for (float k : {0.5f, 1.f}) {
+            nvgBeginPath(vg);
+            nvgArc(vg, cx, cy, rad * k, (float) M_PI, 2.f * (float) M_PI, NVG_CW);
+            nvgStroke(vg);
+        }
+        for (float a : {-45.f, 0.f, 45.f}) {
+            const float t = a * (float) M_PI / 180.f;
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, cx, cy);
+            nvgLineTo(vg, cx + sinf(t) * rad, cy - cosf(t) * rad);
+            nvgStroke(vg);
+        }
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, cx - rad, cy);
+        nvgLineTo(vg, cx + rad, cy);
+        nvgStroke(vg);
+
+        const int N = SynTHBloKStereo::FIELD;
+        float l[SynTHBloKStereo::FIELD], r[SynTHBloKStereo::FIELD], top = 0.05f;
+        const int w = module ? module->fieldPos.load(std::memory_order_acquire) : 0;
+        for (int i = 0; i < N; i++) {
+            if (module) {
+                l[i] = module->fieldL[(w + i) % N];
+                r[i] = module->fieldR[(w + i) % N];
+            } else {
+                const float t = i * 0.0245f, env = 0.35f + 0.65f * fabsf(sinf(i * 0.031f));
+                const float m = env * sinf(t * 7.f), q = env * 0.62f * sinf(t * 11.f + 0.8f) * (0.6f + 0.4f * sinf(i * 0.7f));
+                l[i] = m + q;
+                r[i] = m - q;
+            }
+            top = std::max(top, sqrtf(l[i] * l[i] + r[i] * r[i]));
+        }
+        const int STEPS = 6;
+        for (int b = 0; b < STEPS; b++) {
+            nvgBeginPath(vg);
+            int n = 0;
+            for (int i = b * N / STEPS; i < (b + 1) * N / STEPS; i++) {
+                float m = (l[i] + r[i]) * 0.7071f / top, q = (l[i] - r[i]) * 0.7071f / top;
+                if (m * m + q * q < 1e-4f) continue;
+                if (m < 0.f) { m = -m; q = -q; }
+                nvgCircle(vg, cx - q * rad * 0.97f, cy - m * rad * 0.97f, 0.75f);
+                n++;
+            }
+            if (!n) continue;
+            NVGcolor c = nztFire(0.35f + 0.55f * b / (STEPS - 1), 70 + 185 * b / (STEPS - 1));
+            nvgFillColorRaw(vg, c);
+            nvgFill(vg);
+        }
+    }
+    void drawLayer(const DrawArgs& args, int layer) override {
+        if (layer != 1) return;
+        NztKeepDark keepDark;
+        NztAccentOff none;
+        NVGcontext* vg = args.vg;
+        const float W = box.size.x, H = box.size.y;
+        std::shared_ptr<window::Font> font = APP->window->uiFont;
+        if (!font) return;
+        nvgFontFaceId(vg, font->handle);
+        nvgTextLetterSpacing(vg, 0.f);
+        auto put = [&](float x, float y, const char* s, int align, float size, NVGcolor c) {
+            nvgFontSize(vg, size);
+            nvgTextAlign(vg, align | NVG_ALIGN_MIDDLE);
+            nvgFillColorRaw(vg, c);
+            nvgText(vg, x, y, s, NULL);
+        };
+        const NVGcolor org = nvgRGB(0xff, 0x7a, 0x00), dim = nvgRGB(0x26, 0x26, 0x26);
+        const float width = module ? module->viewWidth.load() : 1.2f, tilt = module ? module->viewTilt.load() : 0.15f;
+        const float glue = module ? module->viewGlue.load() : 0.76f, phase = module ? module->viewPhase.load() : 0.42f;
+        const float lv[2] = {module ? module->viewL.load() : 0.72f, module ? module->viewR.load() : 0.6f};
+
+        const float rad = W * 0.262f, cx = 6.f + rad, cy = H - 8.f;
+        field(vg, cx, cy, rad);
+        put(cx - rad * 0.7071f - 3.f, cy - rad * 0.7071f - 3.5f, "L", NVG_ALIGN_CENTER, 6.f, kNztSnow);
+        put(cx + rad * 0.7071f + 3.f, cy - rad * 0.7071f - 3.5f, "R", NVG_ALIGN_CENTER, 6.f, kNztSnow);
+        put(6.f, 5.f + (H - 10.f) / 12.f, "STEREO FIELD", NVG_ALIGN_LEFT, 6.f, kNztSnow);
+
+        const float x0 = cx + rad + 7.f, x1 = W - 5.f, bx = x0 + 22.f, bw = x1 - 20.f - bx, step = (H - 10.f) / 6.f;
+        char buf[16];
+        auto row = [&](int i) { return 5.f + step * (i + 0.5f); };
+        auto name = [&](int i, const char* s) { put(x0, row(i), s, NVG_ALIGN_LEFT, 6.f, kNztSnow); };
+        auto value = [&](int i, const char* s) { put(x1, row(i), s, NVG_ALIGN_RIGHT, 7.f, kNztSnow); };
+        auto from = [&](int i, float a, float b, NVGcolor c) {
+            const float y = row(i) - 1.75f, lo = clamp(std::min(a, b), 0.f, 1.f), hi = clamp(std::max(a, b), 0.f, 1.f);
+            bar(vg, bx, y, bw, 3.5f, dim);
+            bar(vg, bx + bw * lo, y, std::max(bw * (hi - lo), 0.8f), 3.5f, c);
+        };
+        name(0, "WIDTH");
+        from(0, 0.f, width * 0.5f, org);
+        snprintf(buf, sizeof(buf), "%d%%", (int) std::round(width * 100.f));
+        value(0, buf);
+        name(1, "TILT");
+        from(1, 0.5f, 0.5f + tilt * 0.5f, org);
+        snprintf(buf, sizeof(buf), "%+d", (int) std::round(tilt * 100.f));
+        value(1, std::fabs(tilt) < 0.005f ? "0" : buf);
+        const float red = -20.f * std::log10(std::max(glue, 0.001f));
+        name(2, "GLUE");
+        from(2, 0.f, red / 12.f, nztFire(0.35f, 255));
+        snprintf(buf, sizeof(buf), "-%.1f", red);
+        value(2, red < 0.05f ? "0.0" : buf);
+        name(3, "PHASE");
+        from(3, 0.5f, 0.5f + phase * 0.5f, phase < 0.f ? nvgRGB(0xe0, 0x30, 0x20) : org);
+        snprintf(buf, sizeof(buf), "%+.2f", phase);
+        value(3, buf);
+        for (int c = 0; c < 2; c++) {
+            const float db = 20.f * std::log10(std::max(lv[c], 0.0001f)), v = clamp((db + 36.f) / 42.f, 0.f, 1.f), y = row(4 + c) - 1.75f;
+            name(4 + c, c ? "OUT R" : "OUT L");
+            const int cells = 18;
+            const float cw = (x1 - bx) / cells;
+            for (int k = 0; k < cells; k++) bar(vg, bx + k * cw, y, cw - 0.8f, 3.5f, (k + 0.5f) / cells <= v ? nztFire(0.9f - 0.65f * k / (cells - 1), 255) : dim);
+        }
+    }
+};
+
 struct SynTHBloKStereoWidget : ModuleWidget {
     SynTHBloKStereoWidget(SynTHBloKStereo* module) {
         setModule(module);
@@ -932,49 +853,48 @@ struct SynTHBloKStereoWidget : ModuleWidget {
         PolTitleN::create(this, "STEREO PHASER", "WIDTH \xC2\xB7 TILT \xC2\xB7 GLUE \xC2\xB7 CLIP");
         polOutPlate(this, 36.4f, 108.9f, 57.6f, 122.3f);
 
-addParam(createParamCentered<PolGK<0>>(mm2px(Vec(47.f, 99.0f)), module, SynTHBloKStereo::MIX_PARAM));
-addInput(createInputCentered<BlackJack>(mm2px(Vec(9.004f, 18.770f)), module, SynTHBloKStereo::MAIN_IN_INPUT));
+addParam(createParamCentered<PolGK<0>>(mm2px(Vec(49.96f, 99.8f)), module, SynTHBloKStereo::MIX_PARAM));
+addInput(createInputCentered<BlackJack>(mm2px(Vec(11.f, 113.6f)), module, SynTHBloKStereo::MAIN_IN_INPUT));
 
-addParam(createParamCentered<PolGK<2>>(mm2px(Vec(30.48f, 38.949f)), module, SynTHBloKStereo::WIDTH_PARAM));
-addInput(createInputCentered<BlackJack>(mm2px(Vec(30.48f, 53.0f)), module, SynTHBloKStereo::WIDTH_CV_INPUT));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(30.48f, 47.8f)), module, SynTHBloKStereo::WIDTH_PARAM));
+addInput(createInputCentered<BlackJack>(mm2px(Vec(30.48f, 58.1f)), module, SynTHBloKStereo::WIDTH_CV_INPUT));
 
-addParam(createParamCentered<PolGK<2>>(mm2px(Vec(9.004f, 35.666f)), module, SynTHBloKStereo::TILT_PARAM));
-addInput(createInputCentered<BlackJack>(mm2px(Vec(9.004f, 51.8f)), module, SynTHBloKStereo::TILT_CV_INPUT));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(11.f, 47.8f)), module, SynTHBloKStereo::TILT_PARAM));
+addInput(createInputCentered<BlackJack>(mm2px(Vec(11.f, 58.1f)), module, SynTHBloKStereo::TILT_CV_INPUT));
 
-addParam(createParamCentered<PolGK<2>>(mm2px(Vec(51.426f, 35.666f)), module, SynTHBloKStereo::AIR_PARAM));
-addInput(createInputCentered<BlackJack>(mm2px(Vec(51.426f, 51.8f)), module, SynTHBloKStereo::AIR_CV_INPUT));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(49.96f, 47.8f)), module, SynTHBloKStereo::AIR_PARAM));
+addInput(createInputCentered<BlackJack>(mm2px(Vec(49.96f, 58.1f)), module, SynTHBloKStereo::AIR_CV_INPUT));
 
-addParam(createParamCentered<PolGK<2>>(mm2px(Vec(14.f, 67.5f)), module, SynTHBloKStereo::GLUE_PARAM));
-addInput(createInputCentered<BlackJack>(mm2px(Vec(14.f, 81.7f)), module, SynTHBloKStereo::GLUE_CV_INPUT));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(11.f, 73.8f)), module, SynTHBloKStereo::GLUE_PARAM));
+addInput(createInputCentered<BlackJack>(mm2px(Vec(11.f, 84.1f)), module, SynTHBloKStereo::GLUE_CV_INPUT));
 
-addParam(createParamCentered<PolGK<2>>(mm2px(Vec(30.48f, 67.5f)), module, SynTHBloKStereo::PUNCH_PARAM));
-addInput(createInputCentered<BlackJack>(mm2px(Vec(30.48f, 81.7f)), module, SynTHBloKStereo::PUNCH_CV_INPUT));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(30.48f, 73.8f)), module, SynTHBloKStereo::PUNCH_PARAM));
+addInput(createInputCentered<BlackJack>(mm2px(Vec(30.48f, 84.1f)), module, SynTHBloKStereo::PUNCH_CV_INPUT));
 
-addParam(createParamCentered<PolGK<2>>(mm2px(Vec(47.f, 67.5f)), module, SynTHBloKStereo::CLIP_PARAM));
-addInput(createInputCentered<BlackJack>(mm2px(Vec(47.f, 81.7f)), module, SynTHBloKStereo::CLIP_CV_INPUT));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(49.96f, 73.8f)), module, SynTHBloKStereo::CLIP_PARAM));
+addInput(createInputCentered<BlackJack>(mm2px(Vec(49.96f, 84.1f)), module, SynTHBloKStereo::CLIP_CV_INPUT));
 
-addParam(createParamCentered<PolGK<2>>(mm2px(Vec(30.48f, 99.0f)), module, SynTHBloKStereo::OUT_LEVEL_PARAM));
+addParam(createParamCentered<PolGK<2>>(mm2px(Vec(30.48f, 99.8f)), module, SynTHBloKStereo::OUT_LEVEL_PARAM));
 
 addOutput(createOutputCentered<BlackJack>(mm2px(Vec(42.f, 113.6f)), module, SynTHBloKStereo::L_OUT_OUTPUT));
 addOutput(createOutputCentered<BlackJack>(mm2px(Vec(52.f, 113.6f)), module, SynTHBloKStereo::R_OUT_OUTPUT));
 
-addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(9.004f, 46.7f)), module, SynTHBloKStereo::KNOB_LED + 1 * 3));
-addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(30.48f, 47.3f)), module, SynTHBloKStereo::KNOB_LED + 0 * 3));
-addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(51.426f, 46.7f)), module, SynTHBloKStereo::KNOB_LED + 2 * 3));
-addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(14.f, 77.4f)), module, SynTHBloKStereo::KNOB_LED + 3 * 3));
-addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(30.48f, 77.4f)), module, SynTHBloKStereo::KNOB_LED + 4 * 3));
-addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(47.f, 77.4f)), module, SynTHBloKStereo::KNOB_LED + 5 * 3));
-addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(30.48f, 110.0f)), module, SynTHBloKStereo::KNOB_LED + 6 * 3));
-addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(9.004f, 26.6f)), module, SynTHBloKStereo::IO_LED + 0 * 3));
+addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(11.f, 54.0f)), module, SynTHBloKStereo::KNOB_LED + 1 * 3));
+addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(30.48f, 54.0f)), module, SynTHBloKStereo::KNOB_LED + 0 * 3));
+addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(49.96f, 54.0f)), module, SynTHBloKStereo::KNOB_LED + 2 * 3));
+addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(11.f, 80.0f)), module, SynTHBloKStereo::KNOB_LED + 3 * 3));
+addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(30.48f, 80.0f)), module, SynTHBloKStereo::KNOB_LED + 4 * 3));
+addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(49.96f, 80.0f)), module, SynTHBloKStereo::KNOB_LED + 5 * 3));
+addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(30.48f, 106.0f)), module, SynTHBloKStereo::KNOB_LED + 6 * 3));
+addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(11.f, 121.3f)), module, SynTHBloKStereo::IO_LED + 0 * 3));
 addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(42.f, 121.3f)), module, SynTHBloKStereo::IO_LED + 2 * 3));
 addChild(createLightCentered<TinyLight<RedGreenBlueLight>>(mm2px(Vec(52.f, 121.3f)), module, SynTHBloKStereo::IO_LED + 3 * 3));
 
-if (module) {
-auto* analyzer = new HybridStereoAnalyzer(module);
-analyzer->box.pos  = mm2px(Vec(18.f, 15.f));
-analyzer->box.size = mm2px(Vec(24.f, 12.f));
-addChild(analyzer);
-}
+StereoFieldDisplay* oled = new StereoFieldDisplay;
+oled->module = module;
+oled->box.pos = mm2px(Vec(3.5f, 9.9f));
+oled->box.size = mm2px(Vec(53.96f, 25.2f));
+addChild(oled);
 
     }
     void appendContextMenu(Menu* menu) override { addLightMenu(menu, module); }

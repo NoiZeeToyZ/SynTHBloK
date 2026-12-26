@@ -71,6 +71,7 @@ struct Cell : ::oled::Cell {
 
 struct Box : TransparentWidget {
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer == 1) oled::box(args, box.size.x, box.size.y);
         Widget::drawLayer(args, layer);
     }
@@ -199,6 +200,7 @@ struct PolRing : GFRing {
 
 struct PolStageDisplay : GFStageDisplay {
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y;
         bool lit = !mod || mod->on(onParam);
@@ -409,6 +411,7 @@ struct PolPresetBar : GFPresetBar {
 
 struct PolSeqScreen : GFSeqScreen {
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         float W = box.size.x, H = box.size.y, x0 = barX0();
         oled::box(args, W, H);
@@ -541,6 +544,7 @@ static void gfScreenBody(const widget::Widget::DrawArgs& args, Vec size) {
 static const NVGcolor kGfInk = nvgRGB(0xe6, 0xe6, 0xe6), kGfOrange = nvgRGB(0xff, 0x7a, 0x00), kGfOff = nvgRGB(0x2a, 0x2a, 0x2c);
 struct GfSeqScreen : GFSeqScreen {
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         NztAccentOff none;
         const float W = box.size.x, H = box.size.y, x0 = barX0();
@@ -615,6 +619,7 @@ struct GfScreen : GFStatus {
         return -1;
     }
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         NztAccentOff none;
         typedef SynTHBloKGrainForge G;

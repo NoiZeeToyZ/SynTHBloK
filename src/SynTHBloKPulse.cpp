@@ -441,6 +441,7 @@ inline void plText(NVGcontext* vg, float x, float y, float size, NVGcolor c, int
 struct PulseDisplay : TransparentWidget {
     Pulse* m = NULL;
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         NVGcontext* vg = args.vg;
         float W = box.size.x, H = box.size.y;
@@ -544,7 +545,7 @@ struct PulseRing : TransparentWidget {
         if (low > 0.f) nvgIntersectScissor(args.vg, 0.f, 0.f, box.size.x, cy + low);
         nvgBeginPath(args.vg);
         nvgCircle(args.vg, cx, cy, R);
-        nvgFillColorRaw(args.vg, nvgRGBAf(0.04f, 0.04f, 0.04f, 0.75f));
+        nvgFillColorRaw(args.vg, nztLightNow() ? nvgRGB(0xcf, 0xca, 0xc1) : nvgRGBAf(0.04f, 0.04f, 0.04f, 0.75f));
         nvgFill(args.vg);
         dlShade(args.vg, cx + 0.5f, cy + D * 0.05f, D * 0.36f, R, 0.8f);
         nvgRestore(args.vg);
@@ -564,7 +565,7 @@ struct PulseRing : TransparentWidget {
         if (layer != 1) return;
         NztAccentOff none;
         const float v = module ? clamp(module->paramQuantities[param]->getScaledValue(), 0.f, 1.f) : 0.5f;
-        arc(args.vg, 1.f, nvgRGB(0x3a, 0x24, 0x10));
+        arc(args.vg, 1.f, nztLightNow() ? nvgRGB(0xbd, 0xb7, 0xad) : nvgRGB(0x3a, 0x24, 0x10));
         if (v > 0.004f) arc(args.vg, v, nvgRGB(0xff, 0x7a, 0x00));
     }
 };
@@ -682,7 +683,7 @@ struct PulseWidget : ModuleWidget {
 
         nvgBeginPath(vg);
         nvgRoundedRect(vg, mm2px(JX[2] - 3.9f), mm2px(JY[1] - 7.8f), mm2px(JX[5] - JX[2] + 7.8f), mm2px(12.f), mm2px(1.f));
-        nvgFillColor(vg, nvgRGB(0x21, 0x21, 0x21)); nvgFill(vg);
+        nvgFillColorRaw(vg, nvgRGB(0x21, 0x21, 0x21)); nvgFill(vg);
         nvgStrokeColor(vg, nvgRGB(0xff, 0x7a, 0x00)); nvgStrokeWidth(vg, mm2px(0.3f)); nvgStroke(vg);
         const NVGcolor lab = nvgRGB(0xbb, 0xbb, 0xbb);
         for (int r = 0; r < 4; r++)
@@ -696,7 +697,7 @@ struct PulseWidget : ModuleWidget {
         for (int i = 0; i < 6; i++) gText(vg, mm2px(JX[i]), mm2px(JY[0] - 5.4f), 6.6f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, J1[i]);
         gText(vg, mm2px(JX[0]), mm2px(JY[1] - 5.4f), 6.6f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "VCA");
         const char* J2[4] = {"AUDIO", "LFO", "ENV", "EOC"};
-        for (int i = 0; i < 4; i++) gText(vg, mm2px(JX[i + 2]), mm2px(JY[1] - 5.4f), 6.6f, nvgRGB(0xff, 0xff, 0xff), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, J2[i]);
+        { NztKeepDark keepDark; for (int i = 0; i < 4; i++) gText(vg, mm2px(JX[i + 2]), mm2px(JY[1] - 5.4f), 6.6f, nvgRGB(0xff, 0xff, 0xff), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, J2[i]); }
         nztLightNow() = false;
         ModuleWidget::draw(args);
     }

@@ -2,7 +2,7 @@ static void drawBackdropFace(NVGcontext* vg, float W, float H, bool joinedLeft, 
     float mm = mm2px(1.f), jx = joinedLeft ? -1.5f : 0.f, jw = W + (joinedLeft ? 1.5f : 0.f);
     nvgBeginPath(vg); nvgRect(vg, 0, 0, W, H); nvgFillColorRaw(vg, nztFace(nvgRGB(0x11, 0x11, 0x11), nvgRGB(0x2b, 0x2b, 0x2b))); nvgFill(vg);
     nvgBeginPath(vg); nvgRect(vg, 0, 0, W, H);
-    nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, 0, H, nvgRGBA(255, 255, 255, 9), nvgRGBA(0, 0, 0, 41))); nvgFill(vg);
+    if (!nztLightNow()) { nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, 0, H, nvgRGBA(255, 255, 255, 9), nvgRGBA(0, 0, 0, 41))); nvgFill(vg); }
     if (joinedLeft) {
         nvgBeginPath(vg); nvgRect(vg, -1.5f, 0.f, 1.5f, 7 * mm - 0.15f * mm);
         nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, 0, H, nztFace(nvgRGB(0x14, 0x14, 0x14), nvgRGB(0x2d, 0x2d, 0x2d)), nztFace(nvgRGB(0x0e, 0x0e, 0x0e), nvgRGB(0x24, 0x24, 0x24)))); nvgFill(vg);
@@ -270,11 +270,14 @@ struct DreamLab : widget::Widget {
         NVGpaint p = nvgImagePattern(vg, r.pos.x, r.pos.y, r.size.x, r.size.y, 0.f, img, 1.f);
         nvgBeginPath(vg); nvgRoundedRect(vg, r.pos.x, r.pos.y, r.size.x, r.size.y, rad); nvgFillPaint(vg, p); nvgFill(vg);
     }
+    bool litFace = false;
+    NVGcolor face(NVGcolor c) const { return litFace ? nztLightColor(c) : c; }
     void section(NVGcontext* vg, float x, float w) {
         const float mm = mm2px(1.f), y = 8.4f * mm, h = 114.5f * mm;
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, w, h, 1.2f * mm);
-        nvgFillPaint(vg, nvgLinearGradient(vg, 0.f, y, 0.f, y + h, nvgRGBA(0x1d, 0x1d, 0x1d, 230), nvgRGBA(0x15, 0x15, 0x15, 230)));
+        if (litFace) nvgFillColorRaw(vg, nvgRGB(0xe0, 0xdd, 0xd8));
+        else nvgFillPaint(vg, nvgLinearGradient(vg, 0.f, y, 0.f, y + h, nvgRGBA(0x1d, 0x1d, 0x1d, 230), nvgRGBA(0x15, 0x15, 0x15, 230)));
         nvgFill(vg);
     }
     void glass(NVGcontext* vg, Rect r) {
@@ -338,6 +341,7 @@ struct DreamLab : widget::Widget {
         drawBackdropFace(vg, PW, PH, joinedLeft, "DREAM LAB", "BACKGROUND GENERATOR");
         if (!mod()) text(vg, PW - mm2px(11.5f), mm2px(4.f), 7.5f, DIM, "NO BACKDROP", NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         bool working = job && !job->done, dropping = keep && !keep->done;
+        litFace = nztLightNow();
         NztKeepDark nztKeepDark;
 
         Rect L(4.2f * mm, 11.2f * mm, LABW - 8.4f * mm, 110.6f * mm);
@@ -405,7 +409,7 @@ struct DreamLab : widget::Widget {
         int mk = 0;
         auto meter = [&](const char* name, float v, Rect* hit) {
             float ve = eff(v, mk), dv = cvAdd[mk]; mk++;
-            text(vg, bx0, y + 3.5f, 6.5f, DIM, name);
+            text(vg, bx0, y + 3.5f, 6.5f, face(DIM), name);
             Rect track(bx0 + 48, y, bw - 48 - 26, 7);
             fsHole(vg, track.pos.x, track.pos.y, track.size.x, track.size.y, 1.4f);
             rect(vg, track, nvgRGB(0x15, 0x15, 0x15), 1.4f);
@@ -414,7 +418,7 @@ struct DreamLab : widget::Widget {
                 float tx = track.pos.x + track.size.x * ve;
                 nvgBeginPath(vg); nvgRect(vg, tx - 1.f, track.pos.y - 1.5f, 2.f, track.size.y + 3.f); nvgFillColor(vg, nvgRGB(0xff, 0xff, 0xff)); nvgFill(vg);
             }
-            text(vg, track.pos.x + track.size.x + 4, y + 3.5f, 7.5f, DIM, string::f("%d%%", (int) std::lround(clamp(ve, 0.f, 1.f) * 100)));
+            text(vg, track.pos.x + track.size.x + 4, y + 3.5f, 7.5f, face(DIM), string::f("%d%%", (int) std::lround(clamp(ve, 0.f, 1.f) * 100)));
             if (hit) *hit = Rect(track.pos.x, track.pos.y - 2, track.size.x, 11);
             y += 11.4f;
         };
@@ -467,14 +471,14 @@ struct DreamLab : widget::Widget {
             Rect C(cvCardX(), 11.2f * mm, cvCardW(), 110.6f * mm);
             section(vg, LABW - 1.3f * mm, PW - LABW - 1.2f * mm);
             nvgTextLetterSpacing(vg, 0.6f);
-            text(vg, cvJackX(), C.pos.y + 3.2f * mm, 6.f, AMBER, "IN", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            text(vg, cvTrimX(), C.pos.y + 3.2f * mm, 6.f, AMBER, "TRIM", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            text(vg, cvJackX(), C.pos.y + 3.2f * mm, 6.f, face(AMBER), "IN", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            text(vg, cvTrimX(), C.pos.y + 3.2f * mm, 6.f, face(AMBER), "TRIM", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgTextLetterSpacing(vg, 0.3f);
-            for (int i = 0; i < 13; i++) text(vg, C.pos.x + 2.4f * mm, cvRowY(i), 6.2f, nvgRGB(0xbb, 0xbb, 0xbb), cvName(i));
+            for (int i = 0; i < 13; i++) text(vg, C.pos.x + 2.4f * mm, cvRowY(i), 6.2f, face(nvgRGB(0xbb, 0xbb, 0xbb)), cvName(i));
             nvgTextLetterSpacing(vg, 0.f);
             for (int g : {2, 7}) {
                 float ry = (cvRowY(g - 1) + cvRowY(g)) * 0.5f;
-                nvgBeginPath(vg); nvgRect(vg, C.pos.x + 2.4f * mm, ry - 0.12f * mm, C.size.x - 4.8f * mm, 0.25f * mm); nvgFillColor(vg, nvgRGB(0x55, 0x55, 0x55)); nvgFill(vg);
+                nvgBeginPath(vg); nvgRect(vg, C.pos.x + 2.4f * mm, ry - 0.12f * mm, C.size.x - 4.8f * mm, 0.25f * mm); nvgFillColor(vg, face(nvgRGB(0x55, 0x55, 0x55))); nvgFill(vg);
             }
         }
         if (!haveDream) { nvgBeginPath(vg); nvgRoundedRect(vg, rDrop.pos.x, rDrop.pos.y, rDrop.size.x, rDrop.size.y, 2.4f); nvgFillColor(vg, nvgRGBA(7, 7, 7, 140)); nvgFill(vg); }

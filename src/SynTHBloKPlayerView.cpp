@@ -595,6 +595,7 @@ constexpr float PlayerViewDisplay::BTN_H;
 
 struct PVScreen : widget::Widget {
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer == 1) {
             nvgBeginPath(args.vg);
             nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 2.f);

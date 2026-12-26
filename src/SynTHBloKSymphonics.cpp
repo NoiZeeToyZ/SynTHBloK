@@ -222,6 +222,7 @@ struct SyDisplay : TransparentWidget {
     double lastT = 0.0;
     std::string lastChord;
     void drawLayer(const DrawArgs& args, int layer) override {
+        NztKeepDark keepDark;
         if (layer != 1) return;
         NVGcontext* vg = args.vg;
         float W = box.size.x, H = box.size.y;
@@ -374,7 +375,7 @@ struct SymphonicsWidget : ModuleWidget {
         NVGcontext* vg = args.vg;
         float w = box.size.x, h = box.size.y;
         nvgBeginPath(vg); nvgRect(vg, 0, 0, w, h); nvgFillColorRaw(vg, nztFace(nvgRGB(0x11, 0x11, 0x11), nvgRGB(0x2b, 0x2b, 0x2b))); nvgFill(vg);
-        nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, 0, h, nvgRGBA(255, 255, 255, 9), nvgRGBA(0, 0, 0, 41))); nvgFill(vg);
+        if (!nztLightNow()) { nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, 0, h, nvgRGBA(255, 255, 255, 9), nvgRGBA(0, 0, 0, 41))); nvgFill(vg); }
         nvgBeginPath(vg); nvgRect(vg, 0, mm2px(7.f) - 0.45f, w, 0.9f); nvgFillColor(vg, nvgRGBA(255, 122, 0, 190)); nvgFill(vg);
         float ci = mm2px(2.5f);
         nvgBeginPath(vg); nvgRoundedRect(vg, ci, mm2px(9.f), w - 2.f * ci, mm2px(113.f), mm2px(1.2f));
@@ -392,6 +393,7 @@ struct SymphonicsWidget : ModuleWidget {
         syText(vg, mm2px(kSyJX[0]), mm2px(61.8f), 9.f, dim, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "IN");
         for (int i = 0; i < 5; i++) syText(vg, mm2px(kSyJX[0]), mm2px(kSyJY + i * kSyJD - 5.1f), 7.f, lab, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, IN[i]);
         ModuleWidget::draw(args);
+        NztKeepDark keepDark;
         syText(vg, mm2px(kSyJX[2]), mm2px(61.8f), 9.f, org, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "OUT");
         for (int c = 0; c < 3; c++) for (int i = 0; i < 5; i++) syText(vg, mm2px(kSyJX[1 + c]), mm2px(kSyJY + i * kSyJD - 5.1f), 7.f, org, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, OUT[c][i]);
     }
