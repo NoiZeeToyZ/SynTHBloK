@@ -39,7 +39,11 @@ The screen shows the chord, the note each voice plays, and a score that lights u
 | **PITCH** | Four channels, in this order: contrabass, cello, viola, violin |
 | **GATE** | Four channels, one per voice |
 | **EXPR** | Four channels, 0 to 10 V: how hard each voice is bowed |
-| **BASS**, **B.GATE** | The contrabass by itself |
+| **BASS**, **CELLO**, **VIOLA**, **VIOLIN** | Each voice's notes by itself, 1 volt per octave |
+| **B.GATE**, **C.GATE**, **VA.GATE**, **V.GATE** | Each voice's gate |
+| **B.EXPR**, **C.EXPR**, **VA.EXPR**, **V.EXPR** | How hard each voice is bowed, 0 to 10 V |
+
+Use **PITCH**, **GATE** and **EXPR** to play all four on one polyphonic synth, or the rows below to give each voice its own synth.
 
 ## In the plugin
 

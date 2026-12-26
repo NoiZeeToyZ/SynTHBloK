@@ -70,7 +70,7 @@ Five effects in a row, all locked to your clock. The sound goes through SHUFFLE,
 
 Light **RND** on a stage and it picks new settings by itself that fit the music. **CYCLE** on the screen sets how often, and **GLIDE** how quickly the knobs move. **FREEZE** keeps what you have. The RND by THROW STEPS rolls a new step pattern.
 
-## The filter at the bottom
+## The filter
 
 | Control | What it does |
 |---|---|
@@ -78,9 +78,9 @@ Light **RND** on a stage and it picks new settings by itself that fit the music.
 | **ENV** | How far the envelope moves it, up or down |
 | **STG** | Slope: 12, 24 or 36 dB |
 | **TYPE** | Low-pass, band-pass or high-pass |
-| **A**, **D**, **S**, **R** | The filter's envelope |
-| **V** | How much the envelope also shapes the volume |
-| **BYP** | Takes the envelope off the filter |
+| **ATK**, **DEC**, **SUS**, **REL** | The filter's envelope |
+| **AMP** | How much the envelope also shapes the volume |
+| **BYPASS** | Takes the envelope off the filter |
 | **TRIG** (screen) | What plays the envelope: BEAT, STEP, PULSE, GLITCH, SEQ or GATE |
 | Bars | The SEQ pattern. Click or paint the bars. Right-click for its length, a random pattern or clear. |
 

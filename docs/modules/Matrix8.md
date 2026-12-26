@@ -34,7 +34,9 @@ A groovebox with eight synth voices and a step sequencer. You can play it from a
 
 ## The screen
 
-Click or scroll on the **BPM**, **KEY** or **SCALE** to change it. The voices stay in that key. Click the MIDI IN and MIDI OUT names to choose your controller's ports.
+It shows the tempo, the step, the key and scale, and what the strips change. Click or scroll on the key or scale to change it. Click the **IN** or **OUT** line to choose your controller's MIDI ports.
+
+With nothing patched into **CLK**, right-click to set the tempo.
 
 ## Knobs
 
@@ -54,6 +56,7 @@ Click or scroll on the **BPM**, **KEY** or **SCALE** to change it. The voices st
 |---|---|
 | **RUN**, **RESET** | Start and stop, and back to step 1 |
 | **CLEAR** | Empties the current pattern |
+| **KEY**, **SCALE** | Step through the keys and scales. The voices stay in them. |
 | **±5V** | The strip jacks send -5 to +5 V, in place of 0 to 10 V |
 | **LEARN** | Finds which page your JAM is on. Press it, then press the JAM's top-left pad. |
 

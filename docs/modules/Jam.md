@@ -9,7 +9,7 @@ A step sequencer with eight trigger tracks and eight CV strips, made for the Mas
 1. Patch the jacks to the right of the pads to your drums' trigger inputs. Row 1 is the top jack.
 2. Press **RUN**, then click some pads.
 3. Press **RAND** for a new groove. Ctrl+Z takes it back.
-4. Patch **CLK OUT** to your other sequencers to keep them in time.
+4. Patch **CLK O** to your other sequencers to keep them in time.
 
 ## Left side
 
@@ -26,15 +26,19 @@ A step sequencer with eight trigger tracks and eight CV strips, made for the Mas
 
 | Control | What it does |
 |---|---|
-| **TEMPO** | 40 to 240 BPM, when nothing is patched into CLOCK |
+| **TEMPO** | 40 to 240 BPM, when nothing is patched into CLK I |
 | **SWING** | Delays every second step |
 | **LENGTH** | 1 to 8 steps |
 | **CHANCE** | How often a step plays. The first step of track 1 always does. |
 | **ACCENT** | Level of the ACC jack on accented steps |
-| **FWD** (screen) | Direction: forward, reverse, ping-pong or random. Click or scroll. |
-| **JAM KNOB** | Follows the knob on the JAM, and goes out at KNOB CV |
-| **LINK** | Click TEMPO, SWING, LENGTH or CHANCE, and the JAM KNOB moves them too |
+| **DIR** | Steps through the directions: forward, reverse, ping-pong and random |
+| **JAM KNOB** | Follows the knob on the JAM, and goes out at the KNOB jack |
+| **LINK** (screen) | Click TEMPO, SWING, LENGTH or CHANCE, and the JAM KNOB moves them too |
 | **MIDI** | Controller on or off |
+
+## The screen
+
+It shows the tempo, the step, the direction, the strip bank and the clock it follows. Click the **IN** or **OUT** line to choose your controller's MIDI ports. Click or scroll on **DIR** to change the direction.
 
 ## Keys
 
@@ -52,11 +56,11 @@ A step sequencer with eight trigger tracks and eight CV strips, made for the Mas
 | Right of the pads | A trigger for each track |
 | Under the pads | The eight strips as CV |
 | **DIR** | CV picks the direction: 0 to 2.5 V forward, then reverse, ping-pong and random |
-| **KNOB CV** | The JAM KNOB, 0 to 10 V |
+| **KNOB** | The JAM KNOB, 0 to 10 V |
 | **ACC** | The ACCENT level, on accented steps |
-| **RUN**, **RESET** | Triggers press those keys |
-| **CLOCK** | 1/16 clock in |
-| **CLK OUT** | 1/16 clock out |
+| **RUN**, **RST** | Triggers press RUN and RESET |
+| **CLK I** | 1/16 clock in |
+| **CLK O** | 1/16 clock out |
 
 ## Maschine JAM
 

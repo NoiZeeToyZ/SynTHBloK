@@ -22,6 +22,18 @@
 
 Drop several files at once and they go on the next free tracks.
 
+## Running a script
+
+PLAYER PLUS can run a Python script that writes MIDI, and load the result by itself.
+
+1. Copy the script.
+2. Click **PASTE SCRIPT**. The screen switches to its **SCRIPT** tab.
+3. Click **RUN SCRIPT**. The new tracks are loaded, and the screen says how many tracks and notes it made.
+
+The script runs inside the module, with no access to your files or the internet. One that takes too long is stopped. Your script is saved with the patch. Click **MIDI** or **SCRIPT** at the top of the screen to switch tabs, and scroll to read the script.
+
+Right-click, **Script: each instrument on its own row**, to choose whether each instrument gets its own track output.
+
 ## Transport
 
 | Control | What it does |
@@ -50,7 +62,7 @@ Right-click to set the pulses per beat for the clock in and out. Both start at 1
 
 | Part | What it does |
 |---|---|
-| **MIDI ROLL** | The notes, with a playhead. Scroll to zoom, or click to step through the zoom sizes. |
+| Piano roll | The notes, with a playhead. Scroll to zoom, or click to step through the zoom sizes. |
 | **LOOP** bar | Drag over the song to loop that part. Right-click it to play the whole song again. |
 | **1 BEAT** to **32 BARS** | Loops that length from where the song is playing. Click it again to stop the loop. |
 | **-**, **+** | Make the loop a beat shorter or longer |
